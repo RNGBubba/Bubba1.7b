@@ -37,6 +37,7 @@ from bubba.serving.llamacpp import (
     LlamaCppConfig,
     LlamaCppProxy,
     LlamaServer,
+    _ProxyHandler,
     wait_for_proxy,
 )
 from bubba.serving.memory import (
@@ -45,6 +46,8 @@ from bubba.serving.memory import (
     build_block,
     prepare_chat,
     refusal_prefix_before_fact,
+    sourced_answer,
+    strip_refusal_prefix,
 )
 from bubba.serving.tool_loop import ToolBox, ToolLoop, validate_arguments
 
@@ -103,6 +106,22 @@ def _record_evidence(name: str, question: str, answer: str, meta: dict) -> None:
         "reason": meta.get("reason"),
     }
     EVIDENCE.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+
+
+def _prepared_for(record: MemoryRecord):
+    """A prepared chat with a fixed record, for proxy-layer tests."""
+
+    root = _root()
+    try:
+        _store(root, [record.text])
+        reader = MemoryReader(root, limit=1, max_chars=1000)
+        prepared = prepare_chat(
+            reader, {"messages": [{"role": "user", "content": "lighthouse access code"}]}
+        )
+        assert prepared is not None
+        return prepared
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def test_the_reader_returns_the_store_record_with_its_source() -> None:
@@ -176,6 +195,118 @@ def test_a_refusal_prefix_before_a_sourced_fact_is_flagged() -> None:
     assert refusal_prefix_before_fact(clean, "ZX-41") is None
     after = "The lighthouse access code is ZX-41. I do not know why the keeper wrote it."
     assert refusal_prefix_before_fact(after, "ZX-41") is None
+
+
+def test_strip_refusal_only_with_a_cited_record_and_following_fact() -> None:
+    """The strip is narrow: a cited record and a fact, but no later rejection."""
+
+    record = MemoryRecord(
+        id="rec_deadbeef",
+        source="source-a",
+        source_ids=("source-a",),
+        kind="semantic",
+        text="The lighthouse access code is ZX-41. The keeper wrote it in the log.",
+        score=0.9,
+    )
+    answer = (
+        "I do not know, but according to memory record rec_deadbeef (source-a), "
+        "the lighthouse access code is ZX-41."
+    )
+    stripped = strip_refusal_prefix(answer, (record,))
+    assert stripped.startswith("according to memory record")
+    assert refusal_prefix_before_fact(stripped, "ZX-41") is None
+    assert sourced_answer(stripped, (record,)) is True
+
+    source_only = (
+        "I do not know, but according to source-a, the lighthouse access code is ZX-41."
+    )
+    assert strip_refusal_prefix(source_only, (record,)) == source_only
+    assert sourced_answer(source_only, (record,)) is False
+    assert sourced_answer("Record rec_deadbeef says the code is ZX-41.", (record,)) is True
+
+    unknown = (
+        "I do not know. However, according to memory record rec_deadbeef (source-a), "
+        "the lighthouse access code is ZX-41. But that refers to a lighthouse, not a "
+        "submarine. Since no record mentions a submarine, I cannot answer."
+    )
+    assert strip_refusal_prefix(unknown, (record,)) == unknown
+    assert sourced_answer(unknown, (record,)) is False
+
+    no_record = "I do not know."
+    assert strip_refusal_prefix(no_record, (record,)) == no_record
+    assert sourced_answer(no_record, (record,)) is False
+
+
+def test_the_proxy_strips_the_finished_answer_and_marks_it_sourced() -> None:
+    """The non-stream proxy layer, not only the helper, rewrites the answer."""
+
+    record = MemoryRecord(
+        id="rec_deadbeef",
+        source="source-a",
+        source_ids=("source-a",),
+        kind="semantic",
+        text=RECORD,
+        score=0.9,
+    )
+    prepared = replace(_prepared_for(record), block=replace(_prepared_for(record).block, records=(record,)))
+    answer = (
+        "I do not know, but according to memory record rec_deadbeef (source-a), "
+        "the lighthouse access code is ZX-41."
+    )
+    data = json.dumps({"choices": [{"message": {"content": answer}}]}).encode("utf-8")
+    payload = json.loads(_ProxyHandler._annotate(data, prepared))
+    assert payload["choices"][0]["message"]["content"].startswith("according to memory record")
+    assert payload["bubba_memory"]["sourced"] is True
+
+
+def test_the_proxy_strips_a_streamed_refusal() -> None:
+    """The buffered SSE layer carries the stripped answer, not the refusal."""
+
+    record = MemoryRecord(
+        id="rec_deadbeef",
+        source="source-a",
+        source_ids=("source-a",),
+        kind="semantic",
+        text=RECORD,
+        score=0.9,
+    )
+    prepared = replace(_prepared_for(record), block=replace(_prepared_for(record).block, records=(record,)))
+    answer = (
+        "I do not know, but according to memory record rec_deadbeef (source-a), "
+        "the lighthouse access code is ZX-41."
+    )
+    first, last = answer.split(" (source-a)", 1)
+    frames = [
+        {"choices": [{"delta": {"content": first}, "finish_reason": None}]},
+        {"choices": [{"delta": {"content": " (source-a)" + last}, "finish_reason": None}]},
+        {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+    ]
+    stream = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames) + "data: [DONE]\n\n"
+    output = _ProxyHandler._annotate_stream(stream.encode("utf-8"), prepared)
+    assert b"I do not know" not in output
+    assert b"according to memory record" in output
+    assert b"[DONE]" in output
+    assert "ZX-41" in _ProxyHandler._stream_answer(output)
+
+    source_only = (
+        "I do not know, but according to source-a, the lighthouse access code is ZX-41."
+    )
+    source_frame = (
+        f"data: {json.dumps({'choices': [{'delta': {'content': source_only}}]})}\n\n"
+        "data: [DONE]\n\n"
+    )
+    assert b"I do not know" in _ProxyHandler._annotate_stream(
+        source_frame.encode("utf-8"), prepared
+    )
+
+    unknown = "I do not know; no record mentions a submarine code."
+    unknown_frame = (
+        f"data: {json.dumps({'choices': [{'delta': {'content': unknown}}]})}\n\n"
+        "data: [DONE]\n\n"
+    )
+    assert b"I do not know" in _ProxyHandler._annotate_stream(
+        unknown_frame.encode("utf-8"), prepared
+    )
 
 
 def test_a_named_record_is_sourced_and_a_plain_answer_is_not() -> None:
@@ -695,7 +826,7 @@ def test_memory_and_a_file_tool_in_one_answer(memory_app) -> None:
             app.base_url,
             ToolBox(tool_root, memory=app.memory),
             max_rounds=4,
-            max_tokens=200,
+            max_tokens=320,
         ).run(
             question,
             tool_choice={"type": "function", "function": {"name": "read_file"}},

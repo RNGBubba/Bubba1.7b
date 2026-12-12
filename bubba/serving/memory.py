@@ -367,12 +367,69 @@ def refusal_prefix_before_fact(answer: str | None, fact: str) -> str | None:
     return None
 
 
-def sourced_answer(answer: str | None, records: tuple[MemoryRecord, ...]) -> bool:
-    """True when the answer names a used record and is not a refusal."""
+_STRIP_CONNECTORS = re.compile(
+    r"^(?:but|however|still|though|yet|nevertheless)\b[\s,;:.-]*", re.IGNORECASE
+)
+_STRIP_NEGATIVE = re.compile(
+    r"\b(?:not a|not the|not in|no such|no record|cannot answer|can't answer"
+    r"|do not know|don't know|does not answer|doesn't answer|only mentions"
+    r"|refers to a|but that refers)\b",
+    re.IGNORECASE,
+)
 
-    if _REFUSAL.search(str(answer or "")):
+
+def strip_refusal_prefix(
+    answer: str | None, records: tuple[MemoryRecord, ...]
+) -> str:
+    """Remove a leading refusal only when a used record and its fact follow.
+
+    This is deliberately narrow. The answer must start with a refusal, cite a
+    record that was actually used, have a fact from that record after the
+    citation, and contain no later rejection such as "not a submarine" or
+    "I cannot answer". An unknown question keeps its refusal and its
+    ``sourced:false`` result.
+    """
+
+    text = str(answer or "")
+    match = _REFUSAL.search(text)
+    if match is None or text[: match.start()].strip():
+        return text
+    rest = text[match.end() :].lstrip(" \t\r\n,.;:-")
+    rest = _STRIP_CONNECTORS.sub("", rest)
+    cited = [record for record in records if _mentions(rest, record.id)]
+    if not cited:
+        return text
+    positions: list[int] = []
+    for record in cited:
+        at = rest.find(record.id)
+        if at >= 0:
+            positions.append(at + len(record.id))
+    if not positions:
+        return text
+    tail = rest[max(positions) :]
+    if not tail.strip() or _STRIP_NEGATIVE.search(tail):
+        return text
+    record_text = " ".join(safe_text(record.text) for record in cited)
+    facts = {
+        token.lower()
+        for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{2,}", record_text)
+    }
+    if not any(fact in tail.lower() for fact in facts):
+        return text
+    return rest
+
+
+def sourced_answer(answer: str | None, records: tuple[MemoryRecord, ...]) -> bool:
+    """True when the answer names a used record id and is not a refusal.
+
+    A source hash alone is not enough: the arm contract and the display both
+    require the real record id, not only a source.
+    """
+
+    text = str(answer or "")
+    if _REFUSAL.search(text):
         return False
-    return bool(cited_records(answer, records))
+    return any(_mentions(text, record.id) for record in records)
 
 
 __all__ = [
@@ -387,4 +444,5 @@ __all__ = [
     "refusal_prefix_before_fact",
     "safe_text",
     "sourced_answer",
+    "strip_refusal_prefix",
 ]

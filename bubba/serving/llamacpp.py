@@ -35,7 +35,7 @@ from urllib.parse import urlparse
 
 from ..log import get_logger
 from .llama_lifecycle import ServerState, _FileLock, _KillOnCloseJob, _health_alive
-from .memory import MemoryReader, PreparedChat, prepare_chat
+from .memory import MemoryReader, PreparedChat, prepare_chat, sourced_answer, strip_refusal_prefix
 
 LOG = get_logger("serving.llamacpp")
 
@@ -718,23 +718,35 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 self.close_connection = True
                 return
+            stream_data: bytes | None = None
+            stream_meta: dict[str, object] | None = None
+            if memory_meta is not None:
+                stream_data = self._annotate_stream(reply.read(), memory_meta)
+                stream_meta = memory_meta.header_meta()
+                stream_meta["sourced"] = sourced_answer(
+                    self._stream_answer(stream_data), memory_meta.block.records
+                )
             self.send_response(reply.status)
             self.send_header("Content-Type", content_type)
             self.send_header("Cache-Control", "no-cache, no-transform")
             self.send_header("Connection", "close")
-            if memory_meta is not None:
+            if stream_meta is not None:
                 self.send_header(
                     "X-Bubba-Memory",
-                    json.dumps(memory_meta.header_meta(), ensure_ascii=True),
+                    json.dumps(stream_meta, ensure_ascii=True),
                 )
             self.end_headers()
             self.close_connection = True
-            while True:
-                chunk = reply.read(64 * 1024)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
+            if stream_data is not None:
+                self.wfile.write(stream_data)
                 self.wfile.flush()
+            else:
+                while True:
+                    chunk = reply.read(64 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             LOG.info("the client left before the answer finished")
         except (OSError, http.client.HTTPException) as exc:
@@ -779,13 +791,94 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             return data
         if not isinstance(payload, dict):
             return data
-        answer = ""
+        raw_answer = ""
         choices = payload.get("choices") or []
         if choices and isinstance(choices[0], dict):
             message = choices[0].get("message") or {}
-            answer = str(message.get("content") or "")
+            raw_answer = str(message.get("content") or "")
+        answer = strip_refusal_prefix(raw_answer, prepared.block.records)
+        if answer != raw_answer and choices and isinstance(choices[0], dict):
+            choices[0].setdefault("message", {})["content"] = answer
         payload["bubba_memory"] = prepared.meta(answer)
         return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    @staticmethod
+    def _annotate_stream(data: bytes, prepared: PreparedChat) -> bytes:
+        """Strip a leading refusal from a buffered SSE answer.
+
+        The stream is held until the model finishes so the whole answer can be
+        checked once. The first content frame carries the stripped answer and
+        the later content frames are empty; tool calls, finish frames and the
+        end marker keep their shape. A memory stream therefore loses live
+        token display, but it cannot show the refusal prefix.
+        """
+
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return data
+        lines = text.splitlines(keepends=True)
+        content_lines: list[int] = []
+        pieces: list[str] = []
+        for index, line in enumerate(lines):
+            if not line.startswith("data: "):
+                continue
+            raw = line[6:].strip()
+            if raw in ("", "[DONE]"):
+                continue
+            try:
+                chunk = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            choices = chunk.get("choices") or []
+            if not choices or not isinstance(choices[0], dict):
+                continue
+            delta = choices[0].get("delta") or {}
+            content = delta.get("content")
+            if isinstance(content, str) and content:
+                content_lines.append(index)
+                pieces.append(content)
+        raw_answer = "".join(pieces)
+        answer = strip_refusal_prefix(raw_answer, prepared.block.records)
+        if answer == raw_answer or not content_lines:
+            return data
+        first = True
+        for index in content_lines:
+            line = lines[index]
+            ending = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
+            chunk = json.loads(line[6:].strip())
+            delta = chunk["choices"][0].setdefault("delta", {})
+            delta["content"] = answer if first else ""
+            first = False
+            lines[index] = "data: " + json.dumps(chunk, ensure_ascii=False) + ending
+        return "".join(lines).encode("utf-8")
+
+    @staticmethod
+    def _stream_answer(data: bytes) -> str:
+        """The content text in a buffered SSE answer."""
+
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return ""
+        pieces: list[str] = []
+        for line in text.splitlines():
+            if not line.startswith("data: "):
+                continue
+            raw = line[6:].strip()
+            if raw in ("", "[DONE]"):
+                continue
+            try:
+                chunk = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            choices = chunk.get("choices") or []
+            if not choices or not isinstance(choices[0], dict):
+                continue
+            content = (choices[0].get("delta") or {}).get("content")
+            if isinstance(content, str) and content:
+                pieces.append(content)
+        return "".join(pieces)
 
 
 class LlamaCppApp:

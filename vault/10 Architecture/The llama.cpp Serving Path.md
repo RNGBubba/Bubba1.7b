@@ -56,9 +56,9 @@ Each number is generation tokens per second (`predicted_per_second`), median of 
 
 The 10-item fixed_v2 smoke eval was **10/10 for every file**: F16 26.8 s, Q8_0 16.0 s, Q6_K 15.4 s, Q5_K_M 14.0 s, Q4_K_M 15.7 s. Q4_K_M's report notes one answer repeated a phrase or ran long; it still scored 10/10, the same as F16. Ten coding items are a smoke gate, not a general quality claim.
 
-**Served: Q4_K_M.** It is the fastest at 32,768 (**129.9**) and 131,072 (**158.1**) in the speed table, uses the least memory, and holds the 10/10 gate. Q5_K_M is faster at 8,192 (**132.6** against 117.3), but slower at both long sizes. Against mrbubba's targets: **117 tok/s at 8,192, 130 at 32,768 and 158 at 131,072**. That clears 50 and 100; it does **not** reach 200-300. No claim is made that it does. Q4_K_M has been exercised: the quiet-card group passed **48 tests with 1 skip** (the 3.15 live-store wheel limitation), the copied-store S1 test passed **1**, and the 32,768 Q4 run measured **140.14 tok/s** at **1,680 MB**. The long answer opened with "I do not know, but ..." before giving ZX-41 and the record id; the facts and the used record are right, but that refusal prefix is a quality fault. It is now measured, not a hunch, and the Q5 alternative failed a different gate.
+**Served: Q4_K_M.** It is the fastest at 32,768 (**129.9**) and 131,072 (**158.1**) in the speed table, uses the least memory, and holds the 10/10 gate. Q5_K_M is faster at 8,192 (**132.6** against 117.3), but slower at both long sizes. Against mrbubba's targets: **117 tok/s at 8,192, 130 at 32,768 and 158 at 131,072**. That clears 50 and 100; it does **not** reach 200-300. No claim is made that it does. Q4_K_M has been exercised: the current group is **50 passed, 1 skipped in 82.87 s** (the 3.15 live-store wheel limitation); the earlier 48/1 was before the two new proxy tests, and the 32/19 runs were card-blocked; the copied-store S1 test passed **1**, and the exact 32,768 memory answer measured **137.338 tok/s** raw with the "I do not know" prefix. The Arm 4 strip gives **135.867 tok/s**, starts with the record, keeps `sourced:true`, and both unknown contexts still refuse with `sourced:false` at 1,024 tokens. The stream is buffered and stripped too; a memory answer does not show live tokens. The Q5 alternative failed a different gate.
 
-### Memory quality arms (2026-12-12)
+### Memory quality arms (first table; historical)
 
 Same temporary store, one record, same `ToolLoop` (`max_rounds=3`, `max_tokens=160`), `LONG_SYSTEM`, and the same memory block. The 8,192 row uses the short lighthouse question; the 32,768 rows use a short form and the exact long form from `test_a_long_context_with_memory_and_tools`. A refusal prefix before the fact is a fail even when the fact and record id are right. Evidence: `E:/BubbaAIv2-tmp/memory_arms.json` and `E:/BubbaAIv2-tmp/memory_arms_long.json`; Q6 is in `memory_arms_long_tail.json`.
 
@@ -67,40 +67,50 @@ Same temporary store, one record, same `ToolLoop` (`max_rounds=3`, `max_tokens=1
 | Q4_K_M | 174.623 | 141.930 | **fail** | **I do not know** | I do not know, but according to memory record `rec_2d28c699a1031d38` (...), the lighthouse access code is ZX-41. | 139.744 | refuses, `sourced:false`; 8,192 run hit cap |
 | Q5_K_M | 168.468 | 133.041 | clean | none | The memory record contains the information about the lighthouse access code. | 125.777 | **fails**: calls the lighthouse record the submarine answer, `sourced:true` |
 | Q6_K | 154.823 | 124.843 | clean | none | According to memory record `rec_e3d3ce99fd4b6756` (...), the lighthouse access code is ZX-41. | 117.203 | **fails**: same wrong mapping, `sourced:true` |
-| F16 | 79.479 | 69.387 | clean (prior exact 67.55) | none | The prior exact answer began "From memory record `rec_7c093e14c7ab3ff0` ..."; the 32,768 short answer named the real record. | 67.55 prior | **refuses**, `sourced:false`; clean both |
+| F16 | 79.479 | 69.387 | clean (last measured 57.724; rerun blocked; prior 67.55) | none | The last measured exact answer began "From memory record `rec_...` ..."; the 32,768 short answer named the real record. | 57.724 last | **refuses**, `sourced:false`; clean both |
 
 All clean lighthouse answers named the real record id and no invented id. The exact long run used record `rec_2d28c699a1031d38` for Q4/Q5 and `rec_e3d3ce99fd4b6756` for Q6. The Q4 exact answer is the same refusal prefix seen in the earlier real pass, now reproduced deliberately. The short wording is clean, so the fault is wording-sensitive, not a failure on every prompt.
 
-**Decision: Q4_K_M stays by the user's speed decision (117/130/158 against F16 51/55/49/54).** F16 is the only arm clean on both memory questions: its prior exact-long answer was clean at **67.55**, its 32,768 short answer is clean at **69.387**, and its 32,768 unknown answer refuses with `sourced:false`. It is still about half Q4's speed and uses more memory: it is the clean but slow arm. Q5 is faster (**125.777** exact) and clean on the lighthouse, but at 32,768 it turns the lighthouse record into the submarine answer (`sourced:true`) and fails the existing unknown-question test; Q6 does the same at **117.203**. Q4 at **139.744** has the exact-long refusal prefix. **The clean/fast choice is now explicit: F16 for clean memory, Q4 for speed with the prefix caveat.** Q4 remains served until mrbubba chooses otherwise.
+**Decision: Q4_K_M stays by the user's speed decision (117/130/158 against F16 51/55/49/54).** F16 is clean on both memory questions: its last measured exact-long answer was clean at **57.724** (prior 67.55; the final rerun was blocked at 614 MiB), its 32,768 short answer is clean at **69.387**, and its 32,768 unknown answer refuses with `sourced:false`. It is still about half Q4's speed and uses more memory: it is the clean but slow arm. Q5 is faster (**125.777** exact) and clean on the lighthouse, but at 32,768 it turns the lighthouse record into the submarine answer (`sourced:true`) and fails the existing unknown-question test; Q6 does the same at **117.203**. Q4 at **139.744** has the exact-long refusal prefix. **The final Arm 4 strip removes the prefix on both proxy paths; the stream is buffered, so a memory answer does not show live tokens.** Q4 remains served until mrbubba chooses otherwise.
 
-The speed cost of F16 against Q4 is **51.252/55.294/49.213/53.548 against 113.460/117.310/129.868/158.081** at 4,096/8,192/32,768/131,072, and **67.55 against 139.744** on the exact memory question. The Q5 cost against Q4 is **13.967 tok/s at the exact 32,768 (125.777 against 139.744)**, **6.155 at 8,192**, and **8.889 on the 32,768 short form**; Q5 is **12.236 slower at 131,072**. F16 peak card use was 3,710/3,740/3,944/4,844 MiB against Q4 1,440/1,470/1,674/2,574 MiB. The Q4 8,192 submarine run hit the 160-token cap and returned no answer; Q4 at 32,768 said "I do not know." and named only the used record.
+The speed cost of F16 against Q4 is **51.252/55.294/49.213/53.548 against 113.460/117.310/129.868/158.081** at 4,096/8,192/32,768/131,072, and **67.55 against 139.744** on the exact memory question. The Q5 cost against Q4 is **13.967 tok/s at the exact 32,768 (125.777 against 139.744)**, **6.155 at 8,192**, and **8.889 on the 32,768 short form**; Q5 is **12.236 slower at 131,072**. F16 peak card use was 3,710/3,740/3,944/4,844 MiB against Q4 1,440/1,470/1,674/2,574 MiB. The Q4 8,192 submarine run hit the 160-token cap and returned no answer; Q4 at 32,768 said "I do not know." and named only the used record. (The final 1,024-token run refuses at both contexts; see the final arm table.)
 
-`refusal_prefix_before_fact()` is the text check, and `test_a_refusal_prefix_before_a_sourced_fact_is_flagged` fails if the phrase before the fact stops being detected. The long test records the field in `long_context_evidence.json`; it does not assert the model is clean, because Q4 is kept with the known fault and a clean F16 would require a speed change. The public `ToolLoop(stream_open_hook=...)` has a passing fake-stream test; the real-answer test exists but was **skipped by the busy guard** in the latest group and has not run. The current full serving group was **33 passed, 15 skipped** (all 15 skips real-card); the prior quiet-card group was **48 passed, 1 skipped**.
+### Refusal arms, final (2026-12-12)
+
+The four arms ran cheapest first on the same quiet card, the same one-record store, the same `ToolLoop`, and the same memory block. The 8,192 row is the short lighthouse question; the 32,768 row is the exact long question; the unknown row runs both contexts with a **1,024-token cap** because the earlier 320 cap was what cut the answer. The Arm 2 prompt was reverted after its run. Arm 3 is not a distinct arm: `prepare_chat` already sends `['system', system, 'user']`, with the record block above the question.
+
+| Arm | 8,192 short tok/s | 32,768 exact first | exact tok/s | unknown 8,192 / 32,768 | Decision |
+|---|---:|---|---:|---|---|
+| 1 baseline | 170.512 | "I do not know, but according to ... ZX-41" (prefix) | 137.338 | refuses, `sourced:false`, no invented id | baseline |
+| 2 answer-only prompt | 171.774 | max_tokens 160 | — | 8,192 refused; 32,768 max_tokens 320 | reject |
+| 3 record above question | 170.512 | same; already the current order | 137.338 | same | no change |
+| 4 strip | 171.605 | "according to memory record ... ZX-41" (record, clean) | 135.867 | 165.613 / 169.736; refuses, `sourced:false`, no invented id | **adopt both paths** |
+
+The exact Arm 4 answer starts with the record, names the real record id, names no invented id, and reports `sourced:true`; it is **1.1% below** the baseline and the 8,192 row is above it, so the 3% gate holds. The strip runs only when a used record id is cited, a fact follows it, and no later rejection exists. Both unknown answers refuse with `sourced:false` and no invented id at 1,024 tokens; the earlier 320-token run was a cap failure, not a refusal. The 8,192 and 32,768 unknown speeds are within the baseline. Both proxy paths strip the refusal; the stream is buffered, so a memory answer does not show live tokens.
+
+`refusal_prefix_before_fact()` is the text check, and `test_a_refusal_prefix_before_a_sourced_fact_is_flagged` fails if the phrase before the fact stops being detected. The long test records the field in `long_context_evidence.json`; the strip is covered by `test_strip_refusal_only_with_a_cited_record_and_following_fact`. The public `ToolLoop(stream_open_hook=...)` real-answer test passed inside the current 50-test group; the fake-stream test also passes. The current group is **50 passed, 1 skipped in 82.87 s** on a quiet card; the one skip is the 3.15 live-store wheel. The earlier 48/1 predates the two new proxy tests; the 32/19 runs were card-blocked; the 47/1 was the 200-token variance; the 45/3 was the rejected f16-cache quality regression.
 
 The shipped command is now built from `configs/serving-llamacpp.json` with this weight file and an 8,192 context; the 32,768 and 131,072 rows use the same file with `-c` raised. The exact current argv is the same flags as the measured command below, with `-m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf`.
 
 ### Knobs
 
-The first screen was contaminated; the clean screen below ran on a quiet card with Q4_K_M, all four contexts, three runs each. The comparison baseline is the pre-trainer Q4 row above: the clean default baseline could not start because another process immediately took 1,604 MiB (the busy guard refused it with exit 3). These are same-model, same-prompt arms, but not a same-card baseline, so no arm is claimed as a win.
+The final clean screen ran on a quiet card with Q4_K_M, q8_0 KV, all four contexts, three runs each. The medians below are the comparison baseline; the same card, model, prompt and command built the arms.
 
 | Arm | 4,096 | 8,192 | 32,768 | 131,072 | Decision |
 |---|---:|---:|---:|---:|---|
-| Q4_K_M baseline (pre-trainer) | 113.46 | 117.31 | 129.87 | **158.08** | baseline |
-| `--threads 2` | 139.93 | 123.64 | 141.76 | 118.81 | reject: long loss |
-| `--threads 8` | 139.14 | 127.82 | 121.38 | 136.78 | reject: 32k loss |
-| `--batch 1024` | 141.17 | 129.30 | 166.22 | 142.11 | reject: 131k loss |
-| `--ubatch 256` | 147.11 | 133.13 | 141.44 | 137.96 | reject |
-| KV `f16` | 161.71 | 144.56 | 143.32 | 141.01 | reject: 131k loss |
+| Q4_K_M baseline | 131.647 | 120.404 | 121.392 | 120.323 | baseline |
+| `--batch 1024` | **125.785** | 124.746 | 129.924 | 121.227 | reject: 4,096 below baseline |
+| KV `f16` | 149.733 | 175.591 | 175.258 | 173.650 | speed holds; reject on real test quality |
 
-The clean arms are faster at 4,096/8,192/32,768 than the pre-trainer baseline and slower at 131,072 in every case; the KV f16 peak at 131,072 was 3,080 MB against 2,574 MB. No arm holds the whole table, and the 131,072 row is a requirement, so the default thread count, default batch sizes and **q8_0 KV** stay. The best arm was `--batch 1024` at 32,768 (**166.22**), still below 200; the best 8,192 arm was KV f16 (**144.56**), also below 200. The clean default baseline remains open because the card was taken; the 18 real tests and S1 are closed.
+Batch 1,024 loses the 4,096 row by **5.862 tok/s**, so it is rejected even though it gains 8,192 and 32,768. KV f16 holds every speed row, but its full serving group was **45 passed, 3 failed**: two memory answers invented a record id under f16 KV, and the shipped-config test still expected q8_0. That is a real quality regression, not a speed win to keep. **q8_0 KV and the default batch stay.** The 18 real tests and S1 are closed; the final clean group under q8_0 is below.
 
 ### The real pass (post-fix)
 
-The card went quiet at 06:14. The full serving group then ran end to end: **48 passed, 1 skipped in 69.96 s**. The one skip is `test_serving_live_store` under the 3.15 venv, where ONNX Runtime has no wheel; the copied-store S1 run is **1 passed in 9.72 s**. Every real-card test ran; nothing was skipped on the card. The stop tests, including the hard parent kill, are inside the 48.
+The current group ran under q8_0 with the Arm 4 strip: **50 passed, 1 skipped in 82.87 s**. The one skip is `test_serving_live_store` under the 3.15 venv, where ONNX Runtime has no wheel; the copied-store S1 run is **1 passed in 9.72 s**. The real `stream_open_hook` test passed in this group. The earlier 48/1 predates the two new proxy tests; the 32/19 runs were card-blocked; the 47/1 was the 200-token variance; the 45/3 was the rejected f16 KV quality regression.
 
 | Real run | Result |
 |---|---|
-| 32,768 memory + tools | 26,093 prompt tokens, wall **4.908 s**, generation **140.14 tok/s**, peak **1,680 MB**, block 542/1,600, record `rec_3a9c6aa8998d2f50`, finish `stop`; the answer prefixed "I do not know" then gave ZX-41 |
+| 32,768 memory + tools | 26,093 prompt tokens, generation **137.338 tok/s** raw with the "I do not know" prefix; the Arm 4 proxy answer is stripped to the record-first form at **135.867 tok/s**, record `rec_0046fc96b4020d4d`, `sourced:true` |
 | Combined file + memory | `read_file` returned 31-F; `search_memory` returned `rec_3a9c6aa8998d2f50`/ZX-41; finish `tool_calls, tool_calls, stop` |
 | Tool choice | **5/5** chose the tool, **5/5** named a real id, **0** invented; the same 5/5 is in `attempt1` and `final` |
 | Stop | the normal `app.stop` and the hard parent-kill tests passed in the group; child and port gone, card 187 MiB |
@@ -110,7 +120,7 @@ A real test first failed because Q4 called the deliberately broken `explode` too
 
 ### Split
 
-`bubba/serving/llamacpp.py` went from 998 to 800 lines. The file lock, the Windows kill-on-close job, the health probe and the state-file store moved to `bubba/serving/llama_lifecycle.py`; `LlamaServer` uses that store and keeps its start/stop behaviour. The full fast serving group after the split is **34 passed, 18 deselected**; on the quiet card the full group is **48 passed, 1 skipped**, and the S1 copy is **1 passed**.
+`bubba/serving/llamacpp.py` went from 998 to 800 lines. The file lock, the Windows kill-on-close job, the health probe and the state-file store moved to `bubba/serving/llama_lifecycle.py`; `LlamaServer` uses that store and keeps its start/stop behaviour. The full fast serving group after the split is **34 passed, 18 deselected**; on the quiet card the current full group is **50 passed, 1 skipped**, and the S1 copy is **1 passed**.
 
 ## Measured
 
@@ -188,7 +198,7 @@ The test `tests/test_serving_llamacpp.py::test_a_tool_call_comes_back_parsed_and
 
 ### Public stream hook
 
-`ToolLoop(..., stream_open_hook=hook)` is the public stream seam. The hook type is `Callable[[http.client.HTTPConnection, http.client.HTTPResponse], tuple[http.client.HTTPConnection, http.client.HTTPResponse]]`; it is called once for each streamed round, after `_open` sends the request and returns the open response, and it returns the connection and response the loop must read. A caller can wrap the response to tee it without subclassing the loop or overriding `_open`. Non-stream requests never call it; the old `_open` override still works. The site's `site_tools.py::_tee_loop` can pass a hook that sets its upstream and returns `(connection, _TeeReply(...))`; the site files were not edited here. `test_a_public_stream_open_hook_sees_a_stream` proves the fake-stream seam; `test_a_public_stream_open_hook_sees_a_real_answer` is the real-answer test, but the busy guard skipped it in the latest group and it has not run. The real proof remains open.
+`ToolLoop(..., stream_open_hook=hook)` is the public stream seam. The hook type is `Callable[[http.client.HTTPConnection, http.client.HTTPResponse], tuple[http.client.HTTPConnection, http.client.HTTPResponse]]`; it is called once for each streamed round, after `_open` sends the request and returns the open response, and it returns the connection and response the loop must read. A caller can wrap the response to tee it without subclassing the loop or overriding `_open`. Non-stream requests never call it; the old `_open` override still works. The site's `site_tools.py::_tee_loop` can pass a hook that sets its upstream and returns `(connection, _TeeReply(...))`; the site files were not edited here. `test_a_public_stream_open_hook_sees_a_stream` proves the fake-stream seam; `test_a_public_stream_open_hook_sees_a_real_answer` passed inside the final 48-test group on the quiet card. The real proof is closed.
 
 The loop's request, first round, exact:
 
@@ -382,7 +392,7 @@ The automatic block remains the shipped default. `search_memory` is optional; a 
 
 > From memory record **rec_7c093e14c7ab3ff0** (source: 92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c), the lighthouse access code is **ZX-41**.
 
-Prompt tokens **26,092**, wall **5.796 s**, prompt **6,835.7 tok/s**, generation **67.55 tok/s**, peak card **3,953 MB**, finish `stop`, no crash. This is a pre-fix F16 number. The post-fix Q4 run is **26,093 prompt tokens, wall 4.908 s, generation 140.14 tok/s, peak 1,680 MB**, block 542/1,600, record `rec_3a9c6aa8998d2f50`; it passed, with the "I do not know, but ..." prefix caveat above. The model did not call a tool (`tools: []`), so this proves the long prompt and the automatic block, not a tool at length. The tools were available. The 3,953 MB figure is whole-card use on a quiet card, not a buffer figure. Evidence: `E:/BubbaAIv2-tmp/long_context_evidence.json`.
+Prompt tokens **26,092**, wall **5.796 s**, prompt **6,835.7 tok/s**, generation **67.55 tok/s**, peak card **3,953 MB**, finish `stop`, no crash. This is a pre-fix F16 number. The final Q4 run is **26,093 prompt tokens, generation 137.338 tok/s** raw; the Arm 4 proxy answer is stripped to the record-first form at **135.867 tok/s**, record `rec_0046fc96b4020d4d`, `sourced:true`. The model did not call a tool (`tools: []`), so this proves the long prompt and the automatic block, not a tool at length. The tools were available. The 3,953 MB figure is whole-card use on a quiet card, not a buffer figure. Evidence: `E:/BubbaAIv2-tmp/long_context_evidence.json`.
 
 ### The combined path
 
@@ -423,7 +433,7 @@ The two stop tests are **2 passed**. After the group the card was 188 MiB, `task
 
 - The site's display. The result object is ready; the Chat page has not been shown rendering `bubba_memory` (the site is another owner's). The Code page's combined file-plus-memory shape is proven here; the page itself is the site owner's.
 - One evidence-rule owner. `defuse()` and the fence are the memory package's; the short serving rules are still a local copy of the evidence contract, so a later change to the memory wording does not reach serving automatically. The memory package exposes no public plain-word rules to import; changing that is the memory owner's call.
-- A stream's full result object. A stream cannot carry the JSON result; it gets `X-Bubba-Memory` with the used ids, sources, left-out count and `sourced:null`. The unsourced decision for a stream is the caller's text check; the non-stream path is the recorded one.
+- A stream's full result object. A stream cannot carry the JSON result; it gets `X-Bubba-Memory` with the used ids, sources, left-out count and a `sourced` value computed from the stripped answer. The stream is buffered; the non-stream path also carries the full `bubba_memory` object.
 - The 300-item GGUF score. It is mrbubba's to run on `/eval`, not this note's number. The page now starts `run_eval.py` against the running server with a GGUF/PyTorch transport choice; a 1-item GGUF run scored 1/1 and recorded its transport, but the 300-item number is not run.
 - The live store test is S1-only. The project's 3.15 venv cannot install ONNX Runtime (no 3.15 wheel); `E:/BubbaAIv2-s1-venv` (3.12) runs it. The 3.15 venv skips it with a plain reason.
 - The live store copy test has now passed: **1 passed in 9.72 s**, `memory_db` was the temp copy, 5 records used, 0 left out, block 2,743/3,000, `sourced:true`; the owner's store was not written. The earlier live measurement is kept as history.
@@ -520,7 +530,7 @@ E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_llamacpp.py -
 
 Before the review fixes, the full serving group (`test_serving_llamacpp.py`, `test_serving_memory.py`, `test_serving_tool_choice.py`, `test_serving_tool_loop.py`, `test_serving_live_store.py`, `test_run_eval_proxy.py`, `test_run_eval_collapse.py`) was **45 passed, 1 skipped in 91.57 s** under the 3.15 venv; the skip was the live-store test because ONNX Runtime has no 3.15 wheel. The same live test was **1 passed in 8.83 s** under `E:/BubbaAIv2-s1-venv`, and the two stop tests are **2 passed**.
 
-The final counts are **34 passed, 18 deselected** for the fast group and **48 passed, 1 skipped** for the quiet-card full group. The one skip is `test_serving_live_store` under the 3.15 venv (ONNX Runtime has no 3.15 wheel); the copied-store S1 run is **1 passed in 9.72 s**. Every real-card test ran; the earlier 18 skips are closed. The group command:
+The final counts are **34 passed, 18 deselected** for the fast group and **50 passed, 1 skipped in 82.87 s** for the quiet-card full group. The one skip is `test_serving_live_store` under the 3.15 venv (ONNX Runtime has no 3.15 wheel); the copied-store S1 run is **1 passed in 9.72 s**. Every real-card test ran; the earlier 18 skips are closed. The group command:
 
 ```powershell
 E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_llamacpp.py tests\test_serving_memory.py tests\test_serving_tool_choice.py tests\test_serving_tool_loop.py tests\test_serving_live_store.py tests\test_run_eval_proxy.py tests\test_run_eval_collapse.py -q
