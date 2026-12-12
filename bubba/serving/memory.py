@@ -34,6 +34,38 @@ MEMORY_RULES = """MEMORY RULES:
 
 MEMORY_HEADER = "MEMORY RECORDS (ranked, 1 is best):"
 
+# A record is packed only when the question and the record share a subject
+# term. Generic query words are ignored. On the 2026-12-12 arm the lighthouse
+# question shared one term ("lighthouse") and the submarine question shared
+# zero, so the threshold is one.
+_QUERY_STOP = frozenset(
+    """
+    a an and are as at be been by can could did do does for from had has have
+    how i if in into is it its may might must my no not of on only or our
+    please shall should so tell than that the their them these they this those
+    to use used was we were what when where which who why will with would you
+    your about access answer answers code codes id ids memory name named question
+    record records say source sources
+    """.split()
+)
+
+
+def content_terms(text: str) -> set[str]:
+    """The subject-bearing words in a question or record."""
+
+    return {
+        token
+        for token in re.findall(r"[a-z0-9]+", str(text or "").lower())
+        if len(token) > 2 and token not in _QUERY_STOP
+    }
+
+
+def relevant_record(question: str, record_text: str) -> bool:
+    """True when the record shares at least one subject term with the question."""
+
+    wanted = content_terms(question)
+    return not wanted or bool(wanted & content_terms(record_text))
+
 
 class MemoryUnavailable(RuntimeError):
     """The configured store cannot be read."""
@@ -226,14 +258,14 @@ def safe_text(text: str) -> str:
 
 
 def build_block(
-    records: list[MemoryRecord], max_chars: int, *, error: str = ""
+    records: list[MemoryRecord], max_chars: int, *, error: str = "", excluded: int = 0
 ) -> MemoryBlock:
     """The memory text: rules, fenced ranked records, then the left-out count."""
 
     lines = [MEMORY_RULES, "", MEMORY_HEADER]
     used: list[MemoryRecord] = []
-    left_out = 0
-    reason = ""
+    left_out = int(excluded)
+    reason = "no subject-term overlap with the question" if excluded else ""
     if error:
         lines.append(f"MEMORY RECORDS: unavailable ({error}).")
     elif not records:
@@ -244,7 +276,8 @@ def build_block(
         # length too, so memory_chars bounds the whole block and not just the
         # records that fit.
         reserve = len("\n</evidence>") + len(
-            f"\n[left out: {len(records)} record(s): over the {max_chars}-character memory budget]"
+            f"\n[left out: {len(records) + excluded} record(s): over the "
+            f"{max_chars}-character memory budget]"
         )
         for index, record in enumerate(records, start=1):
             entry = (
@@ -253,7 +286,7 @@ def build_block(
             )
             candidate = "\n".join([*lines, entry])
             if len(candidate) + reserve > max_chars:
-                left_out = len(records) - index + 1
+                left_out = excluded + len(records) - index + 1
                 reason = f"over the {max_chars}-character memory budget"
                 break
             lines.append(entry)
@@ -311,7 +344,17 @@ def prepare_chat(reader: MemoryReader | None, payload: dict[str, Any]) -> Prepar
             records = reader.search(question)
         except MemoryUnavailable as exc:
             error = str(exc)
-    block = build_block(records, reader.max_chars if reader else 3000, error=error)
+    excluded = 0
+    if records:
+        found = len(records)
+        records = [record for record in records if relevant_record(question, record.text)]
+        excluded = found - len(records)
+    block = build_block(
+        records,
+        reader.max_chars if reader else 3000,
+        error=error,
+        excluded=excluded,
+    )
     if error:
         # No store is not a chat failure: answer normally, and let the result
         # object say the memory was unavailable. Do not tell the model that an

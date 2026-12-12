@@ -44,9 +44,9 @@ DEFAULT_CONFIG = PROJECT / "configs" / "serving-llamacpp.json"
 RUNTIME = PROJECT / ".cache" / "llamacpp"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 # A normal 32,768-token Q4_K_M run peaked at 2,148 MiB total on 2026-12-12;
-# the full 54-test group peaked at 2,171 MiB (675 MiB desktop, 1,496 MiB
+# the full 54-test group peaked at 2,188 MiB (690 MiB desktop, 1,498 MiB
 # model). The 3060 is shared with the desktop, so require the higher measured
-# peak plus a 517 MiB margin in free memory; do not refuse a run just because
+# peak plus a 500 MiB margin in free memory; do not refuse a run just because
 # the desktop uses a few hundred MiB.
 REQUIRED_FREE_MIB = 2688
 # Headers that belong to one hop, never to both.

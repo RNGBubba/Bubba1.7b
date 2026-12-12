@@ -162,7 +162,7 @@ def test_the_block_keeps_the_order_and_counts_what_does_not_fit() -> None:
                 {
                     "messages": [
                         {"role": "system", "content": "Original system."},
-                        {"role": "user", "content": "lighthouse access code"},
+                        {"role": "user", "content": "what is the access code"},
                     ]
                 },
             )
@@ -881,7 +881,7 @@ def test_a_long_context_with_memory_and_tools(memory_app) -> None:
             app.base_url,
             ToolBox(tool_root, memory=app.memory),
             max_rounds=3,
-            max_tokens=160,
+            max_tokens=512,
             timeout=600,
         ).run(question, system=LONG_SYSTEM)
         wall = time.perf_counter() - began

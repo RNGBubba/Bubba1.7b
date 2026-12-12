@@ -111,8 +111,8 @@ def require_free_card() -> None:
 
     The old 600 MiB used cap skipped on a desktop with 700 MiB in use. The
     2026-12-12 normal 32,768-token run peaked at 2,148 MiB total; the full
-    54-test group peaked at 2,171 MiB (675 MiB desktop plus 1,496 MiB model).
-    ``card_busy`` requires 2,688 MiB free: the higher peak plus a 517 MiB
+    54-test group peaked at 2,188 MiB (690 MiB desktop plus 1,498 MiB model).
+    ``card_busy`` requires 2,688 MiB free: the higher peak plus a 500 MiB
     margin. A 700 MiB desktop is not a busy model.
     """
 
