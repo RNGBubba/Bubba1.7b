@@ -62,6 +62,8 @@ The same five pass on the working tree. The later `stop_if_base_missing` test co
 
 ## Browser proofs
 
+The three screenshots stay on this machine. They are not in git: they name the card and a local test path, and `.gitignore` keeps the folder out of the public tree.
+
 - `TrainWebsite/artifacts/break-pass/01-kill-recovered-detail.png` — after the site restart: failed, reason at step 1, checkpoint `step_000001`, Resume button. The button was not clicked in the proof browser because its native confirm was not accepted; a new run with `resume_from` and `resume_step=1` was created through the same API. The stand-in ignores `resume_from`, so a resumed training step is not proven.
 - `TrainWebsite/artifacts/break-pass/02-broken-dataset.png` — inline plain error naming `broken.jsonl` and data line 1; no dataset was imported.
 - `TrainWebsite/artifacts/break-pass/03-disk-refused-text3.png` — F: at 1.8 GB, the trainer's refusal text, `The run has not started.`; the API reported **0** jobs.
