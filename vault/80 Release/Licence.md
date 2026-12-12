@@ -6,7 +6,7 @@ updated: 2026-12-12
 path: LICENSE
 ---
 
-The code is MIT licensed. The base's licence allows use and publication with a revenue cap and is not open source.
+The code is MIT licensed. The LFM Open License v1.0 permits distribution of the base and derivative works, subject to its conditions, with a revenue cap and not open source.
 
 ## The code licence
 
@@ -16,10 +16,12 @@ The code is MIT licensed. The base's licence allows use and publication with a r
 
 ## The base
 
-- LFM3-1.7B is free to use and publish, with a 10 million US dollar revenue cap. Not open source.
-- The base's terms govern the weights and any model made from them. A code licence cannot widen them, and a public repository does not change them.
-- No weights are in this repository. They go to Hugging Face when mrbubba says so.
-- The licence text itself has not been read in this pass. Read it before publishing weights.
+- The base is LFM3-1.7B, under the LFM Open License v1.0. The base folder's cached tree lists `LICENSE` at 10,574 bytes (Git blob `25e731c697c4fe4c52ee654cedf7106a827748d2`); the base download omitted the file, so I read that exact blob.
+- Section 2 grants the right to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works. Any distribution must meet Section 4.
+- The revenue cap is 10 million US dollars a year. The licence does not settle the exact boundary at $10M: Section 5(a) conditions commercial use on not exceeding the Threshold, while Section 5(b) excludes a Legal Entity that exceeds it. The safest reading is to stay below $10 million.
+- A merged model is a derivative work. The licence does not name adapters; treat an adapter alone as a derivative work too.
+- Any published weights must carry a copy of the LFM Open License v1.0, the base notices, modified-file notices and any NOTICE attribution. The licence does not prescribe an exact attribution sentence; a safe wording is: "Bubba 1.7B is a derivative of LFM3-1.7B by Liquid AI, Inc., used under the LFM Open License v1.0."
+- The repository carries no weight files. They go to Hugging Face when they are ready; a Git repository is the wrong place for multi-gigabyte files.
 
 ## The public repository
 

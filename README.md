@@ -64,9 +64,13 @@ The store is `E:/BubbaAIv2/store/memory.sqlite3`, with BGE as the embedder and `
 
 ## Licence and limits
 
-The base model is **LFM3-1.7B**. Its licence allows use and publication, with a revenue cap of **10 million US dollars a year**. It is **not open source**. The base stays as it is: it is frozen and unmodified, and its terms apply to this code and to any model made from it. A public repository does not change those terms.
+The base model is **LFM3-1.7B**, used under the **LFM Open License v1.0**. The licence grants the right to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form (Section 2). Its revenue cap is **10 million US dollars a year**. The licence does not settle the exact boundary at $10M: Section 5(a) conditions commercial use on not exceeding the Threshold, while Section 5(b) excludes a Legal Entity that exceeds it. The safest reading is to stay below $10 million and seek a separate licence at or above it. It is **not open source**. The base stays as it is: it is frozen and unmodified, and its terms apply to the base and to any model made from it; the code is MIT. A public repository does not change those terms.
 
-The code is MIT licensed (`LICENSE`); that licence does not cover the weights. No weights are in this repository; weights go to Hugging Face when mrbubba says so.
+The code is MIT licensed (`LICENSE`); that licence does not cover the weights.
+
+The code and the site are here. Weights and GGUFs publish to Hugging Face when they are ready. This repository never carries them because a Git repository is the wrong place for multi-gigabyte files. No adapter is trained for release yet. Expected sizes, not measured: F16 weights about 3.5 GB; Q5_K_M about 1.2 GB; Q6_K about 1.4 GB; the LoRA adapter under 0.2 GB.
+
+**If we publish weights:** a merged model is a derivative work. The licence does not name an adapter; the safe reading is to treat an adapter alone as a derivative work too. Any published weights must include a copy of the LFM Open License v1.0, keep the base's copyright, patent, trademark and attribution notices, mark changed files, and include any NOTICE attribution. The licence does not prescribe a specific attribution sentence; a safe wording is: "Bubba 1.7B is a derivative of LFM3-1.7B by Liquid AI, Inc., used under the LFM Open License v1.0."
 
 The card holds 12,288 MiB; 8,192 tokens is the safe sequence and 32,768 does not fit. Measured 2026-12-12, [Hardware Budget](vault/20%20Trainer/Hardware%20Budget.md) (the table).
 
