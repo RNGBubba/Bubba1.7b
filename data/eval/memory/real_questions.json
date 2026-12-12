@@ -79,7 +79,8 @@
       "question": "What decision is left for mrbubba about the old copy?",
       "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
       "heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
-      "answer_hint": "Keep or remove E:/BubbaAI/store; the v2 copy is verified and the pass did not delete the old tree."
+      "store_heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
+      "answer_hint": "The project owner must decide whether to keep or remove E:/BubbaAI/store; the v2 copy is verified and the pass did not delete the old tree."
     },
     {
       "id": "real-same-11",
@@ -239,7 +240,8 @@
       "question": "What choice remains about the original memory copy?",
       "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
       "heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
-      "answer_hint": "mrbubba must decide whether to keep or remove E:/BubbaAI/store."
+      "store_heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
+      "answer_hint": "The project owner must decide whether to keep or remove E:/BubbaAI/store."
     },
     {
       "id": "real-diff-31",
