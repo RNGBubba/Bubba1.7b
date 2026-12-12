@@ -31,7 +31,7 @@ Train is the data and run workbench. It is live at `/train`.
 
 ## Calls
 
-`GET /api/v2/train/defaults`, `/train/runs`, `/train/runs/{id}/checkpoints`, `/models`, `/datasets`, `/snapshots`; `POST /api/v2/train/runs` (with optional `resume_from`), `/train/preflight`, `/train/recover`, `/train/runs/{id}/export`, `/datasets/import`, `/datasets/preview`; `DELETE /datasets/{id}` and `/train/runs/{id}`. The export route starts a real `export` job with `trainer/export.py`; it returns `202` and the job record.
+`GET /api/v2/train/defaults`, `/train/runs`, `/train/runs/{id}/checkpoints`, `/models`, `/datasets`, `/snapshots`; `POST /api/v2/train/runs` (with optional `resume_from`), `/train/preflight`, `/train/recover`, `/train/runs/{id}/export`, `/train/snapshots/{id}/rollback`, `/datasets/import`, `/datasets/preview`; `DELETE /datasets/{id}`, `/train/runs/{id}` and `/train/snapshots/{id}`. The export route starts a real `export` job with `trainer/export.py`; it returns `202` and the job record.
 
 ## Tested and seen
 
@@ -49,7 +49,7 @@ Back to [[50 Website]].
 
 ## Open
 
-- The export button starts a job only for a finished run. The page shows the blocking state and step for every other state, and the path of an existing export. It does not show live export progress. Snapshot rollback and snapshot delete still return `503 not_built` from the page; the app-level rollback used by the card proof is real ([[Site Rebuild Results 2026-12-12]]).
+- The export button starts a job only for a finished run. The page shows the blocking state and step for every other state, and the path of an existing export. It does not show live export progress. The Snapshots page calls the app's real rollback and delete paths. Roll back names the snapshot, model and source run, and says later runs stay on disk but stop being the current lineage. Delete removes one snapshot folder and refuses the current lineage's base, naming the dependent run ([[Site Rebuild Results 2026-12-12]]).
 - D08's eval consumer and D17's dashboard are other workstreams; they are not built here.
 - A resume is a new run with a new id; the old run's job record is never reopened. The page does not offer resume while the run is live; stop it first.
 - The doctor job and the trainer-workstream seam are not built here.

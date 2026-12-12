@@ -84,6 +84,20 @@ The memory graph and both memory pages are project-aware. This pass ran no model
 
 Open: no real Chat turn ran with a selected project, so the live serving path for that project is unproven. The old `web/app.js` console has no switch and uses `default`.
 
+## Snapshot page (2026-12-12)
+
+The Train Snapshots page now uses the app paths that had a card proof. This pass ran no model and did not take the card.
+
+| Item | Result |
+| --- | --- |
+| Rollback route | `POST /api/v2/train/snapshots/{id}/rollback` calls `snapshots.rollback` and requires `confirm`. The route test restores the snapshot's weights, returns the guard snapshot and keeps the chosen snapshot. |
+| Delete route | `DELETE /api/v2/train/snapshots/{id}?confirm=true` calls `snapshots.delete`. The route test removes one snapshot and keeps the other; a missing confirmation is 400 `confirm_required`. |
+| Lineage refusal | `snapshots.delete` now refuses a snapshot named by the current lineage's `base` or `rolled_back_to`. It raises `snapshot_in_use` with the dependent run id; the route test uses `run-1` and confirms the snapshot stays. |
+| Page before a change | The list shows the source run. The rollback confirmation names the snapshot, model and run and says: `Runs made after this snapshot stay on disk and in Runs, but they stop being the current lineage.` The delete confirmation names the folder and says only that folder is removed. A current-base row says delete is refused and names the run. |
+| Tests | `TrainWebsite/tests/test_site_rebuild.py`, `tests/test_snapshots.py` and `tests/test_snapshot_page.py`: **119 passed, 3 skipped**. The 6 new tests cover both routes, the named refusal, the app guard, the page source and a real browser click that reads both confirmation prompts. |
+
+Open: the browser page test uses a stubbed `confirm` and a page fixture, not a live snapshot change on the running site. The routes were tested through FastAPI with a temporary model and snapshots; no live snapshot was changed.
+
 ## The 38 defects
 
 **36 pass, 1 partial, 1 cannot be tested.** D02 was not a defect; D24 and D34 now have real tests.

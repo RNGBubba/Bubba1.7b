@@ -59,6 +59,21 @@ class SnapshotCancelled(SnapshotError):
     """
 
 
+class SnapshotInUse(SnapshotError):
+    """A snapshot is the base of the current lineage and must not be deleted."""
+
+    def __init__(self, dependency: dict[str, Any]) -> None:
+        self.dependency = dependency
+        self.snapshot_id = str(dependency.get("snapshot") or "")
+        self.run_id = str(dependency.get("run_id") or "") or None
+        self.model = str(dependency.get("model") or "")
+        run = self.run_id or "no run id was recorded"
+        super().__init__(
+            f"Snapshot {self.snapshot_id} is the base of the current {self.model} "
+            f"lineage; run {run} depends on it. Roll back to another snapshot first."
+        )
+
+
 def _stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
 
@@ -879,9 +894,38 @@ def rollback(snapshot_id: str) -> dict[str, Any]:
     }
 
 
+def dependency(snapshot_id: str) -> dict[str, Any]:
+    """Say whether the current lineage names this snapshot as its base.
+
+    A roll back records the source snapshot in both ``base`` and
+    ``rolled_back_to``. That snapshot is the provenance of the current weights;
+    deleting it would remove the only record of where they came from.
+    """
+
+    source = snapshot_dir(snapshot_id)
+    payload = _read(source / _MANIFEST)
+    model = _valid_folder(str(payload.get("folder") or payload.get("model") or ""))
+    current = lineage(model)
+    base = str(current.get("base") or "")
+    rolled = str(current.get("rolled_back_to") or "")
+    blocked = source.name in {base, rolled}
+    run_id = current.get("run_id") or payload.get("run_id")
+    return {
+        "snapshot": source.name,
+        "model": model,
+        "run_id": run_id,
+        "blocked": blocked,
+        "base": base or None,
+        "rolled_back_to": rolled or None,
+    }
+
+
 def delete(snapshot_id: str) -> dict[str, Any]:
     """Remove one snapshot folder. Nothing else is touched."""
 
+    dep = dependency(snapshot_id)
+    if dep["blocked"]:
+        raise SnapshotInUse(dep)
     folder = snapshot_dir(snapshot_id)
     _begin(f"the delete of {folder.name}")
     try:

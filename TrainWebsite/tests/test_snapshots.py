@@ -407,6 +407,22 @@ def test_delete_removes_only_the_chosen_snapshot(sandbox):
     assert [item["id"] for item in snapshots.list_all()] == [two["id"]]
 
 
+def test_delete_refuses_the_snapshot_the_current_lineage_depends_on(sandbox):
+    _write(
+        sandbox.model / "lineage.json",
+        json.dumps({"model": "bubba-test", "run_id": "run-1", "merged": True}),
+    )
+    base = snapshots.snapshot_model("bubba-test", note="before run two")
+    snapshots.rollback(base["id"])
+
+    with pytest.raises(snapshots.SnapshotInUse) as caught:
+        snapshots.delete(base["id"])
+
+    assert caught.value.run_id == "run-1"
+    assert base["id"] in str(caught.value)
+    assert (sandbox.tmp / "snapshots" / base["id"]).is_dir()
+
+
 def test_an_unknown_snapshot_is_a_clear_error(sandbox):
     with pytest.raises(snapshots.SnapshotError):
         snapshots.delete("../../etc")

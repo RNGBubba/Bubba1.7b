@@ -25,7 +25,7 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, site_api, site_jobs, site_llamacpp, site_models
+from app import config, site_api, site_jobs, site_llamacpp, site_models, snapshots as snapshot_store
 from app.main import app
 
 TEST_ROOT = Path("E:/BubbaAIv2-test-tmp/pytest-site")
@@ -1588,6 +1588,90 @@ def test_the_page_recover_route_reconciles_an_interrupted_status_on_a_failed_job
     assert after["state"] == "interrupted"
     assert "step 31" in str((after.get("terminal") or {}).get("reason") or "")
     assert str((after.get("terminal") or {}).get("checkpoint") or "").endswith("step_0000025")
+
+
+def _snapshot_for_route(site_env, run_id: str = "run-1") -> dict:
+    (site_env.model / "lineage.json").write_text(
+        json.dumps({"model": "m1", "run_id": run_id, "merged": True, "tokens_total": 1200, "step": 4}),
+        encoding="utf-8",
+    )
+    return snapshot_store.snapshot_model("m1", note=f"before {run_id}")
+
+
+def test_the_snapshot_rollback_route_calls_the_proven_app_rollback(client, site_env):
+    snap = _snapshot_for_route(site_env)
+    (site_env.model / "model.safetensors").write_text("later weights\n", encoding="utf-8")
+    (site_env.model / "lineage.json").write_text(
+        json.dumps({"model": "m1", "run_id": "run-2", "tokens_total": 2400}),
+        encoding="utf-8",
+    )
+
+    reply = client.post(
+        f"/api/v2/train/snapshots/{snap['id']}/rollback",
+        headers=HEADERS,
+        json={"confirm": True},
+    )
+
+    assert reply.status_code == 200, reply.text
+    body = reply.json()
+    assert body["snapshot"] == snap["id"]
+    assert body["guard_snapshot"]
+    assert "now holds snapshot" in body["message"]
+    assert (site_env.model / "model.safetensors").read_text(encoding="utf-8") == "weights\n"
+    assert snapshot_store.lineage("m1")["run_id"] == "run-1"
+    assert Path(config.SNAPSHOTS / snap["id"]).is_dir()
+
+
+def test_the_snapshot_delete_route_removes_one_snapshot_after_confirmation(client, site_env):
+    one = _snapshot_for_route(site_env, "run-1")
+    two = _snapshot_for_route(site_env, "run-2")
+
+    missing_confirm = client.delete(f"/api/v2/train/snapshots/{one['id']}", headers=HEADERS)
+    assert missing_confirm.status_code == 400
+    assert missing_confirm.json()["error"]["code"] == "confirm_required"
+
+    reply = client.delete(f"/api/v2/train/snapshots/{one['id']}?confirm=true", headers=HEADERS)
+
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["snapshot"] == one["id"]
+    assert not Path(config.SNAPSHOTS / one["id"]).exists()
+    assert Path(config.SNAPSHOTS / two["id"]).is_dir()
+
+
+def test_the_snapshot_delete_route_names_the_run_that_depends_on_the_base(client, site_env):
+    snap = _snapshot_for_route(site_env)
+    rolled = client.post(
+        f"/api/v2/train/snapshots/{snap['id']}/rollback",
+        headers=HEADERS,
+        json={"confirm": True},
+    )
+    assert rolled.status_code == 200, rolled.text
+
+    items = client.get("/api/v2/train/snapshots").json()["items"]
+    listed = next(item for item in items if item["id"] == snap["id"])
+    assert listed["run_id"] == "run-1"
+    assert listed["delete_blocked"] is True
+    assert listed["dependent_run_id"] == "run-1"
+
+    refused = client.delete(f"/api/v2/train/snapshots/{snap['id']}?confirm=true", headers=HEADERS)
+
+    assert refused.status_code == 409, refused.text
+    error = refused.json()["error"]
+    assert error["code"] == "snapshot_in_use"
+    assert error["details"]["run_id"] == "run-1"
+    assert "run-1" in error["message"]
+    assert Path(config.SNAPSHOTS / snap["id"]).is_dir()
+
+
+def test_the_snapshot_page_shows_the_rollback_and_delete_text_before_a_change():
+    page = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
+    assert "B.snapshotRollbackPrompt" in page
+    assert "Runs made after this snapshot stay on disk and in Runs, but they stop being the current lineage." in page
+    assert "The current weights are saved as a new before-rollback snapshot first." in page
+    assert "B.snapshotDeletePrompt" in page
+    assert "This removes only its folder at" in page
+    assert "Model weights, runs, checkpoints and the other snapshots stay." in page
+    assert "data-delete-snapshot" in page and "delete refused" in page
 
 
 def test_the_serving_interpreter_prefers_the_venv_that_has_fastembed(monkeypatch):

@@ -23,10 +23,11 @@ from typing import Any, Iterable
 
 import httpx
 import psutil
-from fastapi import APIRouter, Body, Query, Request
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import config, metrics, site_datasets, site_graph, site_jobs, site_llamacpp, site_models, site_tools
+from . import snapshots as snapshot_store
 from bubba.cognition.memory.config import DEFAULT_PROJECT, clean_project_id, visible_projects
 from .site_store import (
     SiteError,
@@ -1130,22 +1131,15 @@ def train_export_status(run_id: str) -> dict[str, Any]:
 
 @router.get("/train/snapshots")
 def snapshots(model_id: str = "", run_id: str = "") -> dict[str, Any]:
-    items: list[dict[str, Any]] = []
-    root = config.SNAPSHOTS
-    if root.is_dir():
+    items = snapshot_store.list_all()[:200]
+    for item in items:
         try:
-            for folder in sorted(root.iterdir())[:200]:
-                if folder.is_dir():
-                    items.append(
-                        {
-                            "id": folder.name,
-                            "path": str(folder),
-                            "bytes": _tree_bytes(folder),
-                            "created_at": None,
-                        }
-                    )
-        except OSError:
-            pass
+            dep = snapshot_store.dependency(str(item.get("id") or ""))
+        except snapshot_store.SnapshotError:
+            dep = {"blocked": False, "run_id": None}
+        item["delete_blocked"] = bool(dep.get("blocked"))
+        item["dependent_run_id"] = dep.get("run_id") if dep.get("blocked") else None
+        item["path"] = str(snapshot_store.root() / str(item.get("id") or ""))
     used = _tree_bytes(config.BACKUP) if config.BACKUP.is_dir() else 0
     return {
         "items": items,
@@ -1170,15 +1164,42 @@ def _tree_bytes(path: Path) -> int:
     return total
 
 
+def _snapshot_site_error(exc: Exception, action: str = "") -> SiteError:
+    if isinstance(exc, snapshot_store.SnapshotInUse):
+        return SiteError(
+            409,
+            "snapshot_in_use",
+            str(exc),
+            action=action or "Roll back to another snapshot first, then delete this one.",
+            details={
+                "snapshot": exc.snapshot_id,
+                "run_id": exc.run_id,
+                "model": exc.model,
+            },
+        )
+    if isinstance(exc, HTTPException):
+        status = int(exc.status_code or 500)
+        code = "snapshot_busy" if status == 409 else "snapshot_error"
+        return SiteError(status, code, str(exc.detail), action=action)
+    text = str(exc)
+    if "not on disk" in text or "not found" in text:
+        return SiteError(404, "snapshot_not_found", text, action=action)
+    if "running" in text or "wait for it" in text:
+        return SiteError(409, "snapshot_busy", text, action=action)
+    return SiteError(400, "snapshot_error", text, action=action)
+
+
 @router.post("/train/snapshots/{snapshot_id}/rollback")
 def snapshot_rollback(snapshot_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
     _mutation(request)
     if not _body(payload).get("confirm"):
         raise SiteError(400, "confirm_required", "Confirm the rollback first.")
-    raise SiteError(
-        503, "rollback_not_built",
-        "Rolling back a snapshot is not built in this pass. No weights were changed.",
-    )
+    try:
+        return snapshot_store.rollback(snapshot_id)
+    except snapshot_store.SnapshotError as exc:
+        raise _snapshot_site_error(exc) from None
+    except HTTPException as exc:
+        raise _snapshot_site_error(exc) from None
 
 
 @router.delete("/train/snapshots/{snapshot_id}")
@@ -1186,10 +1207,12 @@ def snapshot_delete(snapshot_id: str, request: Request, confirm: bool = False) -
     _mutation(request)
     if not confirm:
         raise SiteError(400, "confirm_required", "Confirm the delete first.")
-    raise SiteError(
-        503, "snapshot_delete_not_built",
-        "Deleting a snapshot is not built in this pass. Nothing was deleted.",
-    )
+    try:
+        return snapshot_store.delete(snapshot_id)
+    except snapshot_store.SnapshotError as exc:
+        raise _snapshot_site_error(exc) from None
+    except HTTPException as exc:
+        raise _snapshot_site_error(exc) from None
 
 
 # --------------------------------------------------------------------- serve

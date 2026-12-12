@@ -93,4 +93,4 @@ This was a **cross-owner change, made on the review coordinator's instruction**.
 ## Open
 
 - The 0.03-of-a-pass question is **settled**: section 14 of `plans/bubba-mix-v2.md` locks the mix. Per the coordinator's instruction, there is no more data work; the mix runs as it stands and is revisited only if the pilot is flat. The night plan and the run length do not change.
-- The card proof is **done**: all three proofs passed on 2026-12-12 in 792.8 s. The report is `E:/BubbaAIv2-proof/continued-card-20261212/report.json`; no run or model server is left. The site's own snapshot rollback button still returns `503 not_built`; the app-level rollback used by the proof is real.
+- The card proof is **done**: all three proofs passed on 2026-12-12 in 792.8 s. The report is `E:/BubbaAIv2-proof/continued-card-20261212/report.json`; no run or model server is left. The site's own snapshot rollback and delete routes now call the app paths used by the proof; the page names the source run and the dependent run. The route tests are in `TrainWebsite/tests/test_site_rebuild.py`, with a browser page test in `tests/test_snapshot_page.py`.

@@ -394,6 +394,20 @@ document.addEventListener('click', (event) => {
   if (button && B.checkTrainPlan) B.checkTrainPlan(button);
 });
 
+B.snapshotRunLabel = function snapshotRunLabel(item) {
+  return item && item.run_id ? String(item.run_id) : 'no source run recorded';
+};
+
+B.snapshotRollbackPrompt = function snapshotRollbackPrompt(item) {
+  const model = item.folder || item.model || 'this model';
+  return `Roll back ${model} to snapshot ${item.id} (${item.name || item.id})? It holds the weights from ${B.snapshotRunLabel(item)}. Runs made after this snapshot stay on disk and in Runs, but they stop being the current lineage. The current weights are saved as a new before-rollback snapshot first.`;
+};
+
+B.snapshotDeletePrompt = function snapshotDeletePrompt(item) {
+  const model = item.folder || item.model || 'this model';
+  return `Delete snapshot ${item.id} (${item.name || item.id}) for ${model}? This removes only its folder at ${item.path} and frees its ${B.bytes(item.bytes)}. Model weights, runs, checkpoints and the other snapshots stay.`;
+};
+
 B.renderTrainTab = function renderTrainTab() {
   const body = B.$('#train-body');
   if (!body || !B.trainData) return;
@@ -530,10 +544,38 @@ B.renderTrainTab = function renderTrainTab() {
     B.$$('[data-open-run]', body).forEach((button) => button.addEventListener('click', () => B.showRun(button.dataset.openRun)));
     B.$$('[data-reload]', body).forEach((button) => button.addEventListener('click', () => B.pages.train()));
   } else {
-    body.innerHTML = `<div class="card"><div class="spread"><h3>Snapshots</h3><span class="pill">${snapshots.items.length}</span></div><p>Automatic snapshots from the trainer. No manual create button.</p>${snapshots.items.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Name</th><th>Size</th><th>Folder</th><th></th></tr></thead><tbody>${snapshots.items.map((item) => `<tr><td class="mono">${B.esc(item.id)}</td><td>${B.bytes(item.bytes)}</td><td class="mono small">${B.esc(item.path)}</td><td><button class="btn small" type="button" data-rollback="${B.esc(item.id)}">Roll back</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="margin-top:12px"><strong>No snapshot yet.</strong><p>Snapshots are written by the trainer workstream. This page will list them when they exist.</p></div>`}<hr class="subtle-hr"><p class="small">Backup budget: ${B.bytes((snapshots.backup_budget || {}).used_bytes)} used of 400 GB. ${(snapshots.backup_budget || {}).under_cap ? 'Under the cap.' : 'Over the cap.'}</p></div>`;
+    body.innerHTML = `<div class="card"><div class="spread"><h3>Snapshots</h3><span class="pill">${snapshots.items.length}</span></div><p>Automatic snapshots from the trainer. Roll back restores one snapshot; delete removes one snapshot folder. Runs are never deleted here.</p>${snapshots.items.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Snapshot</th><th>Source run</th><th>Size</th><th>Folder</th><th></th></tr></thead><tbody>${snapshots.items.map((item) => `<tr><td><strong>${B.esc(item.name || item.id)}</strong><br><span class="mono small">${B.esc(item.id)}</span></td><td>${B.esc(B.snapshotRunLabel(item))}<br><small class="faint">${B.esc(item.created_at || 'creation time not recorded')}</small></td><td>${B.bytes(item.bytes)}</td><td class="mono small">${B.esc(item.path)}</td><td>${item.delete_blocked ? `<span class="small warn" data-snapshot-depends="${B.esc(item.id)}">Current base: ${B.esc(B.snapshotRunLabel({ run_id: item.dependent_run_id }))}; delete refused.</span>` : `<button class="btn danger small" type="button" data-delete-snapshot="${B.esc(item.id)}">Delete</button>`}<button class="btn small" type="button" data-rollback="${B.esc(item.id)}">Roll back</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="margin-top:12px"><strong>No snapshot yet.</strong><p>Snapshots are written by the trainer workstream. This page will list them when they exist.</p></div>`}<hr class="subtle-hr"><p class="small">Backup budget: ${B.bytes((snapshots.backup_budget || {}).used_bytes)} used of 400 GB. ${(snapshots.backup_budget || {}).under_cap ? 'Under the cap.' : 'Over the cap.'}</p></div>`;
+    const byId = new Map((snapshots.items || []).map((item) => [String(item.id), item]));
     B.$$('[data-rollback]', body).forEach((button) => button.addEventListener('click', async () => {
-      if (!confirm('Roll back this snapshot? This would replace model weights.')) return;
-      try { await B.post('/train/snapshots/' + encodeURIComponent(button.dataset.rollback) + '/rollback', { confirm: true }); B.toast('Rollback job started.'); } catch (error) { B.toast(error.message, true); }
+      const item = byId.get(String(button.dataset.rollback));
+      if (!item || !confirm(B.snapshotRollbackPrompt(item))) return;
+      button.disabled = true;
+      button.textContent = 'Rolling back...';
+      B.toast('Rolling back. The current weights are copied first; this can take several minutes.');
+      try {
+        const result = await B.post('/train/snapshots/' + encodeURIComponent(item.id) + '/rollback', { confirm: true });
+        B.toast(result.message || 'Snapshot restored.');
+        B.pages.train();
+      } catch (error) {
+        B.toast(error.action ? error.message + ' ' + error.action : error.message, true);
+        button.disabled = false;
+        button.textContent = 'Roll back';
+      }
+    }));
+    B.$$('[data-delete-snapshot]', body).forEach((button) => button.addEventListener('click', async () => {
+      const item = byId.get(String(button.dataset.deleteSnapshot));
+      if (!item || !confirm(B.snapshotDeletePrompt(item))) return;
+      button.disabled = true;
+      button.textContent = 'Deleting...';
+      try {
+        const result = await B.api('/train/snapshots/' + encodeURIComponent(item.id) + '?confirm=true', { method: 'DELETE' });
+        B.toast(result.message || 'Snapshot deleted.');
+        B.pages.train();
+      } catch (error) {
+        B.toast(error.action ? error.message + ' ' + error.action : error.message, true);
+        button.disabled = false;
+        button.textContent = 'Delete';
+      }
     }));
   }
 };
