@@ -1795,6 +1795,14 @@ def _plain_events(
                     yield "token", str(piece)
                 if choice.get("finish_reason"):
                     finish_reasons.append(str(choice["finish_reason"]))
+            health, _code, _error = site_llamacpp.proxy_health(port)
+            if health is None or str(health.get("status") or "") not in {"ok", "loading"}:
+                raise SiteError(
+                    503,
+                    "model_down",
+                    "The model server stopped while it was answering. Start it again on Serve, then send the message again.",
+                    action="Open Serve and start the model.",
+                )
     except httpx.HTTPError as exc:
         raise SiteError(
             503,
@@ -1950,6 +1958,13 @@ def _running_server() -> dict[str, Any]:
             409, "model_not_running",
             "No model server is running. Start one on the Serve page first.",
             action="Open Serve and start a model.",
+        )
+    health = status.get("health")
+    if isinstance(health, dict) and str(health.get("status") or "") not in {"ok", "loading"}:
+        raise SiteError(
+            503, "model_down",
+            "The model server is down. Press Stop server, then Start server.",
+            action="Open Serve, press Stop server, then Start server.",
         )
     return status
 

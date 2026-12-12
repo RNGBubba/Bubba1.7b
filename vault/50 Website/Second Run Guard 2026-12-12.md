@@ -79,6 +79,6 @@ The focused run over the site rebuild, trainer signals and guard files is **93 p
 
 ## What is still open
 
-The card still holds the real trainer kill, the real mid-run model pull and the serve breaks. This guard proof does not close any of them. The two old pids are gone, so they no longer block anything.
+The card is free. The real trainer kill and both serve breaks ran on 2026-12-12; the trainer kill and port-taken are exact, the serve kill is limited to an open request with no visible token, and the literal model-file move remains open (Windows locks the open weight). The path-removal behaviour and restore are proven. This guard proof does not close those cases itself. The two old pids are gone, so they no longer block anything.
 
 Links: [[Break Pass 2026-12-12]], [[Site Rebuild Results 2026-12-12]], [[Running the Site]], [[Pages/Train]].

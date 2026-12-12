@@ -33,6 +33,7 @@ B.pages.serve = async function servePage() {
   const health = status.health || null;
   const server = (health && health.result) || {};
   const up = !!(health && health.status === 'ok');
+  const modelDown = !!(running && health && health.status && !['ok', 'loading'].includes(health.status));
   const context = Number((running && status.context) || B.serveContext || facts.context || 8192);
   const warnAbove = Number(facts.warn_above || 0);
   const longNote = isLlama && warnAbove && context > warnAbove
@@ -81,23 +82,24 @@ B.pages.serve = async function servePage() {
     : '';
   const downBlock = !up
     ? (lastError
-      ? `<div class="note bad" style="margin-top:12px"><strong>The last start failed.</strong><p>${B.esc(lastError)}</p></div>`
+      ? `<div class="note bad" style="margin-top:12px"><strong>The model server is not running.</strong><p>${B.esc(lastError)}</p></div>`
       : '') +
-      (running
+      (running && !lastError
         ? `<div class="loading" style="margin-top:12px"><span class="spinner"></span> The site started the backend (${B.esc(state)}). It has not answered /health yet. The model load can take a few seconds.</div>`
-        : '<p style="margin-top:10px">No model server is running. This card shows only what the server reports; it invents nothing.</p>')
+        : (!running ? '<p style="margin-top:10px">No model server is running. This card shows only what the server reports; it invents nothing.</p>' : ''))
     : '';
 
   root.innerHTML = `
     <div class="spread" style="margin-bottom:18px">
-      <div class="badge-row"><span class="pill ${up ? 'good' : running ? 'warn' : ''}">${up ? 'server up' : running ? 'server ' + B.esc(state) : 'server stopped'}</span><span class="pill">${B.esc(facts.label || engine)}</span><span class="pill">${servable.length} PyTorch model${servable.length === 1 ? '' : 's'} ready</span><span class="pill">${(engines.tool_calls || {}).proved ? 'tools on in Chat' : 'tools off'}</span></div>
+      <div class="badge-row"><span class="pill ${up ? 'good' : modelDown ? 'bad' : running ? 'warn' : ''}">${up ? 'server up' : modelDown ? 'server down' : running ? 'server ' + B.esc(state) : 'server stopped'}</span><span class="pill">${B.esc(facts.label || engine)}</span><span class="pill">${servable.length} PyTorch model${servable.length === 1 ? '' : 's'} ready</span><span class="pill">${(engines.tool_calls || {}).proved ? 'tools on in Chat' : 'tools off'}</span></div>
       <button class="btn small" type="button" data-serve-refresh>Refresh</button>
     </div>
     <div class="grid two">
       <article class="card">
-        <div class="spread"><h3>Start one model</h3>${running ? B.pill(state || 'running') : '<span class="pill">stopped</span>'}</div>
+        <div class="spread"><h3>Start one model</h3>${running ? B.pill(modelDown ? 'down' : state || 'running') : '<span class="pill">stopped</span>'}</div>
         <div class="field" style="margin-top:14px"><label for="serve-engine">Engine</label><select class="select" id="serve-engine" ${running ? 'disabled' : ''}><option value="llamacpp" ${isLlama ? 'selected' : ''}>llama.cpp - the release path (no torch)</option><option value="pytorch" ${isLlama ? '' : 'selected'}>PyTorch - development (needs torch and a model folder)</option></select></div>
         ${isLlama ? `<div class="kv" style="margin-top:12px"><dt>Model</dt><dd>${B.esc(llama.model_name || 'not named')} <span class="mono small">(${B.esc(llama.alias || 'no alias')})</span></dd><dt>File</dt><dd class="mono small">${B.esc(llama.gguf || 'not set')}</dd><dt>Cache</dt><dd>${configCache || 'not set in the engine config'}</dd><dt>Config</dt><dd class="mono small">${B.esc(llama.config_path || 'missing')}</dd></div><p class="small faint" style="margin-top:8px">The flags live in the engine config. The page starts the backend's own command and shows the exact command the server ran.</p>${engineIssues.length ? `<div class="note bad" style="margin-top:10px"><strong>The engine config is not ready.</strong><p>${B.esc(engineIssues.join(' '))}</p></div>` : ''}` : `<div class="field" style="margin-top:12px"><label for="serve-model">Model</label><select class="select" id="serve-model" ${!list.length || running ? 'disabled' : ''}>${list.map((model) => `<option value="${B.esc(model.id)}" ${model.id === selectedTorch ? 'selected' : ''}>${B.esc(model.display_name)} - ${B.esc(model.status)} - ${B.bytes(model.weights_bytes)}</option>`).join('')}</select><span class="hint">${servable.length ? 'The PyTorch engine loads this folder into Python.' : 'No model folder is ready. Add one on Train, or use llama.cpp.'}</span></div>${currentTorch.issues && currentTorch.issues.length ? `<div class="note warn" style="margin-top:10px">${B.esc(currentTorch.issues.join('; '))}</div>` : ''}`}
+        <div id="serve-start-error"></div>
         <form id="serve-form" class="stack" style="margin-top:14px">
           <div class="form-grid">
             <div class="field"><label for="serve-context">Context tokens</label><input class="input" id="serve-context" type="number" min="${B.esc(facts.min_context || 4096)}" max="${B.esc(facts.max_context || 262144)}" step="1024" value="${context}" ${running ? 'disabled' : ''}><span class="hint">${exact(facts.min_context || 4096)} to ${exact(facts.max_context || 262144)}. Outside that range the site refuses with the numbers.</span></div>
@@ -112,12 +114,12 @@ B.pages.serve = async function servePage() {
         </form>
       </article>
       <article class="card">
-        <div class="spread"><h3>What the server says</h3>${up ? '<span class="pill good">health ok</span>' : running ? B.pill(state || 'starting') : '<span class="pill">not running</span>'}</div>
+        <div class="spread"><h3>What the server says</h3>${up ? '<span class="pill good">health ok</span>' : modelDown ? '<span class="pill bad">down</span>' : running ? B.pill(state || 'starting') : '<span class="pill">not running</span>'}</div>
         ${stateCard}
         ${commandBlock}
         ${downBlock}
         ${healthBlock}
-        ${!up && running ? '<p class="small faint">The page asks the backend for /health and shows the body unchanged.</p>' : ''}
+        ${!up && running && !lastError ? '<p class="small faint">The page asks the backend for /health and shows the body unchanged.</p>' : ''}
         <div id="serve-log" style="margin-top:12px">${running ? '<button class="btn small" type="button" data-serve-log>Read log</button>' : ''}</div>
         <hr class="subtle-hr">
         <h4>Fixed-eval reports</h4>
@@ -168,13 +170,19 @@ B.pages.serve = async function servePage() {
     event.preventDefault();
     const button = event.target.querySelector('button[type=submit]');
     button.disabled = true;
+    const errorBox = B.$('#serve-start-error');
+    if (errorBox) errorBox.innerHTML = '';
     const body = { engine, context: Number(B.$('#serve-context').value), port: Number(B.$('#serve-port').value) };
     if (!isLlama) { body.model_id = B.$('#serve-model').value; body.cache = B.$('#serve-cache').value; }
     try {
       await B.post('/serve/start', body);
       B.toast(isLlama ? 'The llama.cpp server is starting. The model load takes a few seconds.' : 'The PyTorch server is starting.');
       B.pages.serve();
-    } catch (error) { B.toast(error.message, true); button.disabled = false; }
+    } catch (error) {
+      if (errorBox) errorBox.innerHTML = B.errorHtml(error);
+      B.toast(error.message, true);
+      button.disabled = false;
+    }
   });
   B.$$('[data-serve-stop]', root).forEach((button) => button.addEventListener('click', async () => {
     if (!confirm('Stop the model server?')) return;
@@ -240,7 +248,8 @@ B.pages.chat = async function chatPage() {
   if (!B.chatSession || !list.some((item) => item.id === B.chatSession)) B.chatSession = list[0] ? list[0].id : null;
   const modelList = models.items || [];
   B.chatState = { list, modelList, server, memory, tools: toolsState };
-  const engineLine = server.running
+  const serverUp = !!(server.running && (!server.health || ['ok', 'loading'].includes(server.health.status)));
+  const engineLine = serverUp
     ? `Talking to <strong>${B.esc(server.model_id || 'the model')}</strong> on port ${B.esc(server.port)}.${server.engine === 'llamacpp' ? ` llama.cpp pid ${B.esc(server.server_pid || 'not reported')}, context ${server.context ? Number(server.context).toLocaleString('en-US') : 'not reported'}.` : ' PyTorch.'}`
     : 'No model server is running. Chat is read-only until Serve starts one.';
   const toolsBox = `<div class="tools-box" style="margin-top:10px;border-top:1px solid var(--line-soft);padding-top:10px">
@@ -254,7 +263,7 @@ B.pages.chat = async function chatPage() {
     <aside class="card flat" style="padding:12px">
       <div class="spread" style="padding:4px 4px 10px"><h3>Conversations</h3><button class="btn primary small" type="button" data-new-chat ${!modelList.length ? 'disabled' : ''}>New</button></div>
       <div id="session-list" class="list">${list.length ? list.map((item) => `<div class="list-item ${item.id === B.chatSession ? 'active' : ''}" data-session="${B.esc(item.id)}"><div><strong>${B.esc(item.title || 'Untitled')}</strong><small>${item.message_count || 0} messages - ${B.ago(item.updated_at)}</small></div><span class="pill">${B.esc(item.model_id || 'no model')}</span></div>`).join('') : '<div class="empty"><strong>No conversation.</strong><p>Make one after a model is served.</p></div>'}</div>
-      <div class="note ${server.running ? '' : 'warn'}" style="margin-top:12px">${engineLine}</div>
+      <div id="chat-server-note" class="note ${server.running ? '' : 'warn'}" style="margin-top:12px">${engineLine}</div>
       <hr class="subtle-hr"><p class="small faint">One tool loop, imported from the serving owner. A plain answer shows no tool panel. The model reads only the tool folder set below.</p>
     </aside>
     <section class="card" style="padding:0; overflow:hidden">
@@ -266,14 +275,15 @@ B.pages.chat = async function chatPage() {
         <div class="messages" id="messages"><div class="empty"><strong>${B.chatSession ? 'Loading the transcript...' : 'No messages yet.'}</strong><p>${B.chatSession ? '' : 'Choose New. The model must be running to answer.'}</p></div></div>
         <div class="composer">
           <div class="messages-note">${memoryState.available ? 'Memory is on: serving can search the real store for this turn.' : `Memory is off. ${B.esc(memoryState.reason || 'Serving did not report a usable memory store.')}`}</div>
-          <textarea class="textarea" id="chat-text" placeholder="${server.running ? 'Write a message...' : 'Start the model on Serve first.'}" ${!server.running || !B.chatSession ? 'disabled' : ''}></textarea>
+          <div id="chat-error"></div>
+          <textarea class="textarea" id="chat-text" placeholder="${serverUp ? 'Write a message...' : 'Start the model on Serve first.'}" ${!serverUp || !B.chatSession ? 'disabled' : ''}></textarea>
           <div class="row" style="justify-content:space-between">
             <div class="row small">
               <label>Temp <input class="input" id="chat-temp" style="width:64px;padding:4px 6px" type="number" min="0" max="2" step="0.1" value="0.7"></label>
               <label>Max tokens <input class="input" id="chat-max" style="width:84px;padding:4px 6px" type="number" min="1" max="256000" step="1" value="1024"></label>
               <label class="row"><input id="chat-memory" type="checkbox" ${memoryState.available ? 'checked' : 'disabled'}> use memory</label>
             </div>
-            <div class="row"><button class="btn small" type="button" data-chat-stop disabled>Stop</button><button class="btn primary" type="button" data-chat-send ${!server.running || !B.chatSession ? 'disabled' : ''}>Send</button></div>
+            <div class="row"><button class="btn small" type="button" data-chat-stop disabled>Stop</button><button class="btn primary" type="button" data-chat-send ${!serverUp || !B.chatSession ? 'disabled' : ''}>Send</button></div>
           </div>
           <p class="tiny faint" id="chat-context">The request may be up to 256,000 tokens with a warning. Above that the site refuses with the limit.</p>
           ${toolsBox}
@@ -318,9 +328,21 @@ B.pages.chat = async function chatPage() {
     const content = text.value.trim();
     if (!content) return;
     text.value = '';
+    const errorBox = B.$('#chat-error');
+    if (errorBox) errorBox.innerHTML = '';
     B.$('#messages').insertAdjacentHTML('beforeend', `<div class="msg user"><span class="who">you</span><div class="body">${B.esc(content)}</div></div><div class="msg assistant" id="pending-reply"><span class="who">model</span><div class="body"><span class="spinner" style="width:13px;height:13px"></span></div><div id="pending-tools"></div></div>`);
     B.$('#messages').scrollTop = B.$('#messages').scrollHeight;
     B.chatState.abort = new AbortController();
+    B.chatState.serverDown = false;
+    const watchdog = setInterval(async () => {
+      try {
+        const current = await B.api('/serve/status');
+        if (!current.running || (current.health && !['ok', 'loading'].includes(current.health.status))) {
+          B.chatState.serverDown = true;
+          B.chatState.abort?.abort();
+        }
+      } catch { /* the stream's own error path reports a failed status read */ }
+    }, 2000);
     B.$$('[data-chat-stop]', root).forEach((button) => { button.disabled = false; });
     B.$$('[data-chat-send]', root).forEach((button) => { button.disabled = true; });
     try {
@@ -371,6 +393,8 @@ B.pages.chat = async function chatPage() {
             stopped = true;
             saved = true;
           } else if (kind === 'error') {
+            const code = payload && payload.error && payload.error.code;
+            if (['model_down', 'model_stream_failed', 'server_unreachable'].includes(code)) B.chatState.serverDown = true;
             throw new Error((payload && payload.error && payload.error.message) || 'The model did not answer.');
           }
         }
@@ -389,8 +413,20 @@ B.pages.chat = async function chatPage() {
     } catch (error) {
       const pending = B.$('#pending-reply');
       if (pending) pending.remove();
-      B.toast(error.name === 'AbortError' ? 'Stopped in the browser. The server was not asked to kill a turn.' : error.message, true);
+      const errorBox = B.$('#chat-error');
+      if (B.chatState.serverDown) {
+        B.chatState.server.running = false;
+        const note = B.$('#chat-server-note');
+        if (note) { note.className = 'note warn'; note.textContent = 'The model server is stopped. Start it on Serve.'; }
+        if (errorBox) errorBox.innerHTML = B.errorHtml({ message: 'The model server stopped while it was answering. Start it again on Serve, then send the message again.', action: 'Open Serve and start the model.' }, 'serve');
+        B.toast('The model server stopped while it was answering.', true);
+      } else {
+        if (errorBox) errorBox.innerHTML = B.errorHtml(error);
+        B.toast(error.name === 'AbortError' ? 'Stopped in the browser. The server was not asked to kill a turn.' : error.message, true);
+      }
     } finally {
+      clearInterval(watchdog);
+      B.chatState.serverDown = false;
       B.chatState.abort = null;
       B.$$('[data-chat-stop]', root).forEach((button) => { button.disabled = true; });
       B.$$('[data-chat-send]', root).forEach((button) => { button.disabled = !B.chatState.server.running; });

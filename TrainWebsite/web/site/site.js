@@ -51,7 +51,7 @@ const B = (() => {
   async function api(path, options = {}) {
     const headers = { 'X-TrainWebsite': '1', ...(options.headers || {}) };
     if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-    const response = await fetch(API + path, { ...options, headers });
+    const response = await fetch(API + path, { ...options, headers, cache: 'no-store' });
     const text = await response.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = { error: { message: text.slice(0, 500) } }; }

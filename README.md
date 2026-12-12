@@ -2,7 +2,7 @@
 
 Bubba is a frozen 1.7B base model with a LoRA adapter path, a memory and graph wrapper, and a local website that can train, serve, chat, code and evaluate. The base is **LFM3-1.7B**; it stays frozen, the adapter sits beside it, and the memory wrapper adds no video-memory cost.
 
-**State, 2026-12-12:** the site, the trainer and the memory wrapper run on this machine. No adapter is trained for release yet, so Chat runs the base; any merge so far is a test run. The base serves as a GGUF through llama.cpp. The 2026-12-12 break pass is closed: the real trainer kill, the real model-path pull and both serve breaks have browser proofs, and the card is free. [Break Pass](vault/50%20Website/Break%20Pass%202026-12-12.md) (the cases and the Windows file-lock limit). [What This Is](vault/00%20Start%20Here/What%20This%20Is.md) (the parts and their state).
+**State, 2026-12-12:** the site, the trainer and the memory wrapper run on this machine. No adapter is trained for release yet, so Chat runs the base; any merge so far is a test run. The base serves as a GGUF through llama.cpp. The 2026-12-12 break pass has browser proofs for the real trainer kill and both serve breaks. The literal model-file move is open (Windows locks the open weight); its path-removal behaviour is proven. The card is free. [Break Pass](vault/50%20Website/Break%20Pass%202026-12-12.md) (the cases and the Windows file-lock limit). [What This Is](vault/00%20Start%20Here/What%20This%20Is.md) (the parts and their state).
 
 ## Run it
 
