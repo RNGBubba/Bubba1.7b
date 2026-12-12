@@ -23,6 +23,8 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from nightplan import DEFAULT_SAVE_STEPS, checkpoint_plan, format_line, plan_for, plan_for_steps
+
 # Measured on this card with LFM3-1.7B 4-bit and rank 16 (the README table):
 # 2048 tokens needed 3,983 MiB, 8192 needed 8,475 MiB. The line between those
 # two measurements is the estimate; rank adds only the adapter weights.
@@ -78,40 +80,71 @@ def _sha256_file(path: Path) -> str:
 
 
 def _row_count(config: dict[str, Any], folder: Path) -> int:
-    manifest = {}
-    try:
-        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        manifest = {}
-    for value in (manifest.get("rows"), config.get("dataset_rows")):
+    folder = Path(folder)
+    for name in ("manifest.json", "mix_manifest.json"):
         try:
-            if value is not None and int(value) > 0:
-                return int(value)
-        except (TypeError, ValueError):
+            manifest = json.loads((folder / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
             continue
+        try:
+            if manifest.get("rows") is not None and int(manifest["rows"]) > 0:
+                return int(manifest["rows"])
+        except (TypeError, ValueError):
+            pass
     try:
-        import pyarrow.parquet as pq
-    except ImportError:  # pragma: no cover - the site venv always has pyarrow
-        pq = None
-    if pq is not None:
-        total = 0
-        found = False
-        for path in sorted(folder.glob("*.parquet")):
+        if config.get("dataset_rows") is not None and int(config["dataset_rows"]) > 0:
+            return int(config["dataset_rows"])
+    except (TypeError, ValueError):
+        pass
+    try:
+        from data import shard_files
+
+        files = shard_files(folder)
+    except Exception:  # noqa: BLE001 - a cache-only folder has no shards
+        files = sorted(folder.glob("*.parquet")) + sorted(folder.glob("*.jsonl"))
+    total = 0
+    found = False
+    for path in files:
+        suffix = path.suffix.lower()
+        if suffix == ".parquet":
             try:
+                import pyarrow.parquet as pq
+
                 total += int(pq.ParquetFile(path).metadata.num_rows)
                 found = True
-            except (OSError, ValueError):
+            except (OSError, ValueError, ImportError):
                 continue
-        if found:
-            return total
-    total = 0
-    for path in sorted(folder.glob("*.jsonl")):
-        try:
-            with path.open("rb") as handle:
-                total += sum(1 for line in handle if line.strip())
-        except OSError:
-            continue
-    return total
+        elif suffix == ".jsonl":
+            try:
+                with path.open("rb") as handle:
+                    total += sum(1 for line in handle if line.strip())
+                found = True
+            except OSError:
+                continue
+    if found:
+        return total
+    # A token-cache folder has no rows of its own; its cache.json records how
+    # many rows the shards it was written from held.
+    try:
+        payload = json.loads((folder / "cache.json").read_text(encoding="utf-8"))
+        return int(payload.get("rows") or 0)
+    except (OSError, ValueError, TypeError):
+        return 0
+
+
+def _mix_count(folder: Path) -> dict[str, Any] | None:
+    """The measured LFM3 count for the locked mix, when this folder is it."""
+
+    try:
+        manifest = json.loads((Path(folder) / "mix_manifest.json").read_text(encoding="utf-8"))
+        truth = json.loads(
+            (Path(__file__).resolve().parents[2] / "configs" / "mix-lfm3.json").read_text(encoding="utf-8")
+        )
+        if int(manifest.get("rows") or 0) != int(truth.get("rows") or 0):
+            return None
+    except (OSError, ValueError, TypeError):
+        return None
+    return truth
 
 
 def _token_count(
@@ -122,6 +155,12 @@ def _token_count(
     planned = int(config.get("dataset_train_tokens") or 0)
     if planned > 0:
         return planned, "dataset_train_tokens in the run config"
+    truth = _mix_count(folder)
+    if truth is not None:
+        return int(truth["estimate_tokens"]), (
+            f"LFM3 estimate from {truth['sampled_shards']} shards (configs/mix-lfm3.json); "
+            f"the manifest's {int(truth['documented_tokens']):,} is the old tokenizer's"
+        )
     from data import dataset_manifest, encode_row, iter_rows, split_bounds, token_cache_dir
 
     cache = token_cache_dir(config)
@@ -176,11 +215,26 @@ def checkpoint_bytes(run_dir: Path, runs_root: Path) -> int | None:
     return int(candidates[-1][1])
 
 
-def measured_rate(runs_root: Path, model_folder: str, seq_len: int) -> dict[str, Any] | None:
-    """Median tokens/s of finished runs on the same base and context."""
+def measured_rate(
+    runs_root: Path,
+    model_folder: str,
+    seq_len: int,
+    *,
+    tokens_per_step: int | None = None,
+    dataset: str | None = None,
+) -> dict[str, Any] | None:
+    """Median tokens/s of finished runs on the same base, context and step size.
 
-    values: list[float] = []
-    per_step: list[float] = []
+    A 4096-token packed step and a 28-token chat step are not the same job, so
+    when ``tokens_per_step`` is given only runs within 2% of it count. With no
+    matching finished run the answer is None, not a median of the wrong runs.
+    The loss hint comes from the longest matching run on the same dataset; a
+    loss curve from another dataset is not offered as this run's line.
+    """
+
+    wanted_step = float(tokens_per_step) if tokens_per_step else None
+    dataset_name = str(dataset or "").replace("\\", "/").rstrip("/").lower()
+    entries: list[dict[str, Any]] = []
     for path in sorted(Path(runs_root).glob("*/result.json")):
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
@@ -197,27 +251,93 @@ def measured_rate(runs_root: Path, model_folder: str, seq_len: int) -> dict[str,
         value = trainer.get("tokens_per_second")
         steps = trainer.get("steps_done")
         tokens = trainer.get("tokens_seen")
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-            values.append(float(value))
-            # A resumed run's tokens_seen covers only its own segment; its
-            # tokens per step would halve the estimate. Use straight runs only.
-            if (
-                not trainer.get("resumed_from")
-                and isinstance(steps, (int, float))
-                and steps > 0
-                and isinstance(tokens, (int, float))
-            ):
-                per_step.append(float(tokens) / float(steps))
-    if not values:
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+            continue
+        per = None
+        if (
+            not trainer.get("resumed_from")
+            and isinstance(steps, (int, float))
+            and steps > 0
+            and isinstance(tokens, (int, float))
+        ):
+            per = float(tokens) / float(steps)
+        entries.append(
+            {
+                "tok_s": float(value),
+                "per_step": per,
+                "steps": int(steps) if isinstance(steps, (int, float)) and steps > 0 else 0,
+                "loss_first": trainer.get("loss_first"),
+                "loss_last": trainer.get("loss_last"),
+                "dataset": str(trainer.get("dataset_path") or "").replace("\\", "/").rstrip("/").lower(),
+            }
+        )
+    if not entries:
         return None
-    values.sort()
-    per_step.sort()
+    if wanted_step:
+        tolerance = max(1.0, 0.02 * wanted_step)
+        entries = [entry for entry in entries if entry["per_step"] and abs(entry["per_step"] - wanted_step) <= tolerance]
+        if not entries:
+            return None
+    values = sorted(entry["tok_s"] for entry in entries)
+    per_values = sorted(entry["per_step"] for entry in entries if entry["per_step"])
+    same = [entry for entry in entries if dataset_name and entry["dataset"] == dataset_name]
+    longest = max(same, key=lambda entry: entry["steps"]) if same else None
+    loss = None
+    if longest and isinstance(longest["loss_first"], (int, float)) and isinstance(longest["loss_last"], (int, float)):
+        if longest["loss_first"] > 0 and longest["loss_last"] > 0:
+            loss = {
+                "loss_first": round(float(longest["loss_first"]), 2),
+                "loss_last": round(float(longest["loss_last"]), 2),
+                "loss_steps": longest["steps"] or None,
+            }
     return {
         "median_tok_s": round(values[len(values) // 2], 1),
-        # Tokens a step really saw on this base: the dataset decides this, not
-        # the context. A 4096-token window on short chat rows is not full.
-        "tokens_per_step": round(per_step[len(per_step) // 2], 1) if per_step else None,
+        "tokens_per_step": round(per_values[len(per_values) // 2], 1) if per_values else None,
+        "loss_first": (loss or {}).get("loss_first"),
+        "loss_last": (loss or {}).get("loss_last"),
+        "loss_steps": (loss or {}).get("loss_steps"),
         "runs": len(values),
+        "source": "finished runs on this base with the same step size",
+    }
+
+
+def calibration_rate(
+    model_folder: str, seq_len: int, *, tokens_per_step: int | None = None
+) -> dict[str, Any] | None:
+    """The measured packed rate, when no finished run matches this base."""
+
+    try:
+        payload = json.loads(
+            (Path(__file__).resolve().parents[2] / "configs" / "night-calibration.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    except (OSError, ValueError):
+        return None
+    if str(payload.get("model_folder") or "") != model_folder:
+        return None
+    if int(payload.get("seq_len") or 0) != int(seq_len):
+        return None
+    calibration_step = int(payload.get("tokens_per_step") or 0)
+    if tokens_per_step and calibration_step and abs(calibration_step - int(tokens_per_step)) > max(
+        1, 0.02 * int(tokens_per_step)
+    ):
+        return None
+    try:
+        rate = float(payload.get("tok_s") or 0)
+    except (TypeError, ValueError):
+        return None
+    if rate <= 0:
+        return None
+    runs = payload.get("runs") or []
+    return {
+        "median_tok_s": round(rate, 1),
+        "tokens_per_step": calibration_step or tokens_per_step,
+        "loss_first": None,
+        "loss_last": None,
+        "loss_steps": None,
+        "runs": len(runs),
+        "source": f"calibration measured {payload.get('measured_at') or 'earlier'}",
     }
 
 
@@ -338,17 +458,39 @@ def check_gate(
 
     item = checkpoint_bytes(Path(run_dir), runs_root)
     report["checkpoint_bytes"] = item
-    need_bytes = (item or 0) * keep + DISK_RESERVE_BYTES
+    save_steps = max(1, int(config.get("save_steps") or DEFAULT_SAVE_STEPS))
+    checkpoints = checkpoint_plan(
+        total_steps, save_steps=save_steps, keep=keep, checkpoint_bytes=item
+    )
+    need_bytes = (checkpoints["disk_bytes"] or 0) + DISK_RESERVE_BYTES
     if item is None:
         need_bytes = 2_000_000_000
     usage = shutil.disk_usage(str(run_dir))
-    free = int(getattr(usage, "free", usage[2]))
-    report.update(free_bytes=free, need_bytes=need_bytes)
+    free = int(getattr(usage, "free", 0) or usage[2])
+    report.update(
+        free_bytes=free,
+        need_bytes=need_bytes,
+        checkpoints_made=checkpoints["made"],
+        checkpoints_kept=checkpoints["kept"],
+        checkpoints_peak=checkpoints["peak"],
+        keep_checkpoints=keep,
+        save_steps=save_steps,
+    )
     if free < need_bytes:
+        if item is None:
+            detail = "no checkpoint exists on this base yet, so the check reserves 2 GB"
+        elif checkpoints["made"]:
+            detail = (
+                f"this run makes {checkpoints['made']} checkpoints "
+                f"({checkpoints['kept']} kept; up to {checkpoints['peak']} on disk while writing) "
+                f"of {item / 1e6:.0f} MB each"
+            )
+        else:
+            detail = f"this run makes only the final checkpoint, {item / 1e6:.0f} MB"
         raise PreflightError(
-            f"{free / 1e9:.2f} GB is free on {Path(run_dir).anchor or run_dir}, but this run "
-            f"needs {need_bytes / 1e9:.2f} GB: {keep} checkpoint(s) of "
-            f"{(item or 0) / 1e6:.0f} MB plus 0.5 GB for logs"
+            f"{free / 1e9:.2f} GB is free on {Path(run_dir).anchor or run_dir}, but the plan "
+            f"needs {need_bytes / 1e9:.2f} GB: {detail}, plus 0.5 GB for logs. "
+            f"Lower the steps, lower keep_checkpoints, or free space."
         )
     report.update(_resume_check(config, Path(run_dir), total_steps))
     return report
@@ -410,11 +552,19 @@ def run_preflight(
                 f"{total_mib * VRAM_HEADROOM:.0f} MiB). Lower the context."
             )
 
-    rate = measured_rate(runs_root, model_folder, seq_len)
-    report["rate"] = rate
     per_step = seq_len * max(1, int(config.get("batch_size") or 1)) * max(
         1, int(config.get("grad_accum") or 1)
     )
+    rate = measured_rate(
+        runs_root,
+        model_folder,
+        seq_len,
+        tokens_per_step=per_step,
+        dataset=str(dataset_path),
+    )
+    if rate is None:
+        rate = calibration_rate(model_folder, seq_len, tokens_per_step=per_step)
+    report["rate"] = rate
     if rate and rate.get("tokens_per_step"):
         per_step = int(round(float(rate["tokens_per_step"])))
         report["tokens_per_step_measured"] = per_step
@@ -425,11 +575,42 @@ def run_preflight(
             estimated_minutes=round(seconds / 60.0, 1),
             estimated_tokens=total_steps * per_step,
         )
+        save_steps = max(1, int(config.get("save_steps") or DEFAULT_SAVE_STEPS))
+        keep = int(
+            config.get("keep_checkpoints") if config.get("keep_checkpoints") is not None else DEFAULT_KEEP
+        )
+        mix_tokens = int(config.get("mix_tokens") or 0) or int(
+            config.get("dataset_train_tokens") or 0
+        ) or int(report.get("tokens") or 0) or None
+        scenario = dict(
+            tok_s=float(rate["median_tok_s"]),
+            tokens_per_step=int(per_step),
+            save_steps=save_steps,
+            keep=keep,
+            checkpoint_bytes=report.get("checkpoint_bytes"),
+            mix_tokens=mix_tokens,
+        )
+        requested = plan_for_steps(total_steps, **scenario)
+        eight = plan_for(8, **scenario)
+        twelve = plan_for(12, **scenario)
+        line = format_line(
+            requested,
+            free_bytes=report.get("free_bytes"),
+            loss=rate,
+            mix_tokens=mix_tokens,
+        )
+        report.update(
+            plan={"requested": requested, "8h": eight, "12h": twelve},
+            plan_line=line,
+        )
     else:
         report.update(
             estimated_seconds=None,
             estimated_minutes=None,
             estimated_tokens=total_steps * per_step,
-            rate_note="no finished run on this base yet; the live rate appears after step 2",
+            rate_note=(
+                "no finished run on this base matches this step size and no calibration "
+                "does either; the live rate appears after step 2"
+            ),
         )
     return report

@@ -47,7 +47,7 @@ The test copies the real store to a temp root and deletes there. It proves the w
 - `/memory` returns 200. `GET /memory/status` returned `available:true` with the path above on the real server.
 - The graph card showed `41 nodes`, `36 edges` and the table of 41 rows from `graph_node` in the browser. Screenshot: `proofs/memory-graph-20261212b.png`.
 - A corrupt store is detected by `PRAGMA quick_check`; the graph route reports `memory_corrupt`.
-- The record list reads only live rows and shows 222 total. The page shows the first 50.
+- The record list reads only live rows and shows 223 total. The page shows the first 50.
 - The delete test covers the typed-id refusal, both search arms, the tombstone and the removed message. See `TrainWebsite/tests/test_site_rebuild.py`.
 
 Back to [[50 Website]].
@@ -56,4 +56,4 @@ Back to [[50 Website]].
 
 - J-Space capture, Graph RAG and the memory snapshot still return `503 not_built`; the page says so.
 - The node-detail route still returns `404` for a node id; the page shows the graph table, not a node-detail panel.
-- The Chat page now uses memory. Its records are shown on the answer, and an answer with no record id is marked unsourced. That path is documented in [[Chat]].
+- The Chat page now uses memory. Its records are shown on the answer, an answer with no record id is marked unsourced, and a cited id that serving did not use is marked **unknown id** with the real used ids kept below. A stopped tool turn keeps the marker. That path is documented in [[Chat]].

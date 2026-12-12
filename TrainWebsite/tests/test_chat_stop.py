@@ -168,6 +168,56 @@ def test_a_new_page_request_can_stop_the_stream_and_the_next_turn_works(client, 
     assert saved["messages"][-1].get("stopped") is None
 
 
+def test_a_stopped_tool_turn_keeps_serving_memory_marker(client, monkeypatch) -> None:
+    """A tool turn stopped mid-answer must save the ids serving already used."""
+
+    marker = {
+        "available": True,
+        "used": [{"id": "rec_toolstop", "source": "raw-src", "kind": "semantic"}],
+        "reason": "",
+        "sourced": None,
+    }
+    monkeypatch.setattr(site_api, "_chat_memory_state", lambda server: (True, ""))
+
+    def events(question, *, server, max_tokens, temperature, stop=None):
+        yield "memory", marker
+        yield "token", "The partial tool answer "
+        while stop is not None and not stop.is_set():
+            time.sleep(0.02)
+        yield "stopped", {"memory": marker}
+
+    monkeypatch.setattr(site_tools, "stream_events", events)
+    session = _session(client)
+    response = site_api.chat_stream(
+        session,
+        Request(),
+        {"content": "use memory", "tools": True, "memory": True, "max_tokens": 128},
+    )
+    chunks: list[str] = []
+
+    async def consume() -> None:
+        async for chunk in response.body_iterator:
+            chunks.append(chunk.decode("utf-8", "replace") if isinstance(chunk, bytes) else str(chunk))
+
+    thread = threading.Thread(target=lambda: asyncio.run(consume()), daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        if client.get(f"/api/v2/chat/sessions/{session}/stream").json()["active"]:
+            break
+        time.sleep(0.01)
+    assert client.post(f"/api/v2/chat/sessions/{session}/stop", headers=HEADERS).status_code == 200
+    thread.join(timeout=3)
+    assert not thread.is_alive()
+    saved = client.get(f"/api/v2/chat/sessions/{session}").json()
+    answer = saved["messages"][-1]
+    assert answer["content"] == "The partial tool answer "
+    assert answer["stopped"] is True
+    assert answer["memory"]["used"][0]["id"] == "rec_toolstop"
+    assert answer["memory"]["used"][0]["source"] == "raw-src"
+    assert "rec_toolstop" in "".join(chunks)
+
+
 def test_the_page_uses_the_server_stop_and_the_reload_status() -> None:
     source = PAGE.read_text(encoding="utf-8")
     assert "/chat/sessions/" in source and "/stop" in source

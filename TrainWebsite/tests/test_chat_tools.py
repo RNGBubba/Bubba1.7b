@@ -200,7 +200,7 @@ def test_a_tool_turn_saves_the_steps_the_arguments_and_the_answer(client, monkey
         seen.update(
             question=question, server=server, max_tokens=max_tokens, temperature=temperature
         )
-        return "The project code is 31-F.", STEPS, ["stop"]
+        return "The project code is 31-F.", STEPS, ["stop"], {}
 
     monkeypatch.setattr(site_tools, "answer", fake_answer)
     session = _session(client)
@@ -221,6 +221,70 @@ def test_a_tool_turn_saves_the_steps_the_arguments_and_the_answer(client, monkey
     saved = client.get(f"/api/v2/chat/sessions/{session}").json()
     assert saved["messages"][-1]["tool_steps"] == STEPS
     assert saved["model_id"] == "m1"
+
+
+def test_a_plain_turn_saves_and_returns_the_serving_memory_marker(client, monkeypatch) -> None:
+    """The non-stream route must use memory the same way the stream does."""
+
+    marker = {
+        "available": True,
+        "used": [{"id": "rec_plain", "source": "raw-src", "kind": "semantic"}],
+        "reason": "",
+        "sourced": None,
+    }
+    monkeypatch.setattr(site_api, "_running_server", lambda: _llama())
+    monkeypatch.setattr(site_api, "_chat_memory_state", lambda server: (True, ""))
+
+    class Reply:
+        status_code = 200
+        text = ""
+        headers = {"X-Bubba-Memory": json.dumps(marker)}
+
+        def json(self):
+            return {
+                "choices": [{"message": {"content": "A stored answer."}}],
+                "usage": {"total_tokens": 5},
+            }
+
+    monkeypatch.setattr(site_api.httpx, "post", lambda *args, **kwargs: Reply())
+    session = _session(client)
+    reply = client.post(
+        f"/api/v2/chat/sessions/{session}/messages",
+        headers=HEADERS,
+        json={"content": "hello", "tools": False, "memory": True},
+    )
+    assert reply.status_code == 201, reply.text
+    body = reply.json()
+    assert body["message"]["memory"]["used"][0]["id"] == "rec_plain"
+    assert body["memory"]["used"][0]["source"] == "raw-src"
+    saved = client.get(f"/api/v2/chat/sessions/{session}").json()
+    assert saved["messages"][-1]["memory"]["used"][0]["id"] == "rec_plain"
+
+
+def test_a_tool_turn_returns_the_serving_memory_marker_without_streaming(client, monkeypatch) -> None:
+    marker = {
+        "available": True,
+        "used": [{"id": "rec_toolplain", "source": "raw-src", "kind": "episodic"}],
+        "reason": "",
+        "sourced": None,
+    }
+    monkeypatch.setattr(site_api, "_running_server", lambda: _llama())
+    monkeypatch.setattr(site_api, "_chat_memory_state", lambda server: (True, ""))
+
+    def fake_answer(question, *, server, max_tokens, temperature):
+        return "A tool answer.", STEPS, ["stop"], marker
+
+    monkeypatch.setattr(site_tools, "answer", fake_answer)
+    session = _session(client)
+    reply = client.post(
+        f"/api/v2/chat/sessions/{session}/messages",
+        headers=HEADERS,
+        json={"content": "read the docs", "tools": True, "memory": True},
+    )
+    assert reply.status_code == 201, reply.text
+    body = reply.json()
+    assert body["message"]["memory"]["used"][0]["id"] == "rec_toolplain"
+    assert body["memory"]["used"][0]["kind"] == "episodic"
 
 
 def test_the_stream_emits_the_tool_steps_before_the_done_event(client, monkeypatch) -> None:
@@ -267,6 +331,60 @@ def test_the_chat_page_asks_for_tools_and_shows_the_steps() -> None:
     assert "engines.tool_calls" in serve
     assert "status.vram" in serve
     assert "read " in serve
+
+
+def test_a_tool_stream_keeps_the_serving_header_before_its_first_token() -> None:
+    """The stream must not wait for a done event to learn serving's marker."""
+
+    class Reply:
+        status = 200
+
+        def getheader(self, name, default=None):
+            if name.lower() == "x-bubba-memory":
+                return json.dumps({"used": [{"id": "rec_header", "kind": "semantic"}]})
+            return default
+
+        def __iter__(self):
+            yield b'data: {"choices":[{"delta":{"content":"one"},"finish_reason":null}]}\n\n'
+            yield b"data: [DONE]\n\n"
+
+        def close(self):
+            return None
+
+    seen: list[dict] = []
+    reply = site_tools._TeeReply(Reply(), lambda piece: None, on_memory=seen.append)
+    assert "".join(part.decode() for part in reply).count("one") == 1
+    assert seen and seen[0]["used"][0]["id"] == "rec_header"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")
+def test_a_cited_id_that_serving_did_not_use_is_flagged_not_sourced() -> None:
+    pages = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
+    start = pages.index("B.renderMemoryUsed = function renderMemoryUsed")
+    end = pages.index("B.pages.chat", start)
+    renderer = pages[start:end]
+    harness = TEST_ROOT / f"render-memory-{os.getpid()}.cjs"
+    harness.write_text(
+        "const B = { esc: (value) => String(value).replace(/[&<>\"']/g, (c) => "
+        "({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;','\\'':'&#39;'}[c])) };\n"
+        + renderer
+        + "\nconst used=[{id:'rec_aaaaaaaaaaaaaaaa',source:'raw-src',kind:'semantic'}];\n"
+        "const bad = B.renderMemoryUsed({used}, 'It cites rec_bbbbbbbbbbbbbbbb.');\n"
+        "if (!bad.includes('unknown id') || !bad.includes('rec_bbbbbbbbbbbbbbbb')) process.exit(1);\n"
+        "if (bad.includes('>sourced<')) process.exit(2);\n"
+        "if (!bad.includes('rec_aaaaaaaaaaaaaaaa')) process.exit(3);\n"
+        "const good = B.renderMemoryUsed({used}, 'It cites rec_aaaaaaaaaaaaaaaa.');\n"
+        "if (!good.includes('>sourced<') || good.includes('unknown id')) process.exit(4);\n"
+        "const none = B.renderMemoryUsed({used: []}, 'It cites rec_bbbbbbbbbbbbbbbb.');\n"
+        "if (!none.includes('unknown id') || !none.includes('rec_bbbbbbbbbbbbbbbb')) process.exit(5);\n"
+        "if (none.includes('>Unsourced.<')) process.exit(6);\n",
+        encoding="utf-8",
+    )
+    try:
+        done = subprocess.run(["node", str(harness)], capture_output=True, text=True, timeout=30)
+    finally:
+        harness.unlink(missing_ok=True)
+    assert done.returncode == 0, done.stderr + done.stdout
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")

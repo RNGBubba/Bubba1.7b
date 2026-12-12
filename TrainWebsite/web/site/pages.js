@@ -202,15 +202,26 @@ B.chatMemory = { available: false, reason: 'The memory probe has not answered.',
 
 B.renderMemoryUsed = function renderMemoryUsed(memory, answer) {
   const used = (memory && Array.isArray(memory.used)) ? memory.used : [];
+  const text = String(answer || '');
+  const cited = [...new Set(text.match(/\brec_[0-9a-f]{16}\b/g) || [])];
+  const usedIds = new Set(used.map((record) => record.id).filter(Boolean));
+  const unknown = cited.filter((id) => !usedIds.has(id));
   if (!used.length) {
+    if (unknown.length) {
+      return `<div class="note bad" style="margin-top:8px"><div class="spread"><span class="small"><strong>Memory records used</strong> (0)</span><span class="pill bad">unknown id</span></div><p class="tiny" style="margin:6px 0 0">The answer names ${unknown.map((id) => `<span class="mono">${B.esc(id)}</span>`).join(', ')}, but serving returned no used record. This is not sourced.</p></div>`;
+    }
     return '<div class="note warn" style="margin-top:8px"><strong>Unsourced.</strong> This answer used no memory record id.</div>';
   }
-  const text = String(answer || '');
-  const sourced = used.some((record) => record.id && text.includes(record.id));
+  const sourced = cited.some((id) => usedIds.has(id));
+  const status = unknown.length ? 'unknown id' : (sourced ? 'sourced' : 'unsourced');
+  const tone = unknown.length ? 'bad' : (sourced ? 'good' : 'warn');
+  const note = unknown.length
+    ? `<p class="tiny faint" style="margin:6px 0 0">The answer names a record id serving did not use: ${unknown.map((id) => `<span class="mono">${B.esc(id)}</span>`).join(', ')}. The real used ids are below.</p>`
+    : (sourced ? '' : '<p class="tiny faint" style="margin:6px 0 0">The answer names none of these record ids, so it is marked unsourced.</p>');
   return `<div class="memory-used" style="margin-top:10px;border-top:1px solid var(--line-soft);padding-top:8px">
-    <div class="spread"><span class="small"><strong>Memory records used</strong> (${used.length})</span><span class="pill ${sourced ? 'good' : 'warn'}">${sourced ? 'sourced' : 'unsourced'}</span></div>
+    <div class="spread"><span class="small"><strong>Memory records used</strong> (${used.length})</span><span class="pill ${tone}">${status}</span></div>
     ${used.map((record) => `<div class="list-item" style="margin-top:6px"><div><strong class="mono">${B.esc(record.id || '')}</strong><small>source: ${B.esc(record.source || 'none')} - kind: ${B.esc(record.kind || 'unknown')}</small></div></div>`).join('')}
-    ${sourced ? '' : '<p class="tiny faint" style="margin:6px 0 0">The answer names none of these record ids, so it is marked unsourced.</p>'}
+    ${note}
   </div>`;
 };
 

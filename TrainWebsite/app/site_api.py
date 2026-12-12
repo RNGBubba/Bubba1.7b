@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -404,6 +405,132 @@ def _defaults() -> dict[str, Any]:
 @router.get("/train/defaults")
 def train_defaults() -> dict[str, Any]:
     return _defaults()
+
+
+def _plan_values(body: dict[str, Any]) -> dict[str, Any]:
+    """Validate the form values a plan and a run share."""
+
+    model_id = str(body.get("model_id") or body.get("model") or "").strip()
+    dataset_id = str(body.get("dataset_id") or body.get("dataset") or "").strip()
+    model = _model_or_error(model_id)
+    dataset = _dataset_or_error(dataset_id)
+    try:
+        context = int(body.get("context") or settings().get("training", {}).get("context") or DEFAULT_TRAIN_CONTEXT)
+    except (TypeError, ValueError):
+        raise SiteError(400, "invalid_context", "Context must be a whole number.", field="context") from None
+    if context < MIN_CONTEXT or context > MAX_TRAIN_CONTEXT:
+        raise SiteError(
+            400, "invalid_context",
+            f"Training context must be between {MIN_CONTEXT:,} and {MAX_TRAIN_CONTEXT:,}.",
+            field="context", action="Use 8,192 unless you know the card has spare memory.",
+        )
+    try:
+        max_steps = int(body.get("max_steps") or 100)
+        batch_size = int(body.get("batch_size") or 1)
+        grad_accum = int(body.get("grad_accum") or 1)
+        learning_rate = float(body.get("learning_rate") or 2e-4)
+    except (TypeError, ValueError):
+        raise SiteError(400, "invalid_run", "Steps, batch, accumulation and learning rate must be numbers.") from None
+    if max_steps < 1:
+        raise SiteError(400, "invalid_steps", "Max steps must be at least 1.", field="max_steps")
+    return {
+        "model": model,
+        "dataset": dataset,
+        "context": context,
+        "max_steps": max_steps,
+        "batch_size": batch_size,
+        "grad_accum": grad_accum,
+        "learning_rate": learning_rate,
+    }
+
+
+@router.post("/train/preflight")
+def train_preflight(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    """Return the trainer's own plan line for these form values, before a run."""
+
+    _mutation(request)
+    values = _plan_values(_body(payload))
+    model = values["model"]
+    dataset = values["dataset"]
+    inspected = site_datasets.inspect_source(Path(str(dataset["path"])), limit=1)
+    run_dir = Path(tempfile.mkdtemp(prefix="_preflight-", dir=str(config.RUNS)))
+    config_path = run_dir / "config.json"
+    plan_config = {
+        "schema": 2,
+        "model_id": model["id"],
+        "model_folder": model["folder"],
+        "model_path": str(model["path"]),
+        "dataset_id": dataset["id"],
+        "dataset_path": str(dataset["path"]),
+        "dataset_format": inspected["format"],
+        "context": values["context"],
+        "seq_len": values["context"],
+        "max_steps": values["max_steps"],
+        "batch_size": values["batch_size"],
+        "grad_accum": values["grad_accum"],
+        "learning_rate": values["learning_rate"],
+        "save_steps": 50,
+        "keep_checkpoints": 5,
+        "trust_record": str(config.DATA / "site" / "models.d" / f"{model['id']}.json"),
+    }
+    config_path.write_text(json.dumps(plan_config, indent=2), encoding="utf-8")
+    try:
+        done = subprocess.run(
+            [
+                config.trainer_python(),
+                str(config.ROOT / "trainer" / "preflight_report.py"),
+                "--config",
+                str(config_path),
+                "--run-dir",
+                str(run_dir),
+                "--json",
+            ],
+            cwd=str(config.ROOT),
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+    except subprocess.TimeoutExpired:
+        raise SiteError(
+            504, "preflight_timeout",
+            "The trainer's preflight did not finish in 180 seconds.",
+            action="Try a smaller dataset or check the trainer Python.",
+        ) from None
+    finally:
+        shutil.rmtree(run_dir, ignore_errors=True)
+    output = (done.stdout or "").strip().splitlines()
+    report: dict[str, Any] = {}
+    for line in reversed(output):
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            report = value
+            break
+    if not report:
+        raise SiteError(
+            503, "preflight_failed",
+            "The trainer's preflight printed no report.",
+            action="Check the trainer Python and the model folder.",
+            details={"output": "\n".join(output[-20:]) or (done.stderr or "")[-2000:]},
+        )
+    if not report.get("ok"):
+        return {
+            "ok": False,
+            "plan_line": None,
+            "reason": str(report.get("reason") or "the preflight refused this run"),
+            "model_id": model["id"],
+            "dataset_id": dataset["id"],
+        }
+    return {
+        "ok": True,
+        "plan_line": report.get("plan_line"),
+        "rate_note": report.get("rate_note"),
+        "preflight": report.get("preflight") or {},
+        "model_id": model["id"],
+        "dataset_id": dataset["id"],
+    }
 
 
 def _resume_checkpoint(value: Any) -> tuple[Path | None, int | None]:
@@ -829,7 +956,7 @@ def train_delete(run_id: str, request: Request, confirm: bool = False) -> dict[s
 
 
 @router.post("/train/runs/{run_id}/export")
-def train_export(run_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+def train_export(run_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
     _mutation(request)
     job = site_jobs.load(run_id)
     if job.get("kind") != "train":
@@ -839,11 +966,31 @@ def train_export(run_id: str, request: Request, payload: dict[str, Any] | None =
             409, "job_state",
             "Only a finished run can be exported automatically. Stop and failed checkpoints stay for a manual export.",
         )
-    raise SiteError(
-        503, "export_not_built",
-        "Merging an export is not built in this pass. Nothing was written.",
-        action="Use the trainer workstream's export command until this route is built.",
+    body = _body(payload)
+    kind = str(body.get("kind") or "merged")
+    if kind not in {"merged", "gguf"}:
+        raise SiteError(400, "invalid_export_kind", "Export kind must be merged or gguf.", field="kind")
+    quant = str(body.get("quant") or "q4_k_m")
+    if quant not in {"q4_k_m", "q5_k_m", "q8_0", "bf16"}:
+        raise SiteError(400, "invalid_quant", "Quant must be q4_k_m, q5_k_m, q8_0 or bf16.", field="quant")
+    checkpoint = str(body.get("checkpoint") or "").strip()
+    command = [
+        config.trainer_python(), "-u", str(config.ROOT / "trainer" / "export.py"),
+        "--run-dir", str(config.RUNS / run_id),
+        "--kind", kind,
+        "--quant", quant,
+    ]
+    if checkpoint:
+        command.extend(["--checkpoint", checkpoint])
+    export_job = site_jobs.create(
+        "export",
+        config_payload={"run_id": run_id, "kind": kind, "quant": quant, "checkpoint": checkpoint or None},
+        command=command,
+        cwd=str(config.ROOT),
+        extra={"run_id": run_id, "export_kind": kind, "quant": quant},
     )
+    started = site_jobs.start(str(export_job["id"]))
+    return JSONResponse(status_code=202, content=site_jobs.job_view(started))
 
 
 @router.get("/train/runs/{run_id}/export")
@@ -1700,9 +1847,33 @@ def chat_delete(session_id: str, request: Request, confirm: bool = False) -> dic
     return {"removed": session_id, "title": record.get("title")}
 
 
-def _context_check(messages: list[dict[str, Any]], max_tokens: int) -> dict[str, Any]:
+def _trim_history(
+    messages: list[dict[str, Any]], max_tokens: int, window: int
+) -> tuple[list[dict[str, Any]], int]:
+    """Drop the oldest turns until the prompt and answer fit the request limit.
+
+    The newest user turn is never dropped: if it alone is too large, the
+    existing refusal names the limit and the person must shorten it. A trim is
+    reported on the turn, so the page never hides that history was left out.
+    """
+
+    kept = list(messages)
+    dropped = 0
+    while len(kept) > 1:
+        chars = sum(len(str(message.get("content") or "")) for message in kept)
+        if int(chars / 4) + max_tokens <= min(int(window), MAX_SERVE_CONTEXT):
+            break
+        kept.pop(0)
+        dropped += 1
+    return kept, dropped
+
+
+def _context_check(
+    messages: list[dict[str, Any]], max_tokens: int, window: int = MAX_SERVE_CONTEXT
+) -> dict[str, Any]:
     chars = sum(len(str(message.get("content") or "")) for message in messages)
     estimated = int(chars / 4)
+    limit = min(int(window), MAX_SERVE_CONTEXT)
     if max_tokens < 1 or max_tokens > MAX_SERVE_CONTEXT:
         raise SiteError(
             400, "context_too_large",
@@ -1714,14 +1885,15 @@ def _context_check(messages: list[dict[str, Any]], max_tokens: int) -> dict[str,
     # that catches a short prompt with an enormous max_tokens before any model
     # call is made.
     total = estimated + max_tokens
-    if total > MAX_SERVE_CONTEXT:
+    if total > limit:
+        where = "the running model's window" if limit < MAX_SERVE_CONTEXT else "the request limit"
         raise SiteError(
             400, "context_too_large",
             f"The prompt is about {estimated:,} tokens and the answer limit is {max_tokens:,}; "
-            f"together they pass the {MAX_SERVE_CONTEXT:,} limit.",
+            f"together they pass {where} of {limit:,}.",
             field="max_tokens",
             action="Shorten the prompt, lower max_tokens, or both.",
-            details={"estimated_tokens": estimated, "max_tokens": max_tokens, "max": MAX_SERVE_CONTEXT},
+            details={"estimated_tokens": estimated, "max_tokens": max_tokens, "max": limit},
         )
     warning = ""
     if total > 200_000:
@@ -1729,7 +1901,8 @@ def _context_check(messages: list[dict[str, Any]], max_tokens: int) -> dict[str,
     return {
         "estimated_tokens": estimated,
         "total_tokens": total,
-        "max": MAX_SERVE_CONTEXT,
+        "max": limit,
+        "window": int(window),
         "warning": warning,
         "max_tokens": max_tokens,
     }
@@ -1767,11 +1940,37 @@ def _chat_memory_state(server: dict[str, Any]) -> tuple[bool, str]:
     return True, ""
 
 
+def _memory_header(headers: Any) -> dict[str, Any]:
+    """Serving's compact marker, or an empty object when it is absent."""
+
+    raw = headers.get("x-bubba-memory") if headers is not None else None
+    if not raw and headers is not None:
+        for key, value in getattr(headers, "items", lambda: [])():
+            if str(key).lower() == "x-bubba-memory":
+                raw = value
+                break
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return dict(value) if isinstance(value, dict) else {}
+
+
 def _max_tokens(body: dict[str, Any]) -> int:
     try:
-        return int(body.get("max_tokens") or 1024)
+        value = int(body.get("max_tokens") or 1024)
     except (TypeError, ValueError):
         raise SiteError(400, "invalid_max_tokens", "Max tokens must be a number.", field="max_tokens") from None
+    if value < 1 or value > MAX_SERVE_CONTEXT:
+        raise SiteError(
+            400, "context_too_large",
+            f"The answer limit is {value:,} tokens. The most this site offers is {MAX_SERVE_CONTEXT:,}.",
+            field="max_tokens", action="Choose a limit of 256,000 or less.",
+            details={"max_tokens": value, "max": MAX_SERVE_CONTEXT},
+        )
+    return value
 
 
 def _temperature(body: dict[str, Any]) -> float:
@@ -1804,9 +2003,15 @@ def _chat_prepare(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any
     messages.append({"role": "user", "content": content})
     max_tokens = _max_tokens(body)
     temperature = _temperature(body)
-    context = _context_check(messages, max_tokens)
+    # The newest turn cannot be trimmed. Check it against the site limit before
+    # asking whether a model is up, so a 256k answer limit is the plain 400.
+    _context_check([messages[-1]], max_tokens)
     server = _running_server()
     _model_choice(server, record, body)
+    window = int(server.get("context") or MAX_SERVE_CONTEXT)
+    messages, trimmed = _trim_history(messages, max_tokens, window)
+    context = _context_check(messages, max_tokens, window)
+    context["trimmed"] = trimmed
     tools = bool(body.get("tools"))
     if tools and server.get("engine") != "llamacpp":
         raise SiteError(
@@ -1849,16 +2054,19 @@ def _chat_reply(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     tools = prepared["tools"]
     trail: list[dict[str, Any]] = []
     usage: dict[str, Any] = {}
+    memory: dict[str, Any] | None = None
+    memory_enabled = bool(prepared.get("memory"))
+    text = ""
     if tools:
-        answer_text, trail, _finish = site_tools.answer(
+        answer_text, trail, _finish, used = site_tools.answer(
             site_tools.question(messages[:-1], content),
             server=server,
             max_tokens=max_tokens,
             temperature=temperature,
         )
-        answer = {"role": "assistant", "content": answer_text, "created_at": now_iso()}
-        if trail:
-            answer["tool_steps"] = trail
+        text = answer_text
+        if memory_enabled and used:
+            memory = used
     else:
         port = int(server.get("port") or 8000)
         try:
@@ -1890,12 +2098,23 @@ def _chat_reply(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
             usage = payload.get("usage") or {}
         except (ValueError, KeyError, IndexError, TypeError):
             raise SiteError(503, "bad_reply", "The model server returned no assistant message.") from None
-        answer = {"role": "assistant", "content": str(text), "created_at": now_iso()}
-    record["messages"] = messages + [answer]
-    record["model_id"] = server.get("model_id")
-    record["updated_at"] = now_iso()
-    write_json(_chat_path(str(record["id"])), record)
-    return {"message": answer, "context": context, "usage": usage, "tool_steps": trail}
+        if memory_enabled:
+            memory = _memory_header(response.headers) or None
+    answer = _chat_save(
+        record,
+        messages,
+        str(text),
+        trail=trail,
+        server=server,
+        memory=memory,
+    )
+    return {
+        "message": answer,
+        "context": context,
+        "usage": usage,
+        "tool_steps": trail,
+        "memory": memory or {},
+    }
 
 
 @router.post("/chat/sessions/{session_id}/messages")
@@ -1959,6 +2178,8 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                     if kind == "token":
                         pieces.append(str(value))
                         yield f"event: token\ndata: {json.dumps({'text': value})}\n\n"
+                    elif kind == "memory":
+                        memory = value if memory_enabled else None
                     elif kind == "tools":
                         trail = value
                         yield f"event: tools\ndata: {json.dumps({'steps': value})}\n\n"
@@ -1988,6 +2209,8 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                         )
                         return
                     elif kind == "stopped":
+                        if memory_enabled and isinstance(value, dict):
+                            memory = value.get("memory") or memory
                         answer = _chat_save(
                             record,
                             messages,
@@ -1995,9 +2218,10 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                             trail=trail,
                             stopped=True,
                             server=server,
+                            memory=memory,
                         )
                         completed = True
-                        yield f"event: stopped\ndata: {json.dumps({'message': answer, 'context': context})}\n\n"
+                        yield f"event: stopped\ndata: {json.dumps({'message': answer, 'context': context, 'memory': memory or {}})}\n\n"
                         return
                     elif kind == "error":
                         raise SiteError(502, "tool_loop_failed", str(value))

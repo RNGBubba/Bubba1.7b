@@ -204,11 +204,35 @@ def test_d04_the_registry_id_is_the_chat_and_serve_identity(client):
         assert api.get("/api/v2/serve/status").json()["model_id"] is None
 
 
-@pytest.mark.skip(
-    reason="Open: the request budget has no live model/server to trim against in this pass."
-)
-def test_d05_the_budget_trims_every_request_to_the_model_window():
-    pass
+def test_d05_the_budget_trims_every_request_to_the_model_window(monkeypatch):
+    server = {
+        "running": True,
+        "engine": "llamacpp",
+        "model_id": "m1",
+        "port": 8000,
+        "context": 8192,
+        "health": {"memory_available": False, "memory_reason": "off in this test"},
+    }
+    monkeypatch.setattr(site_api, "serve_status", lambda: server)
+    history = [
+        {"role": "user" if index % 2 == 0 else "assistant", "content": "x" * 1000}
+        for index in range(100)
+    ]
+    prepared = site_api._chat_prepare(
+        {"messages": history, "model_id": "m1"},
+        {"content": "the newest question", "max_tokens": 512, "memory": False},
+    )
+    assert prepared["context"]["window"] == 8192
+    assert prepared["context"]["trimmed"] > 0
+    assert prepared["messages"][-1] == {"role": "user", "content": "the newest question"}
+    assert prepared["context"]["total_tokens"] <= 8192
+    assert len(prepared["messages"]) < len(history) + 1
+
+    short = site_api._chat_prepare(
+        {"messages": [], "model_id": "m1"},
+        {"content": "short question", "max_tokens": 512, "memory": False},
+    )
+    assert short["context"]["trimmed"] == 0
 
 
 def test_d06_the_process_list_uses_the_registry_only():
@@ -301,9 +325,30 @@ def test_d11_a_missing_engine_config_is_a_plain_refusal(client, monkeypatch, tmp
     assert client.get("/api/v2/serve/status").json()["running"] is False
 
 
-@pytest.mark.skip(reason="Open: the merge/export worker is not built in this pass.")
-def test_d12_export_temp_file_cleanup():
-    pass
+def test_d12_export_temp_file_cleanup(monkeypatch, tmp_path):
+    """A failed GGUF conversion removes its llama-core-* working directory."""
+
+    import trainer.export as exporter
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    base = tmp_path / "base"
+    base.mkdir()
+    merged = tmp_path / "merged"
+    merged.mkdir()
+    monkeypatch.setattr(exporter, "EXPORTS", tmp_path / "exports")
+    created: list[Path] = []
+
+    def broken_build(merged_dir, work, base_dir):
+        created.append(Path(work))
+        (Path(work) / "partial.bin").write_text("partial", encoding="utf-8")
+        raise exporter.ExportError("conversion stopped for the test")
+
+    monkeypatch.setattr(exporter, "build_llama_dir", broken_build)
+    with pytest.raises(exporter.ExportError):
+        exporter.export_gguf(run_dir, run_dir / "step_0000010", base, merged, {"step": 10}, "q4_k_m", False)
+    assert created and not created[0].exists(), "the temp directory was left on disk"
+    assert not list((tmp_path / "exports").glob("*/llama-core-*"))
 
 
 def test_d13_a_corrupt_memory_store_is_never_served_as_memory(client, site_env, monkeypatch):
@@ -356,6 +401,29 @@ def test_d16_the_estimate_uses_model_weight_bytes_and_a_real_cache(client, site_
 @pytest.mark.skip(reason="Open: the EvalScope dashboard worker is not built in this pass.")
 def test_d17_dashboard_fingerprint_and_recovery():
     pass
+
+
+def test_d18_a_finished_run_starts_a_real_export_job(client, site_env, monkeypatch):
+    job = site_jobs.create("train", job_id="run-export-test", state="finished", command=[])
+    seen: dict = {}
+
+    def fake_start(job_id):
+        seen["job"] = site_jobs.load(job_id)
+        return site_jobs.load(job_id)
+
+    monkeypatch.setattr(site_jobs, "start", fake_start)
+    response = client.post(
+        "/api/v2/train/runs/run-export-test/export",
+        headers=HEADERS,
+        json={"kind": "gguf", "quant": "q4_k_m"},
+    )
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert body["kind"] == "export"
+    assert body["run_id"] == "run-export-test"
+    command = " ".join(seen["job"]["command"])
+    assert "export.py" in command and "--kind gguf" in command and "--quant q4_k_m" in command
+    assert (site_jobs._folder(seen["job"]["id"], "export") / "config.json").is_file()
 
 
 def test_d18_a_gguf_folder_is_accepted_from_settings(client, site_env, monkeypatch):
@@ -464,9 +532,77 @@ def test_d28_models_and_eval_read_one_registry(client):
     assert not any(item.get("source") == "old" for item in models)
 
 
-@pytest.mark.skip(reason="Open: the export worker and quantizer fallback are not built in this pass.")
-def test_d29_missing_quantizer_finishes_with_f16_and_a_warning():
-    pass
+def test_d29_missing_quantizer_finishes_with_bf16_and_a_warning(monkeypatch, tmp_path):
+    """No llama-quantize must keep the BF16 file and say so, never label it Q4."""
+
+    import trainer.export as exporter
+
+    monkeypatch.setattr(exporter, "find_quantizer", lambda: None)
+    source = tmp_path / "model-bf16.gguf"
+    source.write_text("bf16 weights", encoding="utf-8")
+    target = tmp_path / "model-q4.gguf"
+    path, quantized, note = exporter.quantize_gguf(source, target, "q4_k_m")
+    assert path == target and target.is_file()
+    assert quantized is False
+    assert "kept BF16" in note
+    assert "Q4_K_M" in note
+    assert not source.exists()
+
+
+def test_train_preflight_returns_the_trainers_plan_line(client, site_env, monkeypatch):
+    seen: dict = {}
+    line = (
+        "About 0.04 h: 40 steps, 0.2M tokens (19.39 passes over the mix); "
+        "a checkpoint every 50 steps (1 made, 1 kept, 0.20 GB on disk); 1,555.1 GB free."
+    )
+
+    def fake_run(command, **kwargs):
+        seen["command"] = command
+        seen["config"] = json.loads(Path(command[command.index("--config") + 1]).read_text(encoding="utf-8"))
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"ok": True, "plan_line": line, "preflight": {"rows": 2}}), stderr="")
+
+    monkeypatch.setattr(site_api.subprocess, "run", fake_run)
+    response = client.post(
+        "/api/v2/train/preflight",
+        headers=HEADERS,
+        json={"model_id": "m1", "dataset_id": _dataset_id(client), "context": 4096, "max_steps": 40},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is True
+    assert body["plan_line"] == line
+    assert Path(seen["command"][1]).name == "preflight_report.py"
+    assert seen["config"]["max_steps"] == 40
+    assert seen["config"]["seq_len"] == 4096
+    page = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
+    assert "data-check-plan" in page
+    assert "/train/preflight" in page
+    assert "Plan before start." in page
+    assert "B.trainPlanKey" in page
+    assert "!B.trainPlan || B.trainPlan.key !== B.trainPlanKey(values)" in page
+    assert "form.addEventListener('input', clearOnChange)" in page
+    assert "starts only after the trainer returns a plan line" in page
+
+
+def test_train_preflight_shows_the_refusal_text_unchanged(client, monkeypatch):
+    reason = "0.20 GB is free on E:, but the plan needs 2.50 GB: no checkpoint exists yet."
+
+    def fake_run(command, **kwargs):
+        return SimpleNamespace(returncode=2, stdout=json.dumps({"ok": False, "reason": reason}), stderr="")
+
+    monkeypatch.setattr(site_api.subprocess, "run", fake_run)
+    response = client.post(
+        "/api/v2/train/preflight",
+        headers=HEADERS,
+        json={"model_id": "m1", "dataset_id": _dataset_id(client), "context": 4096, "max_steps": 40},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is False
+    assert body["plan_line"] is None
+    assert body["reason"] == reason
+    page = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
+    assert "The preflight refused this run." in page
 
 
 def test_d30_the_merge_policy_is_finished_only_everywhere(client):

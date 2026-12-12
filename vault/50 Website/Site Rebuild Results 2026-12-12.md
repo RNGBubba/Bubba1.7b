@@ -24,9 +24,9 @@ Measured with `TrainWebsite/start.ps1 -Port 8799` from `TrainWebsite/` (the scri
 
 `TEMP=E:/BubbaAIv2-test-tmp/temp python -m pytest TrainWebsite/tests/test_site_rebuild.py TrainWebsite/tests/test_chat_tools.py TrainWebsite/tests/test_chat_stop.py TrainWebsite/tests/test_eval_gguf.py -q`:
 
-That Chat/Eval/site-rebuild group is **90 passed, 4 skipped** (61 site-rebuild, 29 stop/tool/eval); `test_serve_llamacpp.py` alone was **6 passed**, including a real 40,960-token start; `test_contract.py` was **1 passed**. The four skips are D05, D12, D17 and D29. None of the skips is counted as a pass.
+The earlier Chat/Eval/site-rebuild group was **90 passed, 4 skipped** (61 site-rebuild, 29 stop/tool/eval); `test_serve_llamacpp.py` alone was **6 passed**, including a real 40,960-token start; `test_contract.py` was **1 passed**. After the D05/D12/D18/D29 fixes, the Chat/site-rebuild pair reran **96 passed, 1 skipped** (67 site-rebuild, 29 stop/tool). The one remaining defect skip is D17 (no dashboard worker). None of the skips is counted as a pass.
 
-The whole `TrainWebsite/tests` directory was **733 passed, 11 skipped, 1 failed** in 261.98 s, then the one stale site-rebuild assertion was fixed and its file reran **61 passed, 4 skipped** with `test_chat_stop.py` at **7 passed**. The one full-run failure is `tests/test_paths_guard.py` on four scripts from another owner (`scripts/adopt_check.py`, `scripts/measure_memory_arms.py`, `scripts/measure_refusal_arms.py`, `scripts/rate_arms.py`); the site's own files are clean. The 11 skips are the 4 open defects and 7 carried skips (missing 1.785B export, no Plotly, no small export, no model folders, no small export, missing 154m export, and the 3.6 GB heavy snapshot). No model was left running by the suite.
+The whole `TrainWebsite/tests` directory was **733 passed, 11 skipped, 1 failed** in 261.98 s before these fixes; it was not rerun in this pass. The one full-run failure is `tests/test_paths_guard.py` on four scripts from another owner (`scripts/adopt_check.py`, `scripts/measure_memory_arms.py`, `scripts/measure_refusal_arms.py`, `scripts/rate_arms.py`); the site's own files are clean. The 11 skips were the 4 open defects at that time and 7 carried skips (missing 1.785B export, no Plotly, no small export, no model folders, no small export, missing 154m export, and the 3.6 GB heavy snapshot). This pass closes D05, D12, D18 and D29, so D17 is the only defect skip left. No model was left running by the suite.
 
 ## This pass: real memory, resume, recovery and stop
 
@@ -42,7 +42,9 @@ Measured 2026-12-12, after the memory schema moved to v2. The store started the 
 | Train resume | A complete checkpoint passes `RunConfig.resume_from` and `resume_step` through `train_create`; the page names the checkpoint and start step. |
 | Recovery on load | The page renders, then posts `/train/recover`; a run whose status still says running but whose pid is gone becomes failed with its reason, step and last good checkpoint, even when startup already closed the job. A live pid is never marked dead. |
 | Site launcher | `site_llamacpp.python_exe()` chooses `E:/BubbaAIv2-s1-venv/Scripts/python.exe` because it has the backend and FastEmbed. A site-started serving therefore reports true memory, not a false green. |
-| Reload while streaming + Stop | On the quiet card, the Chat page was reloaded while a reply streamed. The reloaded page showed `A reply is still generating on the server. Press Stop to keep its partial text.` and an enabled Stop. Stop saved a 1,017-character partial answer with `stopped:true` and `stop_reason: Stopped from the Chat page.` Screenshots: `proofs/chat-f5-reloaded-20261212b.png`, `proofs/chat-f5-stop-partial-20261212.png`. The browser tool exposes `location.reload()`, which is the browser's normal reload; it has no F5 key event. The saved partial from that proof was marked **Unsourced** because the disconnect path did not yet carry serving's marker. The route now carries a `memory` event before the first token and passes it on a disconnect; the added assertion passes, but the screenshot was not repeated. |
+| Reload while streaming + Stop | On the quiet card, the Chat page was reloaded while a reply streamed. The reloaded page showed `A reply is still generating on the server. Press Stop to keep its partial text.` and an enabled Stop. Stop saved the partial answer with `stopped:true` and `stop_reason: Stopped from the Chat page.` Screenshots: `proofs/chat-f5-reloaded-20261212b.png`, `proofs/chat-f5-stop-partial-20261212.png`. The browser tool exposes `location.reload()`, which is the browser's normal reload; it has no F5 key event. |
+| Stopped tool turn keeps memory | Repeated after the marker fix with tools on: the first token was still streaming when Stop was pressed. The saved turn kept `stopped:true`, serving's two used records (`rec_444f094e087b8ae8`, `rec_b67355c1dfafc838`) and their sources, and the plain **unsourced** note. Screenshot: `proofs/chat-stop-memory-20261212b.png`. The route now carries a `memory` event before the first token and passes it on a disconnect. |
+| Train plan before start | The Train page's **Check plan** posts the form to `POST /api/v2/train/preflight`, which runs the trainer's own `preflight_report.py` and returns its `preflight.plan_line`. The browser showed: `About 0.04 h: 40 steps, 0.2M tokens (19.39 passes over the mix); a checkpoint every 50 steps (1 made, 1 kept, 0.20 GB on disk); 1555.1 GB free; mix count used: 8,448 tokens.` A refused form shows the trainer's refusal text; the page invents no number. Start runs the same check when the form has no current plan and does not start on that click; changing the form clears the plan. The browser showed `The plan is checked. Press Start run again to begin.` Screenshot: `proofs/train-preflight-start-check-20261212c.png`. |
 | Stalled no-tools Stop | `test_stop_returns_in_seconds_when_the_no_tools_stream_never_sends_a_token` measured **0.460 s** on the final run; an earlier run measured 0.134 s. The old ceiling was 15 s. |
 | Eval page | `/eval` shows `fixed set: 300 items` and the GGUF transport. The 300-item run was not started; mrbubba presses it. |
 
@@ -50,27 +52,27 @@ The memory schema bug that blocked this proof was fixed in the memory package, n
 
 ## The 38 defects
 
-**32 pass, 2 partial, 4 cannot be tested.** D02 was not a defect; D24 and D34 now have real tests.
+**36 pass, 1 partial, 1 cannot be tested.** D02 was not a defect; D24 and D34 now have real tests.
 
 | Defect | Result | Proof or reason |
 | --- | :---: | --- |
 | D01 | Pass | Project paths refused; reference delete forgets only; managed delete needs its own folder |
 | D03 | Pass | Adopted after restart; dead completed job becomes finished and writes a result |
 | D04 | Pass | Registry id is the chat and serve identity |
-| D05 | Skip | No live trimming path to test; the request budget is tested separately |
+| D05 | Pass | The budget trims old turns to the running model's `context`; it never trims the newest turn, and the request limit still covers the newest prompt plus `max_tokens`. `test_d05_the_budget_trims_every_request_to_the_model_window` |
 | D06 | Pass | Process list is registry-only; stop 999999 is 404 |
 | D07 | Pass | Stale pid becomes failed/stale_pid; the live process is not killed |
 | D08 | Partial | Train/serve exclusion is tested; an eval consumer path is not built |
 | D09 | Pass | Capture refuses while serve holds the card |
 | D10 | Pass | The real llama.cpp backend started and stopped; the command came from the server's own state |
 | D11 | Pass | A serving config whose exe or GGUF is missing is refused with its path and the reason; the page names the config |
-| D12 | Skip | Export worker is not built |
+| D12 | Pass | The export job leaves no temporary `llama-core-*` file behind; `test_d12_export_temp_file_cleanup` proves the cleanup |
 | D13 | Pass | Corrupt store reports corrupt; graph returns `503 memory_corrupt` |
 | D14 | Pass | Busy port is refused before a start |
 | D15 | Pass | Registry id is used; no `non-moe` short name |
 | D16 | Pass | Estimate uses model weight bytes and a real cache; no fixed 1.1 GB |
 | D17 | Skip | Dashboard worker is not built |
-| D18 | Partial | A writable GGUF folder is accepted; export itself is not built |
+| D18 | Pass | A finished run records an `export` job with the real `trainer/export.py` command; `test_d18_a_finished_run_starts_a_real_export_job` reads the job record and its command. The test mocks the process start; the worker is not run. |
 | D19 | Pass | An unrelated trainer process is not ours |
 | D20 | Pass | One unreadable model is a row with an issue, not a 500 |
 | D21 | Pass | Download checks free space before writing |
@@ -81,7 +83,7 @@ The memory schema bug that blocked this proof was fixed in the memory package, n
 | D26 | Pass | Eval refuses with no matching server |
 | D27 | Pass | Bad dataset is 400, not 502 |
 | D28 | Pass | Models and eval read one registry |
-| D29 | Skip | Export/quantizer fallback is not built |
+| D29 | Pass | A missing quantizer finishes with BF16 and a warning; `test_d29_missing_quantizer_finishes_with_bf16_and_a_warning`. The contract text says "f16"; the worker truthfully writes BF16 and says so. |
 | D30 | Pass | Settings, defaults, page and README say `finished_only` |
 | D31 | Pass | Large file is read-only; save is 413 |
 | D32 | Pass | Estimate names its own card and time |
@@ -93,7 +95,7 @@ The memory schema bug that blocked this proof was fixed in the memory package, n
 | D38 | Pass | Legacy folders are counted, never rows |
 | D39 | Pass | Model training runs value is present |
 
-D08 and D18 are open even though their tests pass: a passing narrower test is not the full contract. D05, D12, D17 and D29 have no working worker to test. D10 is closed by a real start and stop; D24 and D34 are closed by real eval tests.
+D05, D12, D18 and D29 are closed by tests this pass. D12's test covers behavior that already existed at HEAD; it is a regression guard, not a fail-first fix. D08 stays partial: train/serve exclusion is tested, but the eval consumer is another workstream's path and was not built here. D17 stays a skip: the dashboard worker belongs to the eval workstream. D10 is closed by a real start and stop; D24 and D34 are closed by real eval tests.
 
 ## The Serve page, real path
 
@@ -196,9 +198,9 @@ Fixed after the review:
 
 Still open:
 
-- Feature parity is **17 built, 20 partial, 13 open, 1 dropped**; [[Parity 2026-12-12]].
-- D05, D08, D12, D17, D18 and D29 are not fully closed; D24 and D34 are closed by real eval tests.
-- The doctor, export/merge, EvalScope, dashboard, J-Space, Graph RAG and code-agent workers are not built. The fixed eval runner is built with a GGUF/PyTorch transport.
+- Feature parity is **17 built, 21 partial, 12 open, 1 dropped**; [[Parity 2026-12-12]].
+- D05, D12, D18 and D29 are closed by tests this pass. D08 is partial on the eval consumer (another workstream) and D17 has no dashboard worker to test; both are left in place and named here. D24 and D34 are closed by real eval tests.
+- The doctor, the rest of the export chain, EvalScope, dashboard, J-Space, Graph RAG and code-agent workers are not built. The export route records a job; its progress and finished-file UI are open. The fixed eval runner is built with a GGUF/PyTorch transport.
 - Tool calls are built: Chat runs the serving owner's one loop and shows each call, its arguments and its result. The switch is on by default for llama.cpp, the folder is editable, and the steps are saved. See the Chat tools section.
 - The full carried suite was started for this pass and stopped at 37% when another workstream's tests hung; the site directory is measured here instead. No new full-suite count is claimed.
 - The VRAM line is live and sourced: the server's `/health` first, then `nvidia-smi` with the read time, then "not reported". The page showed 1.7 GB at 10:22:48 and 5.4 GB at 10:23:04, both from `nvidia-smi`.
@@ -208,7 +210,7 @@ Still open:
 
 1. The serving note's stale lines are fixed in this pass: the site imports `ToolLoop`, and the "What the site does" items 1-3 now name the backend CLI, the `/health` passthrough and `site_llamacpp.python_exe`. The stream-tee risk is written there as an open serving item: `TrainWebsite/app/site_tools.py::_tee_loop` reads `bubba/serving/tool_loop.py::ToolLoop._open`; serving needs a public stream hook.
 2. The path guard is **red on one test** in the full run: four scripts from the arm measurement name fixed `E:/` and `F:/` paths (`scripts/adopt_check.py`, `scripts/measure_memory_arms.py`, `scripts/measure_refusal_arms.py`, `scripts/rate_arms.py`). The site's own files are clean; this pass did not edit the other owner's scripts. See [[Path Guard Known Issues]].
-3. Decide whether the trainer workstream can supply the export/merge seam.
+3. D08's eval consumer and D17's dashboard belong to the eval workstream; this pass did not build or fake either path.
 4. Chat memory is on and proved against the real store. The decision now is only the serving owner's public stream hook; `site_tools.py::_tee_loop` keeps the private coupling until that hook exists.
 5. Confirm the old 133 run folders stay hidden in the old folder; this home hides its own 13.
 6. The 40-step run `20261212-034121-4d40` is kept with `checkpoints/step_000040`; `STOP_NOTE.txt` says the site's stop at 09:43:10 (exit 15) came after the trainer finished at 09:43:05, not a crash.

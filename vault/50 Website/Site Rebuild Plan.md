@@ -29,12 +29,12 @@ Start, Train, Serve, Chat, Code, Memory, Eval and Settings. See [[50 Website]] f
 - Added the shell, CSS, page script and page router under `web/site`.
 - Built one eight-state job machine with a lock, heartbeat, fingerprint and recovery; one model registry for the new home; one dataset registry with the guarded delete; one error envelope; one context budget.
 - Kept the old `/api` and old static files only for carried tests.
-- Added `TrainWebsite/tests/test_site_rebuild.py`; a later pass added `test_chat_stop.py` and `test_eval_gguf.py`. The Chat/Eval/site-rebuild group is now **90 passed, 4 skipped** (61 site-rebuild, 29 stop/tool/eval); the real serve file is **6 passed**.
+- Added `TrainWebsite/tests/test_site_rebuild.py`; a later pass added `test_chat_stop.py` and `test_eval_gguf.py`. The earlier group was **90 passed, 4 skipped**; after the latest fixes the Chat/site-rebuild pair is **96 passed, 1 skipped** (67 site-rebuild, 29 stop/tool). The real serve file is **6 passed**.
 - Confirmed the site boots from `E:\BubbaAIv2` and all eight pages return 200.
 
 ## What is not done
 
-The pass is not at feature parity. See [[Parity 2026-12-12]]: 17 built, 20 partial, 13 open, 1 dropped. The fixed eval runner is built with a GGUF/PyTorch transport; the doctor, export, EvalScope, dashboard, J-Space, Graph RAG and code-agent workers are open. Six defects are not fully closed: D05, D08, D12, D17, D18 and D29. D10 is closed by the real llama.cpp start and stop; D24 and D34 are closed by real eval tests. The site says `not_built` or `Unknown` for them; it does not fake a result.
+The pass is not at feature parity. See [[Parity 2026-12-12]]: 17 built, 21 partial, 12 open, 1 dropped. The fixed eval runner is built with a GGUF/PyTorch transport, and a finished run now records an export job; the doctor, EvalScope, dashboard, J-Space, Graph RAG and code-agent workers are open. D05, D12, D18 and D29 have passing tests; D05, D18 and D29 are this pass's fixes, and D12 is a regression guard on a cleanup that existed at HEAD. D08 is partial on the eval consumer and D17 has no dashboard worker; both are the eval workstream's and were left there. D10 is closed by the real llama.cpp start and stop; D24 and D34 are closed by real eval tests. The site says `not_built` or `Unknown` for the rest; it does not fake a result.
 
 ## The gate
 

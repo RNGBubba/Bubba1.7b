@@ -335,6 +335,65 @@ B.pages.train = async function trainPage() {
   B.renderTrainTab();
 };
 
+B.trainPlanValues = function trainPlanValues() {
+  return {
+    model_id: B.$('#train-model').value,
+    dataset_id: B.$('#train-dataset').value,
+    context: Number(B.$('#train-context').value),
+    batch_size: Number(B.$('#train-batch').value),
+    grad_accum: Number(B.$('#train-accum').value),
+    max_steps: Number(B.$('#train-steps').value),
+    learning_rate: Number(B.$('#train-lr').value),
+  };
+};
+
+B.trainPlanKey = function trainPlanKey(values) {
+  return JSON.stringify(values);
+};
+
+B.clearTrainPlan = function clearTrainPlan() {
+  B.trainPlan = null;
+  const box = B.$('#train-plan');
+  if (box) {
+    box.innerHTML = '<div class="note plain">The form changed. Press <strong>Check plan</strong>, or press Start run; Start runs the plan check first and starts only after the trainer returns a plan line.</div>';
+  }
+};
+
+B.checkTrainPlan = async function checkTrainPlan(button, options) {
+  const box = B.$('#train-plan');
+  if (!box || B.trainPlanBusy) return B.trainPlan;
+  const values = B.trainPlanValues();
+  const key = B.trainPlanKey(values);
+  const fromStart = !!(options && options.fromStart);
+  B.trainPlanBusy = true;
+  B.trainPlan = null;
+  box.innerHTML = '<div class="loading"><span class="spinner"></span> Running the trainer preflight...</div>';
+  if (button) button.disabled = true;
+  try {
+    const plan = await B.post('/train/preflight', values);
+    if (plan.ok && plan.plan_line) {
+      B.trainPlan = { key, line: plan.plan_line };
+      box.innerHTML = `<div class="note good"><strong>Plan before start.</strong><p>${B.esc(plan.plan_line)}</p>${fromStart ? '<p class="small">The plan is checked. Press <strong>Start run</strong> again to begin.</p>' : ''}</div>`;
+    } else if (plan.ok) {
+      box.innerHTML = `<div class="note warn"><strong>No measured rate yet.</strong><p>${B.esc(plan.rate_note || 'The trainer did not return a plan line.')}</p><p class="small">A run will not start until the trainer can return a plan line.</p></div>`;
+    } else {
+      box.innerHTML = `<div class="note bad"><strong>The preflight refused this run.</strong><p>${B.esc(plan.reason || 'The trainer refused without a reason.')}</p><p class="small">Fix what the trainer named, then check again. The run has not started.</p></div>`;
+    }
+  } catch (error) {
+    B.trainPlan = null;
+    box.innerHTML = `<div class="note bad"><strong>The preflight did not answer.</strong><p>${B.esc(error.message)}</p></div>`;
+  } finally {
+    B.trainPlanBusy = false;
+    if (button) button.disabled = false;
+  }
+  return B.trainPlan;
+};
+
+document.addEventListener('click', (event) => {
+  const button = event.target && event.target.closest ? event.target.closest('[data-check-plan]') : null;
+  if (button && B.checkTrainPlan) B.checkTrainPlan(button);
+});
+
 B.renderTrainTab = function renderTrainTab() {
   const body = B.$('#train-body');
   if (!body || !B.trainData) return;
@@ -356,8 +415,9 @@ B.renderTrainTab = function renderTrainTab() {
               <div class="field"><label for="train-lr">Learning rate</label><input class="input" id="train-lr" type="number" min="0.0000001" max="1" step="any" value="0.0002"></div>
             </div>
             <div id="context-warning">${defaults.context > 8192 ? `<div class="note warn">${B.esc(defaults.context_warning)}</div>` : `<div class="note plain">The site warns above 8,192 tokens, with the measured cost. It never blocks a value up to 32,768.</div>`}</div>
+            <div id="train-plan"><div class="note plain">Press <strong>Check plan</strong> to see the trainer's own steps, tokens, hours and disk before you start. Start runs the same check first and starts only after the trainer returns a plan line. A refusal is shown word for word; the page never invents a number.</div></div>
             <div class="note">The supervisor starts the trainer, writes the job record, and keeps a heartbeat. A crashed run is reported failed, not green.</div>
-            <div class="row"><button class="btn primary" type="submit" ${!defaults.models.length || !datasets.items.length ? 'disabled' : ''}>Start run</button><button class="btn" type="button" data-preview>Preview dataset</button></div>
+            <div class="row"><button class="btn primary" type="submit" ${!defaults.models.length || !datasets.items.length ? 'disabled' : ''}>Start run</button><button class="btn" type="button" data-check-plan>Check plan</button><button class="btn" type="button" data-preview>Preview dataset</button></div>
           </form>
         </article>
         <article class="card">
@@ -384,10 +444,20 @@ B.renderTrainTab = function renderTrainTab() {
         box.innerHTML = `<div class="badge-row"><span class="pill">${B.esc(preview.format)}</span><span class="pill">${B.esc(preview.sampled_rows)} sampled rows</span><span class="pill">~${B.num(preview.estimated_tokens)} tokens</span></div><p class="small faint" style="margin:8px 0">${B.esc(preview.token_estimate_source)}</p><div class="table-wrap"><table><thead><tr><th>Row</th><th>Content</th></tr></thead><tbody>${preview.rows.map((row, index) => `<tr><td>${index + 1}</td><td>${B.esc(row.messages ? row.messages.map((m) => m.role + ': ' + m.content).join(' | ') : row.text || '')}</td></tr>`).join('')}</tbody></table></div>${preview.issues.length ? `<p class="small" style="margin-top:8px;color:var(--warn)">${B.esc(preview.issues.join('; '))}</p>` : ''}`;
       } catch (error) { box.innerHTML = B.errorHtml(error); }
     }));
+    const clearOnChange = () => { if (B.trainPlan) B.clearTrainPlan(); };
+    form.addEventListener('input', clearOnChange);
+    form.addEventListener('change', clearOnChange);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (!form.reportValidity()) return;
       const button = form.querySelector('button[type=submit]');
+      const values = B.trainPlanValues();
+      if (!B.trainPlan || B.trainPlan.key !== B.trainPlanKey(values)) {
+        button.disabled = true;
+        await B.checkTrainPlan(form.querySelector('[data-check-plan]'), { fromStart: true });
+        button.disabled = false;
+        return;
+      }
       button.disabled = true;
       try {
         const job = await B.post('/train/runs', {

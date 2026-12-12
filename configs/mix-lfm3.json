@@ -1,0 +1,14 @@
+{
+  "schema": "bubba.mix.lfm3/1",
+  "dataset": "E:/Datasets/bubba-mix-v2",
+  "measured_at": "2026-12-12T05:44:00",
+  "shards": 795,
+  "rows": 1518422,
+  "sampled_shards": 61,
+  "sampled_rows": 121179,
+  "sampled_tokens": 92066122,
+  "estimate_tokens": 1097990371,
+  "documented_tokens": 1153355602,
+  "source": "F:/bubba-cache/scratch/mix-sample/mix-truth.json",
+  "note": "The documented 1,153,355,602 is the old tokenizer's count over every row. This estimate tokenized 61 shards across all seven areas with LFM3 and scaled each area by its rows; per-shard spread is wide, about +/-4%. The plan uses this count for passes and labels it an estimate."
+}

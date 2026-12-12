@@ -121,21 +121,46 @@ class _TeeReply:
         emit: Any,
         stop: threading.Event | None = None,
         upstream: _Upstream | None = None,
+        on_memory: Any = None,
     ) -> None:
         self._reply = reply
         self._emit = emit
         self._stop = stop
         self._upstream = upstream
+        self._on_memory = on_memory
+        self._memory_sent = False
+
+    def _announce_memory(self) -> None:
+        """Give the caller serving's marker before the first token is read."""
+
+        if self._memory_sent:
+            return
+        self._memory_sent = True
+        if self._on_memory is None:
+            return
+        try:
+            raw = self._reply.getheader("X-Bubba-Memory")
+        except Exception:  # noqa: BLE001 - a missing header is not a stream failure
+            return
+        if not raw:
+            return
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return
+        if isinstance(value, dict):
+            self._on_memory(value)
 
     @property
     def status(self) -> int:
         return int(self._reply.status)
 
-    def read(self, *args: Any, **kwargs: Any) -> bytes:
-        return bytes(self._reply.read(*args, **kwargs))
-
     def getheader(self, *args: Any, **kwargs: Any) -> Any:
         return self._reply.getheader(*args, **kwargs)
+
+    def read(self, *args: Any, **kwargs: Any) -> bytes:
+        self._announce_memory()
+        return bytes(self._reply.read(*args, **kwargs))
 
     def getheaders(self) -> Any:
         return self._reply.getheaders()
@@ -155,6 +180,7 @@ class _TeeReply:
             raise _Stopped()
 
     def __iter__(self) -> Iterator[bytes]:
+        self._announce_memory()
         self._check_stop()
         for raw in self._reply:
             self._check_stop()
@@ -189,6 +215,7 @@ def _tee_loop(
     emit: Any,
     stop: threading.Event | None = None,
     upstream: _Upstream | None = None,
+    on_memory: Any = None,
 ) -> Any:
     """The serving owner's loop with a passive tee on the answer stream."""
 
@@ -211,7 +238,7 @@ def _tee_loop(
         def _open(self, payload: dict[str, Any]) -> tuple[Any, Any]:
             connection, reply = super()._open(payload)
             upstream.set(connection, reply)
-            return connection, _TeeReply(reply, emit, stop, upstream)
+            return connection, _TeeReply(reply, emit, stop, upstream, on_memory)
 
     return TeeLoop()
 
@@ -394,8 +421,8 @@ def answer(
     server: dict[str, Any],
     max_tokens: int,
     temperature: float,
-) -> tuple[str, list[dict[str, Any]], list[str]]:
-    """Run the loop without streaming; return the answer, the trail and finishes."""
+) -> tuple[str, list[dict[str, Any]], list[str], dict[str, Any]]:
+    """Run the loop without streaming; return the answer, trail, finishes and marker."""
 
     _check_ready(server)
     module = _loop_module()
@@ -411,7 +438,12 @@ def answer(
         run = loop.run(question, stream=False)
     except (module["ToolLoopError"], module["ToolLoopExhausted"]) as exc:
         raise SiteError(502, "tool_loop_failed", str(exc)) from None
-    return str(run.answer), steps(run), list(run.finish_reasons)
+    return (
+        str(run.answer),
+        steps(run),
+        list(run.finish_reasons),
+        dict(getattr(run, "memory", None) or {}),
+    )
 
 
 def stream_events(
@@ -436,6 +468,11 @@ def stream_events(
     events: queue.Queue[tuple[str, Any]] = queue.Queue()
     stop = stop or threading.Event()
     upstream = _Upstream()
+    marker: dict[str, Any] = {}
+
+    def on_memory(value: dict[str, Any]) -> None:
+        marker.update(value)
+        events.put(("memory", dict(value)))
 
     def cancel() -> None:
         stop.wait()
@@ -454,6 +491,7 @@ def stream_events(
                 emit=lambda piece: events.put(("token", piece)),
                 stop=stop,
                 upstream=upstream,
+                on_memory=on_memory,
             )
             run = loop.run(question, stream=True)
             events.put(("run", run))
@@ -474,7 +512,7 @@ def stream_events(
     try:
         while True:
             if stop.is_set():
-                yield "stopped", None
+                yield "stopped", {"memory": dict(marker)}
                 return
             try:
                 kind, value = events.get(timeout=0.2)
@@ -484,8 +522,10 @@ def stream_events(
                 break
             if kind == "token":
                 yield "token", value
+            elif kind == "memory":
+                yield "memory", value
             elif kind == "stopped":
-                yield "stopped", None
+                yield "stopped", {"memory": dict(marker)}
                 return
             elif kind == "error":
                 yield "error", value
