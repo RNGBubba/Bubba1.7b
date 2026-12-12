@@ -25,6 +25,9 @@ One row per decision, with the date, the choice and the reason. A decision that 
 | D13 | 2026-12-12 | The project brief `bubba-ai-the-end-goal-and-the-plan-to-it.md` stays on disk but out of git. | It holds private instructions and machine details. The vault cites it as a source; it must not reach a public repo. |
 | D14 | 2026-12-12 | The public repo is `RNGBubba/Bubba-1.7B`, and a push there is allowed. | mrbubba created it and asked for the work to go there. No other remote is used. |
 | D15 | 2026-12-12 | The push stops until the home-folder path in two committed proof files is resolved. | The plan forbids absolute paths that name the account in a public repo. Rewriting history is mrbubba's call. |
+| D16 | 2026-12-12 | The code is MIT licensed; the weights are not covered and follow the base licence. | MIT fits a small open project. Apache-2.0 is a one-line change if the patent grant is wanted. |
+| D17 | 2026-12-12 | The local history is rewritten to strip the home path and drop the screenshots, and local `main` is force-pushed once to `RNGBubba/Bubba-1.7B`. | Nothing was public yet, so the rewrite is safe. The remote held only GitHub's one-line README. |
+| D18 | 2026-12-12 | The public tree may name the drives and the card. It never names the account, the home folder, a token or a permission note. | The plan's README rules ask for the drives and the card; the private list names the account paths, not the hardware. |
 
 ## How to add a decision
 

@@ -48,4 +48,5 @@ The floors are a starting point, not a verdict. Every speed test reports prompt 
 - No adapter.
 - No released model card (the draft is in the repo).
 - No Hugging Face repository.
-- No licence file in this repo.
+
+The code is MIT licensed in `LICENSE`. The weights are not covered by that licence and follow the base licence.

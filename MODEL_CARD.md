@@ -6,6 +6,8 @@ Status: **not released**. No weights are in this repository. The base and the ad
 
 The base model is **LFM3-1.7B**. Its licence allows use and publication, with a revenue cap of **10 million US dollars a year**. It is **not open source**. The base stays as it is: it is frozen and unmodified, and its terms apply to this code and to any model made from it. A public repository does not change those terms.
 
+The code in this repository is MIT licensed (see `LICENSE`); the weights are not covered by that licence.
+
 ## What this is
 
 Bubba is the frozen LFM3-1.7B base, a LoRA adapter that sits beside it, and a local wrapper that adds memory, a graph and a website. The adapter is not trained for release yet, so no merged model exists. The serving path runs the base as a GGUF through llama.cpp.

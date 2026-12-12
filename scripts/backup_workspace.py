@@ -98,7 +98,7 @@ def tree_size(path: Path) -> int:
 
 def bundle(target: Path) -> None:
     subprocess.run(
-        ["git", "bundle", "create", str(target), "release-clean"],
+        ["git", "bundle", "create", str(target), "--all"],
         cwd=PROJECT,
         check=True,
         capture_output=True,
@@ -268,13 +268,13 @@ def run(slot: str) -> dict:
         ["git", "rev-parse", "--short", "HEAD"], cwd=PROJECT, capture_output=True, text=True
     ).stdout.strip()
     manifest, count, size = collect(target)
-    bundle(target / "release-clean.bundle")
+    bundle(target / "history.bundle")
     (target / "manifest.json").write_text(
         json.dumps(
             {
                 "made": time.strftime("%Y-%m-%d %H:%M"),
                 "commit": commit,
-                "branch": "release-clean",
+                "refs": "all",
                 "not_copied": manifest,
             },
             indent=2,
