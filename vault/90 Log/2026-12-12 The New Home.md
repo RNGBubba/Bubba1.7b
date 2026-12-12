@@ -40,7 +40,7 @@ We left it because the base changed. LFM3-1.7B is a stock Hugging Face model wit
 8. Ran it again: 1000 passed, 12 skipped. The review pass added two tests and fixed four races; the final run is 1002 passed, 12 skipped.
 9. Wrote the vault: 9 folders, each with an index, and real notes for the code that exists.
 10. Wrote the README.
-11. Started git locally (no remote), made the first commit, cloned it to a temp folder and checked the clone.
+11. Started git locally (no remote), made the first commit, then cloned the final commit to `E:\BubbaAIv2-clone-check` and ran the full suite there: 1002 passed, 12 skipped.
 
 ## What broke, and what was done
 

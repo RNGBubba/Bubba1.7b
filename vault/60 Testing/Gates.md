@@ -13,7 +13,7 @@ The Phase 0 gate has five items, and each one is either proved with a command or
 | 1 | The new folder imports cleanly | Pass | `import bubba`, `bubba.cognition.memory`, `bubba.serving`, `bubba.data_pipeline`, `bubba.evaluation`; and `import app.main`, `trainer.train` with `TrainWebsite/` on the path |
 | 2 | The kept test suite runs | Pass | 1002 passed, 12 skipped, 0 failed in 280.07 s |
 | 3 | The vault explains how to run the project | Pass | [[00 Start Here]] to [[How to Run It]], every wikilink checked |
-| 4 | A fresh clone of the local repo has what it needs | Pass | A local clone in a temp folder imported and passed a smoke test |
+| 4 | A fresh clone of the local repo has what it needs | Pass | A clone at the final commit imported and passed the full suite: 1002 passed, 12 skipped in 257.35 s |
 | 5 | Nothing came from the old folder without a reason | Pass | `inventory.json`, 237 entries, plus the new-file list |
 
 ## What the gate does not cover
