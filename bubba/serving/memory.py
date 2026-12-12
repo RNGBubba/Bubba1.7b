@@ -3,7 +3,9 @@
 The memory package owns the store and its rules. This module does not copy
 them: it opens one configured root with ``open_memory``, calls the store's own
 ``search``, and turns the top hits into a system block with each record's id and
-source. It never writes a record.
+source. The normal search checks file/code-backed records, so it can stamp a
+check date or create the dated correction through the store's own rule. The
+health probe uses ``live_check=False`` and does not write.
 
 Order is fixed:
 
@@ -146,11 +148,12 @@ class PreparedChat:
 
 
 class MemoryReader:
-    """The one configured store, opened read-only from serving's point of view.
+    """The one configured store for serving, with the store's own turn check.
 
     The store's own ``open_memory`` and ``search`` are used. No path comes from
     a request: the root is fixed at construction, so a chat or a tool call can
-    only search this store.
+    only search this store. A normal search may stamp or correct a
+    file/code-backed record; the health probe opts out.
     """
 
     def __init__(self, root: str | Path, *, limit: int = 5, max_chars: int = 3000) -> None:
@@ -196,15 +199,17 @@ class MemoryReader:
             try:
                 if self._fabric is None:
                     self._fabric = open_memory(self.root)
-                self._fabric.search("__bubba_health__", limit=1)
+                self._fabric.search("__bubba_health__", limit=1, live_check=False)
             except Exception as exc:  # noqa: BLE001 - the reason is the product here
                 self._error = f"memory search failed: {type(exc).__name__}: {exc}"
                 return False
             self._error = ""
             return True
 
-    def search(self, query: str, *, limit: int | None = None) -> list[MemoryRecord]:
-        """The store's top hits for ``query``; no write, no path input."""
+    def search(
+        self, query: str, *, limit: int | None = None, live_check: bool = True
+    ) -> list[MemoryRecord]:
+        """The store's top hits for ``query``; the turn checks live sources."""
 
         text = str(query or "").strip()
         if not text:
@@ -218,7 +223,7 @@ class MemoryReader:
             try:
                 if self._fabric is None:
                     self._fabric = open_memory(self.root)
-                hits = self._fabric.search(text, limit=wanted)
+                hits = self._fabric.search(text, limit=wanted, live_check=live_check)
                 self._error = ""
             except Exception as exc:
                 self._error = f"memory search failed: {type(exc).__name__}: {exc}"

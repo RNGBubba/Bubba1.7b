@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import time
 from collections.abc import Iterable, Sequence
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
@@ -58,6 +60,11 @@ from .retrieval import EvidenceItem, EvidencePack, Hit, Retriever, render_eviden
 from .vault_mirror import VaultMirror
 
 VERSION = "0.1.0"
+
+# A turn checks a source at most once per record. These limits keep a missing
+# network path or a large file from making one warm turn slow.
+LIVE_CHECK_LIMIT_MS = 50.0
+LIVE_CHECK_MAX_BYTES = 512_000
 
 
 class MemoryWriteError(RuntimeError):
@@ -462,6 +469,181 @@ class MemoryFabric:
 
     # -- retrieval ----------------------------------------------------------
 
+    def _read_live_source(self, record_id: str, meta: dict[str, Any]) -> str:
+        """Read a file or code path for one live check, with a size cap.
+
+        The read runs in a daemon worker and the turn waits at most
+        ``LIVE_CHECK_LIMIT_MS``. A read that is still running after that is a
+        failed check, so a slow or stuck filesystem cannot hold the turn.
+        """
+
+        del record_id
+        source_ref = str(meta.get("source_ref") or "").strip()
+        path = Path(source_ref)
+        if not path.is_absolute():
+            path = self.config.root / path
+        if not path.is_file():
+            raise FileNotFoundError(f"source path does not exist: {source_ref}")
+        if path.stat().st_size > LIVE_CHECK_MAX_BYTES:
+            raise ValueError(
+                f"source is {path.stat().st_size} bytes; the live check cap is {LIVE_CHECK_MAX_BYTES}"
+            )
+        worker_result: dict[str, Any] = {}
+
+        def read_file() -> None:
+            try:
+                worker_result["text"] = path.read_text(encoding="utf-8", errors="replace")
+            except BaseException as exc:  # noqa: BLE001 - passed to the turn
+                worker_result["error"] = exc
+
+        worker = threading.Thread(target=read_file, name="memory-live-check", daemon=True)
+        worker.start()
+        worker.join(LIVE_CHECK_LIMIT_MS / 1000.0)
+        if worker.is_alive():
+            raise TimeoutError(
+                f"live check did not finish within {LIVE_CHECK_LIMIT_MS:g} ms"
+            )
+        error = worker_result.get("error")
+        if isinstance(error, BaseException):
+            raise error
+        return str(worker_result.get("text") or "")
+
+    @staticmethod
+    def _live_value_from_source(meta: dict[str, Any], text: str) -> str:
+        """Extract the fresh value with the record's stored rule, never a guess."""
+
+        pattern = str(meta.get("source_pattern") or "").strip()
+        if pattern:
+            match = re.search(pattern, text, re.MULTILINE)
+            if match is None:
+                raise ValueError("source no longer contains the check pattern")
+            try:
+                group = int(meta.get("source_value_group") or 1)
+                value = str(match.group(group)).strip()
+            except (IndexError, ValueError) as exc:
+                raise ValueError("the source pattern has no usable value group") from exc
+            template = str(meta.get("live_template") or "").strip()
+            return template.format(value) if template else value
+        live = str(meta.get("live_value") or "").strip()
+        if live and normalize_text(live) in normalize_text(text):
+            return live
+        raise ValueError("source no longer contains the recorded value and has no extraction rule")
+
+    def _live_source_for(self, meta: dict[str, Any]) -> tuple[str, str]:
+        """The file/code path and kind for a check, including normal source paths.
+
+        Older records put the path in ``meta.source`` and never filled
+        ``source_ref``. A path that really exists is treated as a file source;
+        a plain label is not a path and is left alone. A record with a path but
+        no extraction rule is still attempted and then marked unverified, never
+        silently skipped.
+        """
+
+        source_ref = str(meta.get("source_ref") or "").strip()
+        source_kind = str(meta.get("source_kind") or "").strip().casefold()
+        if source_ref and source_kind in {"file", "code"}:
+            return source_ref, source_kind
+        candidate = str(meta.get("source") or "").strip()
+        if not candidate:
+            return "", ""
+        path = Path(candidate)
+        if not path.is_absolute():
+            path = self.config.root / path
+        if path.is_file():
+            return candidate, "file"
+        if source_ref and source_kind in {"file", "code"}:
+            return source_ref, source_kind
+        return "", ""
+
+    def _hit_for_record(self, old_hit: Hit, record: dict[str, Any]) -> Hit:
+        return Hit(
+            record_id=record["id"],
+            kind=record["kind"],
+            content=record["content"],
+            summary=record.get("summary"),
+            confidence=float(record["confidence"]),
+            importance=float(record["importance"]),
+            status=record["status"],
+            created_at=record["created_at"],
+            updated_at=record["updated_at"],
+            tags=list(record.get("tags") or []),
+            source_ids=[source["raw_id"] for source in record.get("sources") or []],
+            score=old_hit.score,
+            channels=list(old_hit.channels),
+            meta=dict(record.get("meta") or {}),
+        )
+
+    def _check_live_hits(self, hits: list[Hit]) -> list[Hit]:
+        """Check each file/code-backed record once before the turn packs it.
+
+        This is the turn-level rule, not a separate maintenance command. A
+        record with a source path and a check rule is read before its hit goes
+        to the prompt. An unchanged value gets a new date. A changed value is
+        corrected through the same atomic ``verify_record`` path. A missing
+        path, a bad rule or a slow read marks the record unverified; no value is
+        invented. One unique record is checked at most once per turn.
+        """
+
+        checked: set[str] = set()
+        for index, hit in enumerate(hits):
+            record_id = str(hit.record_id)
+            if record_id in checked:
+                continue
+            meta = dict(hit.meta or {})
+            if not str(meta.get("source_ref") or "").strip():
+                # A normal observe puts its source label in ``meta.source``.
+                # Read a real path only when the record is a fresh observation
+                # or has no existing plain mark; a legacy record with no check
+                # status and an already-marked record keep their first reason.
+                if meta.get("check_status") is None or meta.get("check_reason"):
+                    continue
+            source_ref, source_kind = self._live_source_for(meta)
+            if not source_ref:
+                continue
+            checked.add(record_id)
+            meta = {**meta, "source_ref": source_ref, "source_kind": source_kind}
+            try:
+                started = time.perf_counter()
+                text = self._read_live_source(record_id, meta)
+                elapsed_ms = (time.perf_counter() - started) * 1000.0
+                if elapsed_ms > LIVE_CHECK_LIMIT_MS:
+                    raise TimeoutError(
+                        f"live check took {elapsed_ms:.1f} ms, over the "
+                        f"{LIVE_CHECK_LIMIT_MS:g} ms time limit"
+                    )
+                fresh = self._live_value_from_source(meta, text)
+                current = str(meta.get("live_value") or "").strip()
+                if current and normalize_text(fresh) == normalize_text(current):
+                    self.verify_record(
+                        record_id,
+                        current,
+                        source=source_ref,
+                        source_kind=source_kind,
+                        confidence=float(hit.confidence),
+                    )
+                    hit.meta = dict(self.records.require(record_id).get("meta") or {})
+                else:
+                    corrected = self.verify_record(
+                        record_id,
+                        fresh,
+                        source=source_ref,
+                        source_kind=source_kind,
+                        confidence=float(hit.confidence),
+                    )
+                    hits[index] = self._hit_for_record(
+                        hit, self.records.require(corrected["record_id"])
+                    )
+            except Exception as exc:  # noqa: BLE001 - the mark is the product
+                reason = f"live check could not run: {exc}"
+                try:
+                    self.mark_record_unverified(record_id, reason)
+                except Exception:  # noqa: BLE001 - keep the hit usable
+                    pass
+                updated = self.records.get(record_id)
+                if updated is not None:
+                    hit.meta = dict(updated.get("meta") or {})
+        return hits
+
     def _with_verification_marks(
         self, hits: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
@@ -493,7 +675,11 @@ class MemoryFabric:
         return hits
 
     def search(
-        self, query: str, limit: int = 20, kinds: Iterable[str] | None = None
+        self,
+        query: str,
+        limit: int = 20,
+        kinds: Iterable[str] | None = None,
+        live_check: bool = True,
     ) -> list[dict[str, Any]]:
         """Hybrid records, with a matching current procedure first.
 
@@ -506,6 +692,8 @@ class MemoryFabric:
         hits = self.retriever.search(query, limit=limit, kinds=kind_filter)
         allowed_procedures = kind_filter is None or "procedural" in set(kind_filter)
         if not allowed_procedures:
+            if live_check:
+                hits = self._check_live_hits(hits)
             return self._with_verification_marks([hit.to_dict() for hit in hits])
         if self.expire_stale_procedures():
             # Expiry changes the record status, so rerun the record search once
@@ -539,12 +727,16 @@ class MemoryFabric:
             )
             self.records.mark_procedure_used(str(procedure["id"]))
         if not procedure_hits:
+            if live_check:
+                hits = self._check_live_hits(hits)
             return self._with_verification_marks([hit.to_dict() for hit in hits])
         procedure_ids = {hit.record_id for hit in procedure_hits}
         ordinary = [hit for hit in hits if hit.record_id not in procedure_ids]
         ordered = procedure_hits + ordinary
         # Keep the old vector-first union for ordinary searches, but the caller
         # asked for at least ``limit`` and a procedure must not be pushed out.
+        if live_check:
+            ordered = self._check_live_hits(ordered)
         return self._with_verification_marks(
             [hit.to_dict() for hit in ordered[: max(limit, len(procedure_hits))]]
         )
@@ -1046,7 +1238,11 @@ class MemoryFabric:
             )
         checked_at = now_iso()
         old_meta = dict(old.get("meta") or {})
-        if normalize_text(old["content"]) == normalize_text(clean_live):
+        # A correction record's full text is the notice, not the claim. Compare
+        # the stored live value when there is one, or every turn would correct
+        # its own correction again.
+        current_claim = str(old_meta.get("live_value") or old["content"])
+        if normalize_text(current_claim) == normalize_text(clean_live):
             current_meta = {
                 **old_meta,
                 "checked_at": checked_at,
@@ -1091,6 +1287,11 @@ class MemoryFabric:
                     "old_created_at": old_date,
                     "old_confidence": float(old["confidence"]),
                     "live_value": clean_live,
+                    **{
+                        key: old_meta[key]
+                        for key in ("source_pattern", "live_template", "source_value_group")
+                        if key in old_meta
+                    },
                 },
                 extract=False,
                 check_near=False,
