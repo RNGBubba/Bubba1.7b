@@ -147,10 +147,11 @@ def _collapse_text(answer: str) -> str | None:
 
     The Python path has the generated token ids and uses the trainer's rule.
     The chat reply has text only, so this is the same defect seen in text: one
-    character 16 or more times **that ends the answer**, or one word eight or
-    more times in a row (the base's measured answer was `` Paris####...``). A
-    long punctuation run inside a code answer, such as ``print('-' * 40)``, has
-    text after it and is not a collapse.
+    character 16 or more times **that ends the answer**, one word eight or more
+    times in a row (the base's measured answer was `` Paris####...``), or the
+    same five-word run four or more times anywhere. A long punctuation run
+    inside a code answer, such as ``print('-' * 40)``, has text after it and is
+    not a collapse.
     """
 
     text = answer.rstrip()
@@ -159,6 +160,13 @@ def _collapse_text(answer: str) -> str | None:
         return "one character repeated 16 or more times at the end"
     if _WORD_REPEAT.search(text):
         return "one word repeated eight or more times in a row"
+    words = re.findall(r"[A-Za-z0-9']+", text.lower())
+    if len(words) >= 20:
+        phrases = Counter(
+            " ".join(words[index : index + 5]) for index in range(len(words) - 4)
+        )
+        if any(count >= 4 for count in phrases.values()):
+            return "one five-word phrase repeated four or more times"
     return None
 
 
@@ -700,6 +708,9 @@ def main(argv: list[str] | None = None) -> int:
     config = LlamaCppConfig.load(DEFAULT_CONFIG, gguf=args.gguf)
     if args.ngl is not None:
         config = replace(config, n_gpu_layers=args.ngl)
+    # This harness scores the model, not the memory. The memory path has its
+    # own real tests; a live memory block would change the 300-item number.
+    config = replace(config, memory_root=None)
     app = LlamaCppApp(config, args.ctx, port=0)
     thread: threading.Thread | None = None
     try:

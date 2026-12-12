@@ -147,6 +147,12 @@ def test_a_punctuation_run_inside_an_answer_is_not_a_collapse() -> None:
     assert run_eval._collapse_text("-" * 40) is not None
 
 
+def test_a_five_word_phrase_repeated_four_times_is_a_collapse() -> None:
+    phrase = "the same five words here"
+    assert run_eval._collapse_text(" ".join([phrase] * 4)) is not None
+    assert run_eval._collapse_text(" ".join([phrase] * 3)) is None
+
+
 def test_a_collapsed_proxy_answer_is_a_failed_item_and_exit_1(tmp_path: Path, proxy_factory) -> None:
     proxy = proxy_factory(
         lambda prompt: " Paris" + "#" * 30 if "beta" in prompt else "alpha"

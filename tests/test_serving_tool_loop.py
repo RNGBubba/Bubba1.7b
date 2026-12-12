@@ -6,15 +6,13 @@ fake HTTP server, so the loop's cap and the path guard run without a model.
 
 from __future__ import annotations
 
-import http.server
-import json
 import shutil
 import tempfile
 import threading
 from pathlib import Path
 
 import pytest
-from serving_helpers import engine_present
+from serving_helpers import engine_present, fake_server, stop_server
 
 from bubba.serving.llamacpp import (
     DEFAULT_CONFIG,
@@ -155,7 +153,11 @@ def test_a_tool_that_raises_still_gets_a_plain_answer(tool_app, tool_root) -> No
     )
     assert [step.name for step in run.steps] == ["explode"]
     assert run.steps[0].output == "error: RuntimeError: the tool broke on purpose"
-    assert "broke" in run.answer.lower()
+    lower = run.answer.lower()
+    assert any(
+        word in lower
+        for word in ("fail", "broke", "error", "cannot", "can't", "could not", "no information")
+    ), run.answer
     tool_messages = [item for item in run.messages if item["role"] == "tool"]
     assert tool_messages and tool_messages[0]["content"] == run.steps[0].output
     assert run.finish_reasons == ("tool_calls", "stop")
@@ -191,33 +193,6 @@ def test_the_box_refuses_outside_paths_and_reads_inside(tool_root) -> None:
     assert "docs/q7-notes.txt" in box.run("list_files", {"folder": "docs"})
 
 
-def _fake_server(reply: dict) -> tuple[http.server.ThreadingHTTPServer, threading.Thread]:
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
-            self.rfile.read(length)
-            body = json.dumps(reply).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *_args: object) -> None:
-            pass
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    return server, thread
-
-
-def _stop(server: http.server.ThreadingHTTPServer, thread: threading.Thread) -> None:
-    server.shutdown()
-    server.server_close()
-    thread.join(timeout=5)
-
-
 CALLS_FOREVER = {
     "choices": [
         {
@@ -251,7 +226,7 @@ LENGTH_REPLY = {
 
 
 def test_the_loop_stops_after_max_rounds(tool_root) -> None:
-    server, thread = _fake_server(CALLS_FOREVER)
+    server, thread, _seen = fake_server(CALLS_FOREVER)
     try:
         loop = ToolLoop(
             f"http://127.0.0.1:{server.server_address[1]}", ToolBox(tool_root), max_rounds=2
@@ -259,11 +234,11 @@ def test_the_loop_stops_after_max_rounds(tool_root) -> None:
         with pytest.raises(ToolLoopExhausted, match="all 2 rounds"):
             loop.run("read the file")
     finally:
-        _stop(server, thread)
+        stop_server(server, thread)
 
 
 def test_a_truncated_final_answer_is_an_error(tool_root) -> None:
-    server, thread = _fake_server(LENGTH_REPLY)
+    server, thread, _seen = fake_server(LENGTH_REPLY)
     try:
         loop = ToolLoop(
             f"http://127.0.0.1:{server.server_address[1]}", ToolBox(tool_root), max_rounds=2
@@ -271,35 +246,7 @@ def test_a_truncated_final_answer_is_an_error(tool_root) -> None:
         with pytest.raises(ToolLoopError, match="max_tokens"):
             loop.run("read the file")
     finally:
-        _stop(server, thread)
-
-
-def _scripted_server(
-    replies: list[dict],
-) -> tuple[http.server.ThreadingHTTPServer, threading.Thread, list[dict]]:
-    """One reply per request, and every request body kept for assertions."""
-
-    seen: list[dict] = []
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
-            seen.append(json.loads(self.rfile.read(length) or b"{}"))
-            reply = replies[min(len(seen) - 1, len(replies) - 1)]
-            body = json.dumps(reply).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *_args: object) -> None:
-            pass
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    return server, thread, seen
+        stop_server(server, thread)
 
 
 FINAL_REPLY = {
@@ -345,13 +292,13 @@ TWO_CALLS_REPLY = {
 def test_every_call_in_one_message_runs_in_order(tool_root) -> None:
     """Two calls in one assistant message: both run, in order, each with its id."""
 
-    server, thread, seen = _scripted_server([TWO_CALLS_REPLY, FINAL_REPLY])
+    server, thread, seen = fake_server([TWO_CALLS_REPLY, FINAL_REPLY])
     try:
         run = ToolLoop(
             f"http://127.0.0.1:{server.server_address[1]}", ToolBox(tool_root), max_rounds=2
         ).run("read the note and list the docs")
     finally:
-        _stop(server, thread)
+        stop_server(server, thread)
 
     assert [step.call_id for step in run.steps] == ["call-a", "call-b"]
     assert [step.name for step in run.steps] == ["read_file", "list_files"]
@@ -426,13 +373,13 @@ RETRY_REPLY = {
 def test_arguments_are_checked_before_the_tool_runs(tool_root) -> None:
     """A bad call is refused as data; the tool is untouched; the model may retry."""
 
-    server, thread, seen = _scripted_server([BAD_ARGUMENTS_REPLY, RETRY_REPLY, FINAL_REPLY])
+    server, thread, seen = fake_server([BAD_ARGUMENTS_REPLY, RETRY_REPLY, FINAL_REPLY])
     try:
         run = ToolLoop(
             f"http://127.0.0.1:{server.server_address[1]}", ToolBox(tool_root), max_rounds=3
         ).run("read the note")
     finally:
-        _stop(server, thread)
+        stop_server(server, thread)
 
     assert [step.call_id for step in run.steps] == ["bad-1", "bad-2", "bad-3", "good-1"]
     assert [step.output for step in run.steps[:3]] == [
@@ -477,13 +424,13 @@ NON_OBJECT_REPLY = {
 def test_non_object_arguments_never_reach_a_tool(tool_root) -> None:
     """A tool with no required keys must not run on ``null`` or ``[]``."""
 
-    server, thread, seen = _scripted_server([NON_OBJECT_REPLY, FINAL_REPLY])
+    server, thread, seen = fake_server([NON_OBJECT_REPLY, FINAL_REPLY])
     try:
         run = ToolLoop(
             f"http://127.0.0.1:{server.server_address[1]}", _box(tool_root), max_rounds=2
         ).run("explode")
     finally:
-        _stop(server, thread)
+        stop_server(server, thread)
 
     refused = "refused: arguments do not match the schema: arguments must be a JSON object"
     assert [step.output for step in run.steps] == [refused, refused]

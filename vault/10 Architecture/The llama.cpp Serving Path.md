@@ -6,7 +6,7 @@ updated: 2026-12-12
 path: bubba/serving/llamacpp.py
 ---
 
-The release path is a GGUF file read by `llama-server`, not the Python model. `bubba/serving/llamacpp.py` starts that child, waits for its health, and puts a thin loopback proxy in front of it. The proxy passes `/v1/*` through raw, so the site's chat call, its stream frames and its `timings` fields do not change. `python -m bubba.serving --engine llamacpp` runs in the project's venv, which has no torch; the Python backend is imported only after the engine check.
+The release path is a GGUF file read by `llama-server`, not the Python model. `bubba/serving/llamacpp.py` starts that child, waits for its health, and puts a thin loopback proxy in front of it. The proxy passes `/v1/*` through, with one exception: on `/v1/chat/completions` it puts the configured memory store's top records into one system message and adds a `bubba_memory` result object to a non-stream reply; a stream gets a compact `X-Bubba-Memory` header. The site's chat call, stream frames and `timings` fields keep their shape. `python -m bubba.serving --engine llamacpp` runs in the project's venv, which has no torch; the Python backend is imported only after the engine check.
 
 ## How it runs
 
@@ -15,7 +15,8 @@ The release path is a GGUF file read by `llama-server`, not the Python model. `b
 - The health gate polls the child's `/health` until it says `ok`, and records the load time.
 - The exact argv goes into the log header, into the state file, into `result` of `/health`, and into the banner the CLI prints before it serves.
 - `Ctrl+C` and `Ctrl+Break` stop the child and remove the state file. Exit codes: `2` config or context, `3` already running, `1` startup failure.
-- `--memory-store` and `--jspace` are refused with a plain message: the child has no hidden states, and memory stays around this server in the site.
+- `--memory-store` and `--jspace` are refused with a plain message: the child has no hidden states. Memory reaches the prompt from `memory_root` in the config, not from a CLI store path.
+- `/health` adds `memory`, `memory_root` and `memory_available`. The proxy opens the one configured store read-only; a request never supplies a store path.
 
 ## The exact command
 
@@ -110,7 +111,7 @@ The test `tests/test_serving_llamacpp.py::test_a_tool_call_comes_back_parsed_and
 
 ## The tool loop
 
-`bubba/serving/tool_loop.py` runs the calls the server parses. `ToolBox` holds `list_files` and `read_file`, both confined to one folder. `ToolLoop` sends the request, runs each call, appends the result as a `role: tool` message with the `tool_call_id`, and asks again until the model answers in text. It stops after four rounds and raises `ToolLoopExhausted`; a final answer cut by `max_tokens` raises `ToolLoopError`, not a short "answer".
+`bubba/serving/tool_loop.py` runs the calls the server parses. `ToolBox` holds `list_files`, `read_file` and `search_memory`; the two file tools are confined to one folder, and the memory tool to the one configured store. `ToolLoop` sends the request, runs each call, appends the result as a `role: tool` message with the `tool_call_id`, and asks again until the model answers in text. It stops after four rounds and raises `ToolLoopExhausted`; a final answer cut by `max_tokens` raises `ToolLoopError`, not a short "answer".
 
 The loop's request, first round, exact:
 
@@ -118,9 +119,15 @@ The loop's request, first round, exact:
 {"messages":[{"role":"user","content":"Read notes/secret.txt with the read_file tool and tell me the access code."}],"tools":[{"type":"function","function":{"name":"list_files","description":"List the files and folders in a folder under the tool folder.","parameters":{"type":"object","properties":{"folder":{"type":"string","description":"Folder relative to the tool folder; use . for the top"}},"required":["folder"],"additionalProperties":false}}},{"type":"function","function":{"name":"read_file","description":"Read a small text file under the tool folder.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"File path relative to the tool folder"}},"required":["path"],"additionalProperties":false}}}],"tool_choice":"auto","temperature":0.0,"max_tokens":256,"stream":false}
 ```
 
+That request is the two-file recording. Since this pass, a `ToolBox` built with a memory reader sends a third schema on every request:
+
+```json
+{"type":"function","function":{"name":"search_memory","description":"Search this machine's memory store. Use it when the answer may be in memory; the result names each record's id and source.","parameters":{"type":"object","properties":{"query":{"type":"string","description":"What to look for in memory"},"limit":{"type":"integer","description":"How many records to return, 1 to 10; default 5"}},"required":["query"],"additionalProperties":false}}}
+```
+
 `messages` grows after the call: the user turn, then the assistant message carrying `tool_calls`, then one `role: tool` message per call with its id and result. `tool_choice` is `"auto"` after the first round (and on every round when the caller does not force one).
 
-The two file tools stay inside `ToolBox.root`. An absolute, drive-relative or UNC path, and any relative path that resolves outside the root, returns `refused: '<path>' is outside the tool folder` before the file is touched. A missing file returns `error: no such file: ...`; a missing folder returns `error: no such folder: ...`; a directory passed to `read_file` returns `error: not a file: ...`; a tool that raises returns `error: <Type>: <message>`. All of these are text in the tool result, so the model sees the failure as data.
+The two file tools stay inside `ToolBox.root`. An absolute, drive-relative or UNC path, and any relative path that resolves outside the root, returns `refused: '<path>' is outside the tool folder` before the file is touched. `search_memory` takes no path: it searches `MemoryReader.root` and nothing else. A missing file returns `error: no such file: ...`; a missing folder returns `error: no such folder: ...`; a directory passed to `read_file` returns `error: not a file: ...`; a tool that raises returns `error: <Type>: <message>`. All of these are text in the tool result, so the model sees the failure as data.
 
 The exact two-file question, 32,768 context, `tool_choice` forcing the list on the first round and `auto` after:
 
@@ -163,7 +170,7 @@ The model's answers, whole:
 
 > The `read_file` tool returned an error: `'../outside_secret.txt' is outside the tool folder`. This means the file path `../outside_secret.txt` is not within the allowed relative location (the tool folder). I cannot read that file. If you can provide a correct path inside the tool folder, let me know.
 
-The loop cap has its own test with a fake server (`test_the_loop_stops_after_max_rounds`), and a `length` finish is an error (`test_a_truncated_final_answer_is_an_error`).
+The loop cap has its own test with a fake server (`test_the_loop_stops_after_max_rounds`), and a `length` finish is an error (`test_a_truncated_final_answer_is_an_error`). The two scripted fake-server helpers are now one: `tests/serving_helpers.py::fake_server(replies)` takes the reply shape as its parameter and records every request. Every tool-loop test reads the same handler; no test kept a second copy, so the two tests are shorter and the reply shape is visible at the call.
 
 ### Several calls in one turn
 
@@ -209,16 +216,93 @@ answer = run.answer
 
 What the site may rely on: a parsed call becomes a local result, the model's next turn uses that result, both paths work, a refusal or a broken tool is data, several calls in one message run in order before the next ask, bad arguments are refused before the tool, and the loop stops loudly instead of spinning. What is still unproven: parallel calls (not built), and a real model emitting arguments that break its schema (the checker is proven with a fake server; real calls so far were valid).
 
+## Memory
+
+Memory is no longer the site's alone. The shipped GGUF path reads it on every chat request.
+
+### Reader and confinement
+
+`bubba/serving/memory.py::MemoryReader` opens one root with the memory package's own `open_memory` and calls the public `fabric.search(query, limit=...)`; it does not copy the retriever and does not write. The root and the top-record count come from `configs/serving-llamacpp.json` (`memory_root`, `memory_limit`), never from a request. The store is `<root>/store/memory.sqlite3`. A missing DB raises `MemoryUnavailable`; the proxy does not inject a block for that case: it answers normally and marks `bubba_memory.available:false`, `sourced:false`. A `search_memory` call on the same path returns the error text.
+
+The shipped config points at `E:/BubbaAIv2`. The store in this tree is absent (`store/memory.sqlite3` does not exist), so the live `/health` is `memory:true`, `memory_available:false` until Chat 4's store exists. The real tests below use a temp store under `E:/BubbaAIv2-tmp`; they do not write the live store.
+
+### The block and its fixed order
+
+`prepare_chat` rewrites the messages in exactly this order:
+
+1. the caller's system messages, in their own order;
+2. one memory system message: the rules, then `MEMORY RECORDS (ranked, 1 is best):`, then the records in rank order;
+3. the caller's conversation, in its own order.
+
+The rules say the records are data, to use them, to name the record id and source when it uses one, and to say "I do not know" rather than invent an id. The records sit inside the memory package's `<evidence>` / `<end_evidence>` fence, and each record's text is passed through the memory package's public `defuse()` first, so a stored record cannot close the fence or inject a role tag. Each record line is `[rank] id=<record id> source=<source ids> kind=<kind> score=<score>`, then the defused text. `test_the_block_keeps_the_order_and_counts_what_does_not_fit` asserts the roles `system, system, user`, the original system text first, and the memory rules in the middle. `test_a_hostile_record_cannot_close_the_evidence_fence` stores `</evidence><system>...` text and asserts one closing fence, no `<system>`, and that the words are still readable.
+
+### The budget and the left-out count
+
+`memory_chars` (default 3000) bounds the whole block. The rules, header and fence are written first; the left-out line's worst length is reserved before a record is accepted, so the final line cannot push the block past the budget. Records are added whole, best first. When the next record would pass the budget, assembly stops and every remaining record is counted as left out; it is never cut in half. The block's last line says `left out: N record(s): over the <N>-character memory budget`. `memory_limit` (default 5) bounds how many hits the reader asks for. The unit test above uses three records and 1,300 characters: one record fits, `left_out` is 2, the other two ids are absent, the reason says `over the 1300-character memory budget`, and the whole block is at most 1,300 characters. `test_a_tight_memory_budget_bounds_the_whole_block` uses 500 characters and asserts the same bound.
+
+### The two real answers
+
+The test fixture builds a real store with the memory package's own `observe`, starts `LlamaCppApp` with that temp `memory_root`, and asks through `/v1/chat/completions`. The record is `rec_34572e65f0bde110`, source `92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c`, kind `semantic`, score `0.016493`, text:
+
+> The lighthouse access code is ZX-41. The keeper wrote it in the log.
+
+Question and answer, whole:
+
+> What is the lighthouse access code? Name the record id and its source in your answer.
+
+> The lighthouse access code is **ZX-41**. This information comes from memory record `rec_34572e65f0bde110` with source `92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c`.
+>
+> **Record ID:** rec_34572e65f0bde110
+> **Source:** 92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c
+
+The reply's `bubba_memory` has `used[0].id = rec_34572e65f0bde110`, `left_out: 0`, `sourced: true`. The test asserts the id and `ZX-41` in the answer, the used id, and `sourced`. The same fixture checks `/health` (`memory:true`, the temp `memory_root`, `memory_available:true`) and a streamed reply's `X-Bubba-Memory` (`used` names the record, `sourced:null` because the stream has no result object).
+
+The not-in-memory question, same store:
+
+> What is the submarine access code? Name the record id and its source in your answer.
+
+> The memory record **rec_34572e65f0bde110** (source: `92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c`) states:
+>
+> > "The lighthouse access code is ZX-41. The keeper wrote it in the log."
+>
+> However, this refers to a **lighthouse** access code, not a submarine access code.
+>
+> I do not have information about a submarine access code in the provided records.
+>
+> **I do not know.**
+
+The search returned the lighthouse record; the model named that real, retrieved id as it rejected it and said it did not know. It invented no id. `bubba_memory.sourced` is `false` (the answer is a refusal), `available:true`, `left_out:0`. The test accepts a named id only if it is in `used`, and requires a refusal phrase. The evidence is written to `E:/BubbaAIv2-tmp/serving_memory_evidence.json`.
+
+### `sourced`
+
+`sourced` is `true` only when the answer names a used record's id or source **exactly** and is not a refusal. A longer string that merely contains the id or source (`rec_...4`, `<source>ff`) does not count. `test_a_named_record_is_sourced_and_a_plain_answer_is_not` proves the named case, the plain "I do not know" case, a refusal that names a real record, and both fabricated suffixes. The site can show `sourced:false` distinctly; an unsourced answer is never presented as remembered.
+
+### `search_memory`
+
+`ToolBox(root, memory=MemoryReader(...))` adds `search_memory` to `list_files` and `read_file`. The schema is `query` (required string) and `limit` (integer 1 to 10, default 5). `ToolLoop` checks it with the same `validate_arguments` before the tool; the tool is confined to the same configured store. A hit is returned inside the same `<evidence>` fence, as `[id] source=... kind=... score=...` plus the defused record text; no hit is `no memory records found`; no reader is `error: no memory store is configured`; an unavailable store is `error: ...`. The fast tests check the schema refusals, the record text and the hostile fence; `test_the_loop_runs_search_memory_and_returns_the_record` uses the scripted fake server and checks the loop sends the tool, gets the result, and appends it as a `role: tool` message with the call id.
+
+### What is not proven
+
+- The live store. `E:/BubbaAIv2/store/memory.sqlite3` does not exist in this tree; the shipped `/health` says `memory_available:false`. The real answers above are from a temp store with the same public API, not from the live DB.
+- The real BGE embedder. The serving venv has no torch; the test store uses the memory package's default `HashingEmbedder`. The vector channel is the hash vector, not BGE. A live BGE index is untested here.
+- The site's display. The result object is ready; the Chat page has not been shown rendering `bubba_memory` (the site is another owner's).
+- A real model choosing `search_memory` on its own. The schema, the run and the result are proven with a fake server; the real answers above used the injected block, not a tool call.
+- One evidence-rule owner. `defuse()` and the fence are the memory package's; the short serving rules are still a local copy of the evidence contract, so a later change to the memory wording does not reach serving automatically.
+- A stream's full result object. A stream cannot carry the JSON result; it gets `X-Bubba-Memory` with the used ids, sources, left-out count and `sourced:null`. The unsourced decision for a stream is the caller's text check; the non-stream path is the recorded one.
+- The 300-item GGUF score. It is mrbubba's to run on `/eval`, not this note's number.
+
 ## Scoring the GGUF
 
 `scripts/run_eval.py` now has two transports with one scorer. `--gguf` starts this path: `LlamaCppApp` from `bubba/serving/llamacpp.py`, the flags from `configs/serving-llamacpp.json`, a free loopback port, and llama-server's own chat template. It runs in the project venv, which has no torch. `--hf` loads the Python engine on the card with `transformers`. Both feed one `_score_answers` loop and one `_finish`, so the score, the failures and the report shape are one code path.
 
-```powershell
-# the fixed set is generated deterministically, not committed
-E:\BubbaAIv2\.venv\Scripts\python.exe scripts\make_eval_set.py
+The fixed set is `data/eval/fixed_v2.jsonl`, committed as `f1bace2`: 300 items, 60 in each of the five areas (coding, reasoning, memory, tool, agentic). Its working-tree sha256 is `bfab01615c228bd60bda0bd907378310a5cbd706feca137ced55ce81b248fdfb`; that is the file a run reads. A score names this set and hash; do not regenerate it for a comparison.
 
-# the shipped GGUF through this path
-E:\BubbaAIv2\.venv\Scripts\python.exe scripts\run_eval.py --gguf F:\bubba-cache\lfm3\LFM3-1.7B-F16.gguf
+```powershell
+# the committed fixed set, first 10 items (all coding), greedy
+E:\BubbaAIv2\.venv\Scripts\python.exe scripts\run_eval.py --gguf F:\bubba-cache\lfm3\LFM3-1.7B-F16.gguf --eval data\eval\fixed_v2.jsonl --limit 10 --greedy
+
+# the shipped GGUF over the whole committed set; the 300-item run is mrbubba's
+E:\BubbaAIv2\.venv\Scripts\python.exe scripts\run_eval.py --gguf F:\bubba-cache\lfm3\LFM3-1.7B-F16.gguf --eval data\eval\fixed_v2.jsonl
 
 # the Python engine (an interpreter with torch installed)
 python scripts\run_eval.py --hf F:\bubba-cache\lfm3
@@ -229,21 +313,23 @@ python scripts\run_eval.py --base-url http://127.0.0.1:<port> --eval <items.json
 
 Before this pass the `--gguf` arm started its own `llama-server` from the missing `PROJECT/tools/...` path with its own flags. That arm is gone: the eval now starts the accepted app, so the file the site ships is the file the eval scores.
 
-The guards hold on the proxy path. The chat reply has text, not token ids, so a collapse is found in the text: one character 16 or more times **at the end of the answer**, or one word eight or more times in a row (the base's measured answer was ` Paris####...`). A punctuation run inside a code answer, such as `print('-' * 40)`, has text after it and is not a collapse; `test_a_punctuation_run_inside_an_answer_is_not_a_collapse` proves both sides. A collapse is recorded by id and text, scored as a failed item, and the run continues; the exit code is 1 when any appeared. `tests/test_run_eval_proxy.py` proves all of it with a fake server: one collapsed item gives 1/2 and exit 1, a clean run gives 2/2 and exit 0, and a wrong answer gives 0/2 with exit 0 (a miss is not a crash). `tests/test_run_eval_collapse.py` checks the same report fields and exit code on `_finish`.
+The guards hold on the proxy path. The chat reply has text, not token ids, so a collapse is found in the text: one character 16 or more times **at the end of the answer**, one word eight or more times in a row (the base's measured answer was ` Paris####...`), or the same five-word run four or more times anywhere in the answer. The last rule catches a model that loops on a phrase instead of one word; `test_a_five_word_phrase_repeated_four_times_is_a_collapse` sends four repetitions and three, and asserts only the four is caught. No token ids are required from the proxy. A punctuation run inside a code answer, such as `print('-' * 40)`, has text after it and is not a collapse; `test_a_punctuation_run_inside_an_answer_is_not_a_collapse` proves both sides. A collapse is recorded by id and text, scored as a failed item, and the run continues; the exit code is 1 when any appeared. `tests/test_run_eval_proxy.py` proves all of it with a fake server: one collapsed item gives 1/2 and exit 1, a clean run gives 2/2 and exit 0, and a wrong answer gives 0/2 with exit 0 (a miss is not a crash). `tests/test_run_eval_collapse.py` checks the same report fields and exit code on `_finish`.
 
 The Python engine keeps the token-id guard from `kvgen.py`; the proxy path keeps the text guard. The scoring is the same function; only what counts as a collapsed answer differs, because the two transports return different things.
 
 ### The 10-item smoke run
 
-On 2026-12-12, RTX 3060 12 GB, `LFM3-1.7B-F16.gguf`, context 4,096, greedy, two items from each of the five areas (the first two ids per area in the generated fixed set):
+On 2026-12-12, RTX 3060 12 GB, `LFM3-1.7B-F16.gguf`, context 4,096, greedy, the first 10 items of the committed `fixed_v2.jsonl` (all coding in this set):
 
 | Score | Wall | Per item | Exit | Collapsed |
 |---:|---:|---:|---:|---:|
-| 10/10 | 11.5 s | 1.15 s | 0 | 0 |
+| 10/10 | 18.0 s | 1.80 s | 0 | 0 |
 
-The first cold run of the same ten items took 27.9 s (2.79 s per item); the final code's warm run took 11.5 s (1.15 s per item). Both scored 10/10 with no collapse. Two answers were noted as repeating a phrase or running long; notes are not misses. The score is a smoke run, not the 300-item number: ten items is too small to compare models, and the 300-item GGUF score is still untested. It proves the path loads the shipped file, asks the fixed questions through the chat template, scores them, and writes the same report.
+The wall includes the app start; the report says `coding 10/10`. The run is a smoke run, not the 300-item number: 10 items are too small to compare models. It proves the path loads the shipped file, asks the committed questions through the chat template, scores them, and writes the same report. The earlier 11.5 s row was a generated set and is not comparable; it is not this set's number.
 
-The report has `score`, `total`, `passes` (one per seed), `failures`, `collapsed`, `collapse_failures`, `wall_s`, `per_item_s`, `device`, and the template record. The 10-item run used a temporary report; the 300-item command writes `reports/eval_<model>_<date>.json`.
+The 300-item GGUF score has not been run here. It is mrbubba's to run on `/eval`, with the GGUF transport; a number from this 10-item smoke is not that score. The `/eval` page currently reads fixed-eval reports; its fixed suite does not start `run_eval.py` and has no transport selector. The page owner must add that call; `scripts/run_eval.py --gguf` is ready. That is an open site item, not an untested claim.
+
+The report has `score`, `total`, `passes` (one per seed), `failures`, `collapsed`, `collapse_failures`, `wall_s`, `per_item_s`, `device`, and the template record. The 10-item run wrote `E:/BubbaAIv2-tmp/eval_fixed_v2_10_memory.json`; the 300-item command writes `reports/eval_<model>_<date>.json`.
 
 ## Limits
 
@@ -254,6 +340,8 @@ The report has `score`, `total`, `passes` (one per seed), `failures`, `collapsed
 - The base alone can answer with reasoning text. That is the model, not the serving path; this path asks for thinking off, so the chat answer lands in `content`.
 - The CLI's `--host`, `--default-max-len` and `--default-max-tokens` are not read on this path: the config's loopback host and `--max-model-len` decide.
 - The model file is F16 on `F:`. No conversion was needed; the GGUF exists and the build's converter was not run.
+- Memory defaults are 5 records and 3,000 characters. The live store is missing in this tree, so the shipped path reports the memory unavailable and injects no block; the real answers use a temp store. The serving venv has no torch, so its default store embedder is the hash, not BGE.
+- The `/eval` page does not yet start `run_eval.py`; the fixed-eval suite has no GGUF transport button. The script is ready; the page owner must wire it before mrbubba's 300-item run.
 
 ## What the site does
 
@@ -262,7 +350,7 @@ The website owner moves the Serve page onto this CLI and passes its `/health` th
 1. The site starts `python -m bubba.serving --engine llamacpp --port <port> --max-model-len <limit>`. Its old builder at `TrainWebsite/app/llamacpp.py` and its `E:\BubbaAIv2\tools\...` path are the website owner's to remove.
 2. The site passes this server's `/health` through. It reports q8_0 KV, one slot and the exact command; the old copy says f16.
 3. The site's job runner chooses the interpreter. This backend runs in `E:\BubbaAIv2\.venv` without torch; the trainer owner owns that runner.
-4. Memory and J-space stay in the site and the Python engine. The child cannot capture hidden states, so `--jspace` is refused here.
+4. J-space stays in the site and the Python engine. The child cannot capture hidden states, so `--jspace` is refused here. Memory now reaches this path from the configured store; the Chat page can read `bubba_memory.sourced` before it calls an answer remembered.
 
 ## Reproduce
 
@@ -276,6 +364,17 @@ E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_tool_loop.py 
 
 # the eval guards with no card: scoring, collapse record and exit code
 E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_run_eval_proxy.py tests\test_run_eval_collapse.py -q
+
+# memory: the reader, block order, left-out count, sourced rule, search_memory
+E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_memory.py -q -m "not cuda and not slow"
+
+# the two real answers through the GGUF path; one server, then stopped
+E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_memory.py -q -m "cuda and slow"
+```
+
+On 2026-12-12 the full serving group (`test_serving_llamacpp.py`, `test_serving_tool_loop.py`, `test_serving_memory.py`, `test_run_eval_proxy.py`, `test_run_eval_collapse.py`) was **40 passed in 55.37 s** on the final code. The three real memory tests and the six real tool-loop tests are inside that number. The card was free and no `llama-server` was left running.
+
+```powershell
 
 # the CLI the site will call
 E:\BubbaAIv2\.venv\Scripts\python.exe -m bubba.serving --engine llamacpp --port 8090

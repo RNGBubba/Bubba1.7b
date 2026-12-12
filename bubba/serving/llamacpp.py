@@ -34,6 +34,7 @@ from typing import Any, Self
 from urllib.parse import urlparse
 
 from ..log import get_logger
+from .memory import MemoryReader, PreparedChat, prepare_chat
 
 LOG = get_logger("serving.llamacpp")
 
@@ -121,6 +122,9 @@ class LlamaCppConfig:
     port: int = 8090
     startup_timeout_s: float = 900.0
     request_timeout_s: float = 3600.0
+    memory_root: Path | None = None
+    memory_limit: int = 5
+    memory_chars: int = 3000
 
     def __post_init__(self) -> None:
         if self.host not in LOOPBACK:
@@ -143,6 +147,14 @@ class LlamaCppConfig:
             raise ValueError("slots must be at least 1")
         if self.flash_attn not in {"on", "off", "auto"}:
             raise ValueError("flash_attn must be on, off or auto")
+        if self.memory_limit < 1:
+            raise ValueError("memory_limit must be at least 1")
+        if self.memory_chars < 500:
+            raise ValueError("memory_chars must be at least 500")
+        if self.memory_root is not None:
+            object.__setattr__(
+                self, "memory_root", Path(self.memory_root).expanduser().resolve()
+            )
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> LlamaCppConfig:
@@ -176,6 +188,9 @@ class LlamaCppConfig:
             port=int(data.get("port") or 8090),
             startup_timeout_s=float(data.get("startup_timeout_s") or 900.0),
             request_timeout_s=float(data.get("request_timeout_s") or 3600.0),
+            memory_root=path("memory_root"),
+            memory_limit=int(data.get("memory_limit") or 5),
+            memory_chars=int(data.get("memory_chars") or 3000),
         )
 
     @classmethod
@@ -583,8 +598,14 @@ class LlamaCppProxy(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address: tuple[str, int], manager: LlamaServer) -> None:
+    def __init__(
+        self,
+        address: tuple[str, int],
+        manager: LlamaServer,
+        memory: MemoryReader | None = None,
+    ) -> None:
         self.manager = manager
+        self.memory = memory
         super().__init__(address, _ProxyHandler)
 
 
@@ -642,6 +663,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         manager = self.app.manager
         upstream = manager.health()
         state = manager.state()
+        memory = self.app.memory
         payload = {
             "status": "ok" if upstream.get("status") == "ok" else "down",
             "engine": "llamacpp",
@@ -651,7 +673,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             "default_max_len": manager.context,
             "default_max_tokens": 1024,
             "chat": True,
-            "memory": False,
+            "memory": memory is not None,
+            "memory_root": str(memory.root) if memory is not None else None,
+            "memory_available": memory.available if memory is not None else False,
             "training": False,
             "weights_written": False,
             "device": "cuda",
@@ -668,6 +692,14 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         except ValueError:
             length = 0
         body = self.rfile.read(length) if length else None
+        memory_meta: PreparedChat | None = None
+        if (
+            self.command == "POST"
+            and urlparse(self.path).path == "/v1/chat/completions"
+            and body
+            and self.app.memory is not None
+        ):
+            memory_meta, body = self._with_memory(body)
         headers = {
             key: value
             for key, value in self.headers.items()
@@ -686,6 +718,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             content_type = reply.getheader("Content-Type") or "application/json"
             if "text/event-stream" not in content_type:
                 data = reply.read()
+                if memory_meta is not None:
+                    data = self._annotate(data, memory_meta)
                 self.send_response(reply.status)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(data)))
@@ -698,6 +732,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", content_type)
             self.send_header("Cache-Control", "no-cache, no-transform")
             self.send_header("Connection", "close")
+            if memory_meta is not None:
+                self.send_header(
+                    "X-Bubba-Memory",
+                    json.dumps(memory_meta.header_meta(), ensure_ascii=True),
+                )
             self.end_headers()
             self.close_connection = True
             while True:
@@ -725,6 +764,39 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         finally:
             upstream.close()
 
+    def _with_memory(self, body: bytes) -> tuple[PreparedChat | None, bytes]:
+        """Rewrite a chat body with the memory block; leave any other body alone."""
+
+        try:
+            payload = json.loads(body)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None, body
+        if not isinstance(payload, dict):
+            return None, body
+        prepared = prepare_chat(self.app.memory, payload)
+        if prepared is None:
+            return None, body
+        payload["messages"] = prepared.messages
+        return prepared, json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    @staticmethod
+    def _annotate(data: bytes, prepared: PreparedChat) -> bytes:
+        """Add the result object to a finished chat answer."""
+
+        try:
+            payload = json.loads(data)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return data
+        if not isinstance(payload, dict):
+            return data
+        answer = ""
+        choices = payload.get("choices") or []
+        if choices and isinstance(choices[0], dict):
+            message = choices[0].get("message") or {}
+            answer = str(message.get("content") or "")
+        payload["bubba_memory"] = prepared.meta(answer)
+        return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
 
 class LlamaCppApp:
     """The manager plus its proxy: what ``python -m bubba.serving`` runs."""
@@ -734,6 +806,15 @@ class LlamaCppApp:
         self.context = int(context)
         self.manager = LlamaServer(config, self.context)
         self.port = int(config.port if port is None else port)
+        self.memory = (
+            MemoryReader(
+                config.memory_root,
+                limit=config.memory_limit,
+                max_chars=config.memory_chars,
+            )
+            if config.memory_root is not None
+            else None
+        )
         self.proxy: LlamaCppProxy | None = None
         self._serving = False
 
@@ -744,7 +825,9 @@ class LlamaCppApp:
     def start(self) -> dict[str, Any]:
         state = self.manager.start()
         try:
-            self.proxy = LlamaCppProxy((self.config.host, self.port), self.manager)
+            self.proxy = LlamaCppProxy(
+                (self.config.host, self.port), self.manager, memory=self.memory
+            )
         except OSError as exc:
             # The model is already on the card. Stop it before the port error
             # leaves, or a busy proxy port keeps the only card busy.
@@ -776,6 +859,8 @@ class LlamaCppApp:
             proxy.server_close()
         self._serving = False
         self.manager.stop()
+        if self.memory is not None:
+            self.memory.close()
 
     def __enter__(self) -> Self:
         self.start()

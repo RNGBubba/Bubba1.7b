@@ -26,5 +26,8 @@
   "seed": 42,
   "extra_args": [],
   "startup_timeout_s": 900,
-  "request_timeout_s": 3600
+  "request_timeout_s": 3600,
+  "memory_root": "E:/BubbaAIv2",
+  "memory_limit": 5,
+  "memory_chars": 3000
 }

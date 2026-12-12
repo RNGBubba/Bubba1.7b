@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .memory import MemoryReader, MemoryUnavailable, safe_text
+
 DEFAULT_MAX_ROUNDS = 4
 MAX_ENTRIES = 200
 MAX_FILE_BYTES = 64 * 1024
@@ -56,6 +58,32 @@ READ_SPEC: dict[str, Any] = {
                 }
             },
             "required": ["path"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+SEARCH_MEMORY_SPEC: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "search_memory",
+        "description": (
+            "Search this machine's memory store. Use it when the answer may be in memory; "
+            "the result names each record's id and source."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "What to look for in memory",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "How many records to return, 1 to 10; default 5",
+                },
+            },
+            "required": ["query"],
             "additionalProperties": False,
         },
     },
@@ -155,16 +183,20 @@ class ToolRun:
 
 
 class ToolBox:
-    """The two file tools and any extra tool, confined to one folder."""
+    """The two file tools, search_memory, and any extra tool, in one folder."""
 
     def __init__(
         self,
         root: Path,
         extra: Mapping[str, tuple[dict[str, Any], Callable[[dict[str, Any]], str]]] | None = None,
+        memory: MemoryReader | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self._extra = dict(extra or {})
-        self._specs = [LIST_SPEC, READ_SPEC] + [schema for schema, _ in self._extra.values()]
+        self.memory = memory
+        self._specs = [LIST_SPEC, READ_SPEC, SEARCH_MEMORY_SPEC] + [
+            schema for schema, _ in self._extra.values()
+        ]
 
     def specs(self) -> list[dict[str, Any]]:
         return list(self._specs)
@@ -184,6 +216,8 @@ class ToolBox:
                 output = self._list_files(arguments)
             elif name == "read_file":
                 output = self._read_file(arguments)
+            elif name == "search_memory":
+                output = self._search_memory(arguments)
             elif name in self._extra:
                 output = str(self._extra[name][1](arguments))
             else:
@@ -234,6 +268,35 @@ class ToolBox:
             return f"error: {label!r} is {size} bytes; the limit is {MAX_FILE_BYTES}"
         text = path.read_bytes().decode("utf-8", "replace")
         return f"{label}:\n{text}"
+
+    def _search_memory(self, arguments: dict[str, Any]) -> str:
+        if self.memory is None:
+            return "error: no memory store is configured"
+        query = str(arguments.get("query") or "").strip()
+        if not query:
+            return "error: query is required"
+        try:
+            limit = int(arguments.get("limit") or 5)
+        except (TypeError, ValueError):
+            return "error: limit must be an integer"
+        limit = max(1, min(10, limit))
+        try:
+            records = self.memory.search(query, limit=limit)
+        except MemoryUnavailable as exc:
+            return f"error: {exc}"
+        if not records:
+            return "no memory records found"
+        return "\n".join(
+            [
+                "<evidence>",
+                *[
+                    f"[{record.id}] source={record.source} kind={record.kind} "
+                    f"score={record.score:.4f}\n{safe_text(record.text)}"
+                    for record in records
+                ],
+                "</evidence>",
+            ]
+        )
 
 
 class ToolLoop:

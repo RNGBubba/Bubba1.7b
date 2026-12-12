@@ -69,8 +69,8 @@ def _serve_llamacpp(args: argparse.Namespace, requested_len: int | None) -> int:
         signal.signal(signal.SIGBREAK, signal.default_int_handler)
     if args.memory_store:
         print(
-            "llama.cpp: --memory-store is not read on this path; the site adds memory "
-            "around this server. Start without it.",
+            "llama.cpp: --memory-store is not read on this path; memory comes from "
+            "memory_root in the engine config. Start without it.",
             file=sys.stderr,
         )
         return 2
