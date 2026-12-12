@@ -27,7 +27,7 @@ Run the tests:
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Measured 2026-12-12, after the trainer close: the full carried suite was **1,104 passed, 2 failed, 20 skipped** in 407 s. The two failures are in the serving owner's in-flight llama.cpp files: `tests/test_serving_llamacpp.py::test_one_real_answer_and_a_second_start_is_refused` (the server does not start) and `tests/test_serving_truth.py::test_the_guard_is_the_trainers_single_rule` (the same session then holds two `kvgen` module objects). The earlier graph and path-guard failures pass after the S1 fixes. The trainer's own suite is **32 passed**. The rebuilt site suite is **44 passed, 7 skipped**.
+Measured 2026-12-12, after the trainer close: the full carried suite was **1,108 passed, 4 failed, 21 skipped** in 532 s. None of the failures is in a trainer file: two memory-eval tests (`test_run_questions_aggregates_exactly`, `test_validate_and_run_share_one_snapshot`), the serving owner's `test_the_guard_is_the_trainers_single_rule` (a second `kvgen` module object appears when `bubba/serving` and the tests load it in one session; the order decides), and the site's `test_d03` adoption check, which failed once on a fingerprint race and then passed on every rerun. The earlier graph and path-guard failures pass after the S1 fixes. The trainer's own suite is **32 passed**. The rebuilt site suite is **45 passed, 7 skipped**.
 
 The memory evaluation has its own tests. The S0 and fusion tests run on `E:` in under a second:
 
@@ -81,6 +81,8 @@ Longer sequences, measured 2026-12-12 on one 45,532-token document at batch 1:
 
 The card holds 12,288 MiB (12.0 GiB). 32,768 does **not** fit: PyTorch reserved 19.0 GB, so the step spilled into system memory and ran about 11 times slower than 8,192. Use 8,192 or less. The Train page warns above 8,192 and does not block the choice up to 32,768.
 
+A model folder runs its own Python, so the trainer loads one only when its weights match a manifest. A vendor base ships no manifest. To start a run on one, add a trust record at `TrainWebsite/data/site/models.d/<model id>.json` with `{"trusted": true, "trust_reason": "why you trust it"}`. The Train page then starts the run, the job record warns that it is UNVERIFIED, and `train.log` says why. LFM3 has this record on this machine. No trust record means no run, and the page says which file to add.
+
 ```powershell
 .\.venv\Scripts\python.exe TrainWebsite\trainer\train.py --config <run>\config.json
 ```
@@ -131,7 +133,7 @@ The base's licence allows use and publication with a 10 million US dollar revenu
 
 - LFM3 is downloaded at `F:/bubba-cache/lfm3` and linked into the new home. It is not trained, merged or served from the new home yet.
 - The adapter reaches all 153 linear modules, including the 65 in the 13 convolution layers. `conv.conv`, the depthwise kernel, has no adapter: 0.011% of the model stays frozen.
-- The rebuilt pages are live and a 2-step run through the Train page finished on 2026-12-12. No merged model exists yet, so Chat has no adapter to load. The site's own `.venv` still has no torch: jobs that need it start under `trainer_python`.
+- The rebuilt pages are live and a 2-step run through the Train page finished on 2026-12-12, from a shell with no opt-in: the run's own record carries it. No merged model exists yet, so Chat has no adapter to load. The site's own `.venv` still has no torch: jobs that need it start under `trainer_python`.
 - The HF download, export/merge, eval runner and memory capture workers are open; their pages say so.
 - The memory store in this folder is missing, not empty: `E:\BubbaAIv2\store\memory.sqlite3` does not exist. The Memory page says `missing` and shows no rows. S0 and S1 are measured against the old store; the fusion is fixed, but the real embedder is only in the S1 evaluation path, not the live store. One failure remains: a semantic record in the 49 without an active vector. The 3 multi-hop strict misses need the graph. Keyword-first is accepted; the symmetric trial cost 5 points and is not built.
 - The GitHub repo and the licence need mrbubba's yes.

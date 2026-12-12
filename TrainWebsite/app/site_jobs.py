@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -34,10 +36,35 @@ from .site_store import (
     write_json,
 )
 
+LOG = logging.getLogger("trainwebsite")
+
 _LOCK = threading.RLock()
 _WATCHERS: dict[str, threading.Thread] = {}
 _HEARTBEAT_SECONDS = 0.4
 _STALE_SECONDS = 15.0
+# A serve child must stop itself: its cleanup stops llama-server.  A hard
+# terminate would leave the model on the card, so the child gets SIGBREAK first
+# and a terminate only after this grace.
+_STOP_SIGNALLED: set[str] = set()
+_STOP_DEADLINES: dict[str, float] = {}
+_SERVE_STOP_GRACE_S = 15.0
+
+
+def _signal_stop(job_id: str, job: dict[str, Any], process: psutil.Process) -> None:
+    """Ask a job to stop: a serve child gets its own cleanup, others terminate."""
+
+    if job.get("kind") == "serve" and os.name == "nt":
+        try:
+            process.send_signal(signal.CTRL_BREAK_EVENT)
+            _STOP_DEADLINES[job_id] = time.monotonic() + _SERVE_STOP_GRACE_S
+            LOG.warning("stop: sent Ctrl+Break to %s", job_id)
+            return
+        except (psutil.Error, OSError, ValueError):
+            LOG.warning("stop: Ctrl+Break failed for %s; terminating", job_id)
+    try:
+        process.terminate()
+    except psutil.Error:
+        pass
 
 
 def _jobs_root() -> Path:
@@ -224,6 +251,11 @@ def _finish(job: dict[str, Any], exit_code: int | None, reason: str = "") -> dic
         elif stopped and int(exit_code) != 0:
             state = "stopped"
             why = "stop requested"
+        elif stopped:
+            # A clean exit after a stop request is still a stop, not a finish:
+            # the serve CLI exits 0 on Ctrl+Break after it stopped its child.
+            state = "stopped"
+            why = "stop requested"
         if state == "failed":
             if not why and exit_code is not None:
                 why = f"the process exited with code {exit_code} before writing a completed status"
@@ -244,6 +276,8 @@ def _finish(job: dict[str, Any], exit_code: int | None, reason: str = "") -> dic
         # ``finished`` always implies a result on disk (contract invariant 3).
         _write_result(current, state, exit_code, why)
         _save(current)
+        _STOP_SIGNALLED.discard(str(current["id"]))
+        _STOP_DEADLINES.pop(str(current["id"]), None)
         release(str(current["id"]))
         return current
 
@@ -288,17 +322,23 @@ def _watch(job_id: str) -> None:
                 job["started_at"] = now_iso()
             job["supervisor"]["heartbeat_at"] = now_iso()
             job["supervisor"]["epoch"] = int(job.get("supervisor", {}).get("epoch") or 1) + 1
-            if (folder / "STOP").exists() and job.get("state") not in {"stopping", "stopped"}:
-                job["state"] = "stopping"
+            if (folder / "STOP").exists() and job_id not in _STOP_SIGNALLED:
+                if job.get("state") not in {"stopping", "stopped"}:
+                    job["state"] = "stopping"
                 job["stop_requested_at"] = job.get("stop_requested_at") or now_iso()
-                try:
-                    process.terminate()
-                except psutil.Error:
-                    pass
+                _STOP_SIGNALLED.add(job_id)
+                _signal_stop(job_id, job, process)
             _save(job)
         try:
             exit_code = process.wait(timeout=0.25)
         except psutil.TimeoutExpired:
+            deadline = _STOP_DEADLINES.get(job_id)
+            if deadline is not None and time.monotonic() > deadline:
+                _STOP_DEADLINES.pop(job_id, None)
+                try:
+                    process.terminate()
+                except psutil.Error:
+                    pass
             continue
         except psutil.Error:
             exit_code = None
@@ -329,6 +369,10 @@ def start(job_id: str, command: list[str] | None = None, cwd: str | None = None)
         job["cwd"] = cwd or job.get("cwd") or str(config.ROOT)
         _save(job)
         log_handle = log_path.open("ab")
+        # A trusted vendor base needs the trainer's one opt-in. It travels in the
+        # job record, so a restart of the job starts with the same environment.
+        job_env = {**os.environ, **{str(k): str(v) for k, v in (job.get("env") or {}).items()}}
+        job_env["PYTHONUNBUFFERED"] = "1"
         creationflags = 0
         if os.name == "nt":
             creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -336,7 +380,7 @@ def start(job_id: str, command: list[str] | None = None, cwd: str | None = None)
             process = subprocess.Popen(
                 args,
                 cwd=job["cwd"],
-                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                env=job_env,
                 stdout=log_handle,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,

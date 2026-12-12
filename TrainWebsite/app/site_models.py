@@ -251,6 +251,11 @@ def _record(folder: Path, root: Path, root_id: str) -> dict[str, Any]:
         "updated_at": updated_at,
         "folder": folder.name,
         "path": str(folder),
+        # A vendor base has no manifest that records its weights. The owner may mark
+        # the folder trusted in its record (data/site/models.d/<id>.json), and the
+        # run then starts with the log saying UNVERIFIED. It is never automatic.
+        "trusted": bool(override.get("trusted")),
+        "trust_reason": override.get("trust_reason"),
         "usable": usable,
         "servable": status == "ready",
         "dtype": dtype,

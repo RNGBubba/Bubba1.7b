@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import socket
 import sqlite3
 import sys
 import time
@@ -23,7 +22,7 @@ import psutil
 from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from . import config, metrics, site_datasets, site_jobs, site_models
+from . import config, metrics, site_datasets, site_jobs, site_llamacpp, site_models
 from .site_store import (
     SiteError,
     append_jsonl,
@@ -42,6 +41,9 @@ from .site_store import (
 
 router = APIRouter(prefix="/api/v2", tags=["site"])
 MAX_SERVE_CONTEXT = 256_000
+# The serving context is the engine's window, not the request budget: the
+# llama.cpp config allows up to 262,144 tokens and refuses outside its range.
+SERVE_MAX_CONTEXT = 262_144
 MIN_CONTEXT = 4096
 MAX_TRAIN_CONTEXT = 32768
 DEFAULT_TRAIN_CONTEXT = 8192
@@ -423,6 +425,37 @@ def train_create(request: Request, payload: dict[str, Any] | None = Body(default
     warnings: list[str] = []
     if context > CONTEXT_WARNING_ABOVE:
         warnings.append(CONTEXT_WARNING)
+    # The trainer refuses a folder whose weights do not match its manifest,
+    # because the folder runs its own Python. A vendor base has no manifest; the
+    # owner can mark that folder trusted, and only then does the job get the one
+    # opt-in, with the reason in the job record and the log. The stand-in child
+    # loads no weights, so a test job skips the check.
+    is_standin = os.environ.get("BUBBA_SITE_STANDIN") == "1" and bool(body.get("stand_in"))
+    job_env: dict[str, str] = {}
+    if is_standin:
+        # The stand-in child loads no weights. A test job skips the check, but a
+        # trusted record still carries the flag so the page path is exercised.
+        verified, verify_reason = False, "the stand-in loads no weights"
+    else:
+        verified, verify_reason = config.verify_export(str(model["path"]))
+        if not verified and not model.get("trusted"):
+            raise SiteError(
+                409,
+                "unverified_model",
+                f"This model folder is not verified: {verify_reason}.",
+                field="model_id",
+                action=(
+                    "Re-export the folder with a manifest, or mark it trusted in "
+                    f"{config.DATA / 'site' / 'models.d'}<id>.json when you trust its weights."
+                ),
+            )
+    if not verified and model.get("trusted"):
+        job_env["TRAINWEBSITE_ALLOW_UNVERIFIED"] = "1"
+        reason = str(model.get("trust_reason") or "the model record says trusted")
+        warnings.append(
+            "This folder records no export hash that matches its weights, so the "
+            f"run starts UNVERIFIED. Reason on record: {reason}."
+        )
     if site_jobs.blocking():
         holder = site_jobs.blocking() or {}
         raise SiteError(
@@ -436,7 +469,7 @@ def train_create(request: Request, payload: dict[str, Any] | None = Body(default
     except RuntimeError as exc:
         raise SiteError(507, "not_enough_space", str(exc), action="Free space before starting.") from None
     inspected = site_datasets.inspect_source(Path(str(dataset["path"])), limit=1)
-    standin = os.environ.get("BUBBA_SITE_STANDIN") == "1" and bool(body.get("stand_in"))
+    standin = is_standin
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
     run_config = {
         "schema": 2,
@@ -477,7 +510,7 @@ def train_create(request: Request, payload: dict[str, Any] | None = Body(default
         config_payload=run_config,
         command=command,
         cwd=str(config.ROOT),
-        extra={"warnings": warnings, "stand_in": standin},
+        extra={"warnings": warnings, "stand_in": standin, "env": job_env},
     )
     try:
         job = site_jobs.start(run_id)
@@ -695,29 +728,149 @@ def snapshot_delete(snapshot_id: str, request: Request, confirm: bool = False) -
 
 
 # --------------------------------------------------------------------- serve
+LIVE_SERVE_STATES = {"running", "adopted", "starting", "stopping"}
+
+
+@router.get("/serve/engines")
+def serve_engines() -> dict[str, Any]:
+    """Both engines, from their own sources: the config file and the registry."""
+
+    models = _model_list(servable=True)
+    llama = site_llamacpp.facts()
+    torch_ready = bool(models)
+    return {
+        "llamacpp": llama,
+        "pytorch": {
+            "engine": "pytorch",
+            "label": "PyTorch",
+            "release_path": False,
+            "ready": torch_ready,
+            "issues": []
+            if torch_ready
+            else ["No model folder is ready in this home. Add one on Train, or use llama.cpp."],
+            "models": [
+                {
+                    "id": row.get("id"),
+                    "display_name": row.get("display_name"),
+                    "folder": row.get("folder"),
+                }
+                for row in models
+            ],
+            "min_context": MIN_CONTEXT,
+            "max_context": SERVE_MAX_CONTEXT,
+            "cache_types": ["bf16", "fp8"],
+            "needs_torch": True,
+            "note": (
+                "PyTorch loads the model into Python and needs torch. "
+                "llama.cpp is the release path."
+            ),
+        },
+        "tool_calls": {
+            "proved": site_llamacpp.TOOL_CALLS_PROVED,
+            "text": (
+                "Tool calls are not proved. The site keeps them off and shows no control "
+                "that can turn them on."
+            ),
+        },
+    }
+
+
 @router.get("/serve/status")
 def serve_status() -> dict[str, Any]:
+    """The site's job, plus the backend's own ``/health``, unchanged."""
+
     record = _serve_record()
+    engine = str(record.get("engine") or "") or None
+    base: dict[str, Any] = {
+        "running": False,
+        "state": None,
+        "job": None,
+        "engine": engine,
+        "engine_label": (
+            site_llamacpp.LABEL if engine == "llamacpp" else ("PyTorch" if engine else None)
+        ),
+        "model_id": record.get("model_id"),
+        "alias": record.get("alias"),
+        "gguf": record.get("gguf"),
+        "context": record.get("context"),
+        "port": record.get("port"),
+        "proxy_url": f"http://127.0.0.1:{record['port']}" if record.get("port") else None,
+        "server_pid": None,
+        "server_port": None,
+        "cache": None,
+        "cache_setting": record.get("cache"),
+        "config_cache": record.get("config_cache"),
+        "command": None,
+        "site_command": None,
+        "health": None,
+        "health_url": None,
+        "health_error": None,
+        "last_error": None,
+        "warning": record.get("warning"),
+        "started_at": None,
+        "load_seconds": None,
+        "tool_calls": site_llamacpp.TOOL_CALLS_PROVED,
+    }
     job_id = str(record.get("job_id") or "")
     if not job_id:
-        return {"running": False, "job": None, "model_id": None, "context": None, "port": None}
+        return base
     try:
         job = site_jobs.job_view(site_jobs.load(job_id))
     except SiteError:
         _save_serve(None)
-        return {"running": False, "job": None, "model_id": None, "context": None, "port": None}
-    state = job.get("state")
-    if state in {"stopped", "failed", "finished"}:
-        _save_serve(None)
-        return {"running": False, "job": job, "model_id": record.get("model_id"), "context": record.get("context"), "port": record.get("port")}
+        return base
+    state = str(job.get("state") or "")
+    base["job"] = job
+    base["state"] = state
+    base["running"] = state in LIVE_SERVE_STATES
+    base["started_at"] = job.get("started_at")
+    if state == "failed":
+        base["last_error"] = site_llamacpp.last_error(job)
+    port = record.get("port")
+    if port:
+        raw, _code, error = site_llamacpp.proxy_health(port)
+        base["health"] = raw
+        base["health_url"] = site_llamacpp.health_url(int(port))
+        base["health_error"] = error
+        if engine == "llamacpp" and isinstance(raw, dict):
+            server = raw.get("result")
+            if isinstance(server, dict):
+                base["server_pid"] = server.get("pid")
+                base["server_port"] = server.get("port")
+                base["alias"] = server.get("alias") or base["alias"]
+                base["gguf"] = server.get("gguf") or base["gguf"]
+                base["context"] = server.get("context") or base["context"]
+                base["cache"] = {
+                    "k": server.get("cache_type_k"),
+                    "v": server.get("cache_type_v"),
+                }
+                base["command"] = server.get("command_line") or raw.get("command")
+                base["started_at"] = server.get("started_at") or base["started_at"]
+                base["load_seconds"] = server.get("load_seconds")
+        elif engine == "pytorch" and isinstance(raw, dict):
+            base["server_pid"] = job.get("pid")
+            base["server_port"] = port
+            base["context"] = raw.get("max_model_len") or base["context"]
+        if base["last_error"] is None and error and state in {"running", "adopted"}:
+            base["last_error"] = error
+    base["site_command"] = " ".join(job.get("command") or [])
+    return base
+
+
+@router.get("/serve/health")
+def serve_health() -> dict[str, Any]:
+    """The backend's ``/health`` body, passed through with no field rebuilt."""
+
+    record = _serve_record()
+    port = record.get("port")
+    if not port:
+        return {"health": None, "url": None, "status_code": None, "error": "No model server is running."}
+    raw, code, error = site_llamacpp.proxy_health(port)
     return {
-        "running": state in {"running", "adopted", "starting", "stopping"},
-        "job": job,
-        "model_id": record.get("model_id"),
-        "context": record.get("context"),
-        "port": record.get("port"),
-        "engine": record.get("engine"),
-        "warning": record.get("warning"),
+        "health": raw,
+        "url": site_llamacpp.health_url(int(port)),
+        "status_code": code,
+        "error": error,
     }
 
 
@@ -729,12 +882,12 @@ def serve_estimate(
     batch: int = Query(1, ge=1, le=32),
 ) -> dict[str, Any]:
     model = _model_or_error(model_id)
-    if context > MAX_SERVE_CONTEXT:
+    if context > SERVE_MAX_CONTEXT:
         raise SiteError(
             400, "context_too_large",
-            f"The largest context this site offers is {MAX_SERVE_CONTEXT:,} tokens.",
-            field="context", action="Choose 256,000 or less.",
-            details={"max": MAX_SERVE_CONTEXT},
+            f"The largest context this site offers is {SERVE_MAX_CONTEXT:,} tokens.",
+            field="context", action="Choose 262,144 or less.",
+            details={"max": SERVE_MAX_CONTEXT},
         )
     if cache not in {"bf16", "fp8"}:
         raise SiteError(400, "invalid_cache", "Cache must be bf16 or fp8.", field="cache")
@@ -760,7 +913,7 @@ def serve_estimate(
         "total_bytes": total,
         "total_human": human_bytes(total),
         "warning": warning,
-        "limit": MAX_SERVE_CONTEXT,
+        "limit": SERVE_MAX_CONTEXT,
         "measured": {
             "gpu": gpu.get("name") or gpu.get("device") or "not reported",
             "taken_at": now_iso(),
@@ -769,13 +922,205 @@ def serve_estimate(
     }
 
 
+def _serve_port(body: dict[str, Any], *, default: int) -> int:
+    try:
+        port = int(body.get("port") or default)
+    except (TypeError, ValueError):
+        raise SiteError(400, "invalid_port", "Port must be a number.", field="port") from None
+    if port < 1024 or port > 65535:
+        raise SiteError(400, "invalid_port", "Port must be between 1,024 and 65,535.", field="port")
+    if not site_llamacpp.port_free(port):
+        raise SiteError(
+            409, "port_in_use", f"Port {port} already has a listener. Nothing was started.",
+            field="port",
+        )
+    return port
+
+
+def _serve_context(body: dict[str, Any], default: int) -> int:
+    try:
+        context = int(body.get("context") or default)
+    except (TypeError, ValueError):
+        raise SiteError(400, "invalid_context", "Context must be a whole number.", field="context") from None
+    if context < MIN_CONTEXT or context > SERVE_MAX_CONTEXT:
+        raise SiteError(
+            400, "invalid_context",
+            f"Serving context must be between {MIN_CONTEXT:,} and {SERVE_MAX_CONTEXT:,} tokens; "
+            f"{context:,} was asked.",
+            field="context",
+            details={"asked": context, "min": MIN_CONTEXT, "max": SERVE_MAX_CONTEXT},
+        )
+    return context
+
+
+def _launch_serve(
+    serve_id: str,
+    command: list[str],
+    extra: dict[str, Any],
+    record: dict[str, Any],
+    *,
+    cwd: str,
+) -> JSONResponse:
+    """One serve job, then the card lease.  Nothing is recorded before the spawn."""
+
+    data_dir("jobs", serve_id).mkdir(parents=True, exist_ok=True)
+    job = site_jobs.create("serve", job_id=serve_id, command=command, cwd=cwd, extra=extra)
+    job = site_jobs.start(serve_id)
+    try:
+        site_jobs.acquire(
+            "serve", serve_id, pid=job.get("pid"), fingerprint=job.get("pid_fingerprint")
+        )
+    except SiteError:
+        try:
+            site_jobs.stop(serve_id)
+        except SiteError:
+            pass
+        raise
+    record = {**record, "job_id": serve_id}
+    _save_serve(record)
+    return JSONResponse(status_code=202, content=site_jobs.job_view(job))
+
+
+def _serve_llamacpp(body: dict[str, Any]) -> JSONResponse:
+    """Start the backend's own CLI.  No flag is built here."""
+
+    facts = site_llamacpp.facts()
+    if not facts.get("ready"):
+        issues = " ".join(str(item) for item in (facts.get("issues") or ["the engine config is not ready"]))
+        raise SiteError(
+            503, "llama_not_ready",
+            f"The llama.cpp engine is not ready: {issues}",
+            action=f"Fix {facts.get('config_path')}, then try again.",
+            details={"config_path": facts.get("config_path"), "issues": facts.get("issues") or []},
+        )
+    context = int(body.get("context") or facts.get("context") or DEFAULT_TRAIN_CONTEXT)
+    warnings = site_llamacpp.context_warnings(context)
+    port = _serve_port(body, default=int(facts.get("port") or 8000))
+    serve_id = f"serve-{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
+    alias = str(facts.get("alias") or "llamacpp")
+    warning = " ".join(warnings) or None
+    record = {
+        "model_id": alias,
+        "engine": "llamacpp",
+        "alias": alias,
+        "gguf": facts.get("gguf"),
+        "config_path": facts.get("config_path"),
+        "context": context,
+        "port": port,
+        "config_cache": {"k": facts.get("cache_type_k"), "v": facts.get("cache_type_v")},
+        "warning": warning,
+    }
+    extra = {
+        "model_id": alias,
+        "engine": "llamacpp",
+        "alias": alias,
+        "gguf": facts.get("gguf"),
+        "context": context,
+        "port": port,
+        "warning": warning,
+    }
+    return _launch_serve(
+        serve_id,
+        site_llamacpp.command(context, port),
+        extra,
+        record,
+        cwd=str(config.PROJECT),
+    )
+
+
+def _serve_pytorch(body: dict[str, Any]) -> JSONResponse:
+    """The second choice: the Python engine, under the torch interpreter."""
+
+    model = _model_or_error(str(body.get("model_id") or ""))
+    if body.get("jspace"):
+        raise SiteError(
+            400, "jspace_not_offered",
+            "J-Space is not offered on this page. It needs the memory store and a capture worker.",
+            field="jspace",
+        )
+    context = _serve_context(body, DEFAULT_TRAIN_CONTEXT)
+    cache = str(body.get("cache") or "bf16")
+    if cache not in {"bf16", "fp8"}:
+        raise SiteError(400, "invalid_cache", "Cache must be bf16 or fp8.", field="cache")
+    port = _serve_port(body, default=int(settings().get("server", {}).get("model_port") or 8000))
+    folder = Path(str(model["path"]))
+    trained = int(model.get("trained_context") or model.get("max_context") or 0)
+    warnings: list[str] = []
+    if trained and context > trained:
+        warnings.append(
+            f"{context:,} tokens is above the {trained:,} the model was trained on. "
+            "It will run, but the answers may be weaker past that window."
+        )
+    command = [
+        config.trainer_python(), "-m", "bubba.serving",
+        "--engine", "python",
+        "--model", str(folder),
+        "--host", "127.0.0.1",
+        "--port", str(port),
+        "--max-model-len", str(context),
+        "--kv-cache", cache,
+    ]
+    serve_id = f"serve-{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
+    warning = " ".join(warnings) or None
+    record = {
+        "model_id": model["id"],
+        "engine": "pytorch",
+        "context": context,
+        "cache": cache,
+        "port": port,
+        "warning": warning,
+    }
+    extra = {
+        "model_id": model["id"],
+        "engine": "pytorch",
+        "context": context,
+        "port": port,
+        "warning": warning,
+    }
+    return _launch_serve(
+        serve_id, command, extra, record, cwd=str(config.PROJECT)
+    )
+
+
+def _serve_standin(body: dict[str, Any]) -> JSONResponse:
+    """The test-only child.  It is never used outside a test environment."""
+
+    model = _model_or_error(str(body.get("model_id") or ""))
+    context = _serve_context(body, DEFAULT_TRAIN_CONTEXT)
+    cache = str(body.get("cache") or "bf16")
+    port = _serve_port(body, default=8000)
+    engine = str(body.get("engine") or "pytorch")
+    serve_id = f"serve-{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
+    command = [
+        sys.executable, "-m", "app.site_standin", "--dir", str(data_dir("jobs", serve_id)),
+        "--mode", "serve", "--port", str(port),
+    ]
+    record = {
+        "model_id": model["id"], "engine": engine, "context": context,
+        "cache": cache, "port": port, "warning": None,
+    }
+    extra = {"model_id": model["id"], "context": context, "port": port, "engine": engine}
+    return _launch_serve(serve_id, command, extra, record, cwd=str(config.ROOT))
+
+
 @router.post("/serve/start")
 def serve_start(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
     _mutation(request)
     body = _body(payload)
-    model = _model_or_error(str(body.get("model_id") or ""))
-    if site_jobs.active("serve"):
-        raise SiteError(409, "already_running", "A model server is already running. It was not stopped.")
+    engine = str(body.get("engine") or "llamacpp")
+    if engine not in {"pytorch", "llamacpp"}:
+        raise SiteError(400, "invalid_engine", "Engine must be pytorch or llamacpp.", field="engine")
+    active = site_jobs.active("serve")
+    if active:
+        running = active[0]
+        raise SiteError(
+            409, "already_running",
+            "A model server is already running"
+            f" (pid {running.get('pid')}, port {running.get('port')}). One model at a time; "
+            "stop it first. It was not stopped.",
+            action="Press Stop on the Serve page, then start again.",
+            details={"job": running.get("id"), "pid": running.get("pid"), "port": running.get("port")},
+        )
     holder = site_jobs.blocking()
     if holder:
         raise SiteError(
@@ -783,102 +1128,62 @@ def serve_start(request: Request, payload: dict[str, Any] | None = Body(default=
             f"The card is in use by {holder.get('kind')} {holder.get('id')}.",
             action="Stop that job first; it was not stopped for you.",
         )
-    try:
-        context = int(body.get("context") or 8192)
-    except (TypeError, ValueError):
-        raise SiteError(400, "invalid_context", "Context must be a whole number.", field="context") from None
-    if context < MIN_CONTEXT or context > MAX_SERVE_CONTEXT:
-        raise SiteError(
-            400, "invalid_context",
-            f"Serving context must be between {MIN_CONTEXT:,} and {MAX_SERVE_CONTEXT:,}.",
-            field="context",
-        )
-    cache = str(body.get("cache") or "bf16")
-    engine = str(body.get("engine") or "pytorch")
-    if cache not in {"bf16", "fp8"}:
-        raise SiteError(400, "invalid_cache", "Cache must be bf16 or fp8.", field="cache")
-    if engine not in {"pytorch", "llamacpp"}:
-        raise SiteError(400, "invalid_engine", "Engine must be pytorch or llamacpp.", field="engine")
-    try:
-        port = int(body.get("port") or settings().get("server", {}).get("model_port") or 8000)
-    except (TypeError, ValueError):
-        raise SiteError(400, "invalid_port", "Port must be a number.", field="port") from None
-    if port < 1024 or port > 65535:
-        raise SiteError(400, "invalid_port", "Port must be between 1,024 and 65,535.", field="port")
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        try:
-            probe.bind(("127.0.0.1", port))
-        except OSError:
-            raise SiteError(
-                409, "port_in_use", f"Port {port} already has a listener. Nothing was started.",
-                field="port",
-            ) from None
-    folder = Path(str(model["path"]))
-    standin = os.environ.get("BUBBA_SITE_STANDIN") == "1"
-    serve_id = f"serve-{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
-    if standin:
-        command = [
-            sys.executable, "-m", "app.site_standin", "--dir", str(data_dir("jobs", serve_id)),
-            "--mode", "serve", "--port", str(port),
-        ]
-    elif engine == "llamacpp":
-        gguf = next((item["path"] for item in model.get("quant_files", []) if item.get("quant") == "gguf"), None)
-        if not gguf:
-            raise SiteError(
-                503, "llama_missing",
-                "This model has no GGUF file to serve with llama.cpp. "
-                f"The configured GGUF folder is {config.GGUF}.",
-                action="Export a GGUF file into that folder, or choose PyTorch.",
-                details={"gguf_root": str(config.GGUF)},
-            )
-        command = [sys.executable, "-m", "llama_cpp.server", "--model", str(folder / gguf), "--port", str(port)]
-    else:
-        command = [
-            sys.executable, "-m", "bubba.serving", "--model", str(folder),
-            "--host", "127.0.0.1", "--port", str(port), "--context-limit", str(context),
-        ]
-    (data_dir("jobs", serve_id)).mkdir(parents=True, exist_ok=True)
-    job = site_jobs.create(
-        "serve", job_id=serve_id, command=command, cwd=str(config.ROOT),
-        extra={"model_id": model["id"], "context": context, "port": port, "engine": engine},
-    )
-    job = site_jobs.start(serve_id)
-    try:
-        site_jobs.acquire("serve", serve_id, pid=job.get("pid"), fingerprint=job.get("pid_fingerprint"))
-    except SiteError:
-        try:
-            site_jobs.stop(serve_id)
-        except SiteError:
-            pass
-        raise
-    _save_serve(
-        {
-            "job_id": serve_id,
-            "model_id": model["id"],
-            "context": context,
-            "cache": cache,
-            "engine": engine,
-            "port": port,
-            "warning": None if context <= int(model.get("trained_context") or context) else "beyond_trained_context",
-        }
-    )
-    return JSONResponse(status_code=202, content=site_jobs.job_view(job))
+    if os.environ.get("BUBBA_SITE_STANDIN") == "1":
+        return _serve_standin(body)
+    if engine == "llamacpp":
+        return _serve_llamacpp(body)
+    return _serve_pytorch(body)
 
 
 @router.post("/serve/stop")
 def serve_stop(request: Request) -> dict[str, Any]:
+    """Stop the job, wait for the backend's own cleanup, and clear the record."""
+
     _mutation(request)
     record = _serve_record()
     job_id = str(record.get("job_id") or "")
     if not job_id:
         raise SiteError(404, "not_running", "No model server is running.")
     try:
-        job = site_jobs.load(job_id)
+        final = site_jobs.load(job_id)
     except SiteError:
         _save_serve(None)
         raise SiteError(404, "not_running", "No model server is running.") from None
-    result = site_jobs.stop(job_id)
-    return site_jobs.job_view(result)
+    if final.get("state") not in {"stopped", "failed", "finished"}:
+        try:
+            site_jobs.stop(job_id)
+        except SiteError:
+            pass
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline:
+            try:
+                final = site_jobs.load(job_id)
+            except SiteError:
+                break
+            if final.get("state") in {"stopped", "failed", "finished"}:
+                break
+            time.sleep(0.2)
+    forced = False
+    if final.get("state") not in {"stopped", "failed", "finished"}:
+        forced = True
+        pid = final.get("pid")
+        if pid and site_jobs._match_fingerprint(final):
+            try:
+                psutil.Process(int(pid)).terminate()
+            except psutil.Error:
+                pass
+    leftover = None
+    if str(record.get("engine")) == "llamacpp":
+        leftover = site_llamacpp.stop_leftover(record.get("gguf"))
+    _save_serve(None)
+    return {
+        "stopped": job_id,
+        "state": final.get("state"),
+        "engine": record.get("engine"),
+        "forced": forced,
+        "leftover_stopped": leftover,
+        "message": "The model server is stopped. The card is free.",
+    }
 
 
 @router.get("/serve/logs")
@@ -891,9 +1196,14 @@ def serve_logs(lines: int = Query(200, ge=1, le=5000)) -> dict[str, Any]:
         job = site_jobs.load(job_id)
     except SiteError:
         raise SiteError(404, "not_running", "No model server is running.") from None
-    path = Path(str(site_jobs.job_view(job).get("folder") or "")) / "log.txt"
+    view = site_jobs.job_view(job)
+    path = Path(str(view.get("folder") or "")) / "log.txt"
     page = _read_log(path, 0, max(1, lines) * 400)
-    return {"text": page["text"][-max(1, lines) * 400 :], "lines": lines}
+    return {
+        "text": page["text"][-max(1, lines) * 400 :],
+        "lines": lines,
+        "last_error": site_llamacpp.last_error(view),
+    }
 
 
 @router.post("/serve/export-gguf")

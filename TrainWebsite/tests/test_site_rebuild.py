@@ -22,7 +22,7 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, site_api, site_jobs, site_models
+from app import config, site_api, site_jobs, site_llamacpp, site_models
 from app.main import app
 
 TEST_ROOT = Path("E:/BubbaAIv2-test-tmp/pytest-site")
@@ -253,22 +253,46 @@ def test_d09_a_capture_refuses_while_serve_holds_the_card():
         site_jobs.release("serve-b")
 
 
-@pytest.mark.skip(reason="Open: llama.cpp start arguments are not built in this pass.")
-def test_d10_llama_context_and_scaling_arguments():
-    pass
+def test_d10_the_site_starts_the_backends_own_cli():
+    """No second flag list: the site runs bubba.serving with the engine config."""
+
+    if not site_llamacpp.config_path().is_file():
+        pytest.skip("no llama.cpp engine config on this machine")
+    command = site_llamacpp.command(8192, 8123)
+    text = " ".join(command)
+    assert "-m bubba.serving" in text
+    assert "--engine llamacpp" in text
+    assert f"--config {site_llamacpp.config_path()}" in text
+    assert "--max-model-len 8192" in text
+    assert "--port 8123" in text
+    for flag in ("-ctk", "-ctv", "--jinja", "-ngl", "llama-server.exe"):
+        assert flag not in text, flag
+    source = (config.ROOT / "app" / "site_api.py").read_text(encoding="utf-8")
+    assert "site_llamacpp.command(" in source
+    assert "llama_cpp.server" not in source
 
 
-def test_d11_a_missing_llama_root_says_llama_missing(client, monkeypatch):
+def test_d11_a_missing_engine_config_is_a_plain_refusal(client, monkeypatch, tmp_path):
+    """The llama.cpp engine reads one config file; a missing one is named."""
+
     monkeypatch.delenv("BUBBA_SITE_STANDIN", raising=False)
+    broken = tmp_path / "serving.json"
+    broken.write_text(
+        json.dumps({"exe": str(tmp_path / "missing.exe"), "gguf": str(tmp_path / "missing.gguf")}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BUBBA_SITE_SERVING_CONFIG", str(broken))
     response = client.post(
         "/api/v2/serve/start",
         headers=HEADERS,
-        json={"model_id": "m1", "context": 8192, "engine": "llamacpp"},
+        json={"engine": "llamacpp", "context": 8192},
     )
     assert response.status_code == 503
     body = response.json()["error"]
-    assert body["code"] == "llama_missing"
-    assert str(config.GGUF) in body["message"]
+    assert body["code"] == "llama_not_ready"
+    assert str(broken) in json.dumps(body)
+    assert "llama-server is not at" in body["message"]
+    assert client.get("/api/v2/serve/status").json()["running"] is False
 
 
 @pytest.mark.skip(reason="Open: the merge/export worker is not built in this pass.")
@@ -510,7 +534,10 @@ def test_d36b_the_context_warning_carries_the_measured_cost(client):
     assert "does not block" in text
     # The JS shows that sentence; it does not keep its own older copy.
     script = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
-    assert "defaults.context_warning" in script
+    # Both render points (the first paint and the input handler) show the API's
+    # sentence. A source check cannot prove the DOM renders it; it proves the two
+    # places that write the note use the measured string and not an old copy.
+    assert script.count("B.esc(defaults.context_warning)") == 2
     assert "Context is above 8,192 tokens. On a 12 GB card" not in script
 
 
@@ -522,6 +549,29 @@ def test_d36c_the_schema_takes_32k_and_stops_there():
     assert RunConfig(**base, seq_len=32768).seq_len == 32768
     with pytest.raises(ValueError):
         RunConfig(**base, seq_len=32769)
+
+
+def test_d36g_a_vendor_base_needs_a_trust_record(client, monkeypatch, tmp_path):
+    """No manifest means no run, until the owner marks that one folder trusted."""
+
+    monkeypatch.setattr(config, "DATA", tmp_path)
+    dataset_id = _dataset_id(client)
+    body = {"model_id": "m1", "dataset_id": dataset_id, "context": 8192}
+    refused = client.post("/api/v2/train/runs", headers=HEADERS, json=body)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "unverified_model"
+    marker = tmp_path / "site" / "models.d" / "m1.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(
+        json.dumps({"trusted": True, "trust_reason": "the test trust record"}), encoding="utf-8"
+    )
+    started = client.post("/api/v2/train/runs", headers=HEADERS, json={**body, "stand_in": True})
+    assert started.status_code == 202, started.text
+    job = site_jobs.load(started.json()["id"])
+    assert job["env"] == {"TRAINWEBSITE_ALLOW_UNVERIFIED": "1"}
+    assert any("UNVERIFIED" in text for text in job["warnings"])
+    stopped = client.post(f"/api/v2/train/runs/{job['id']}/stop", headers=HEADERS)
+    assert stopped.status_code == 200, stopped.text
 
 
 def test_d36e_the_supervisor_keeps_the_trainer_result(site_env):
