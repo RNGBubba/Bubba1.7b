@@ -70,3 +70,4 @@ TrainWebsite/logs/               server and serving logs
 - Stop only a process the site started and can fingerprint.
 - The llama.cpp child starts under the project `.venv` when that interpreter can import `bubba.serving.llamacpp`; it needs no torch. The PyTorch engine starts under `trainer_python`.
 - Serve and train never run together: the site lease holds one card consumer.
+- A trainer run is alive only when its `run.lock` is held, its `heartbeat.json` is no more than 30 s old, and its `owner.json` pid is still the trainer for that run. A dead or reused pid, a stale heartbeat, a free lock or a finished run does not block a new run. A live run blocks it and is named with its start time. See [[Second Run Guard 2026-12-12]].

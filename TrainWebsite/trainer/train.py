@@ -19,6 +19,7 @@ import random
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -62,86 +63,220 @@ DEFAULT_KEEP_CHECKPOINTS = 5
 ACTIVE_STATES = {"queued", "starting", "running", "stopping"}
 
 
-def _this_process_and_its_launchers() -> set[int]:
-    """This process, plus every process that started it.
+HEARTBEAT_SECONDS = 5.0
+HEARTBEAT_STALE_SECONDS = 30.0
+RUN_LOCK_NAME = "run.lock"
+OWNER_NAME = "owner.json"
+HEARTBEAT_NAME = "heartbeat.json"
 
-    On Windows the venv ``Scripts\\python.exe`` is a launcher: it starts the
-    real interpreter as a child with the same command line, and the child is the
-    trainer. Both name ``train.py`` and both are this run, so neither may be
-    counted as another training run (that false count refused every start).
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _python_executable(name: str) -> bool:
+    base = Path(name).name.lower()
+    return base.startswith("python") or base in {"py", "py.exe"}
+
+
+def _trainer_config_arg(args: list[str]) -> str | None:
+    """The --config value, but only when this process runs our trainer.
+
+    A command that merely names train.py (an editor, a shell, a text search) is
+    not a trainer. The first word must be Python, the script must be train.py,
+    and --config must follow the script. This is an identity check, not a
+    substring check; it keeps a reused pid from blocking a run.
+    """
+
+    if not args or not _python_executable(str(args[0])):
+        return None
+    script = None
+    for index, arg in enumerate(args[1:], start=1):
+        text = str(arg)
+        if text in {"-c", "-m"}:
+            return None
+        if text.startswith("-"):
+            continue
+        if Path(text).name != "train.py":
+            return None
+        script = index
+        break
+    if script is None:
+        return None
+    for index in range(script + 1, len(args) - 1):
+        if str(args[index]) == "--config":
+            return str(args[index + 1])
+    return None
+
+
+def _run_lock_is_held(run_dir: Path) -> bool:
+    path = run_dir / RUN_LOCK_NAME
+    if not path.exists():
+        return False
+    try:
+        with file_lock(path, timeout=0):
+            return False
+    except TimeoutError:
+        return True
+    except OSError:
+        return False
+
+
+def _heartbeat_is_fresh(run_dir: Path) -> bool:
+    beat = _read_json(run_dir / HEARTBEAT_NAME)
+    try:
+        age = time.time() - float(beat.get("epoch"))
+    except (TypeError, ValueError):
+        return False
+    return 0 <= age <= HEARTBEAT_STALE_SECONDS
+
+
+def _owner_is_our_trainer(owner: dict[str, Any], run_dir: Path) -> bool:
+    """True when the owner pid is still the same process, running our trainer."""
+
+    import psutil
+
+    try:
+        pid = int(owner.get("pid") or 0)
+        created = float(owner.get("pid_create_time") or 0)
+    except (TypeError, ValueError):
+        return False
+    expected = (run_dir / "config.json").resolve()
+    try:
+        if Path(str(owner.get("config_path") or "")).resolve() != expected:
+            return False
+        process = psutil.Process(pid)
+        if created and abs(float(process.create_time()) - created) > 0.5:
+            return False
+        args = [str(arg) for arg in process.cmdline()]
+    except (psutil.Error, OSError, ValueError):
+        return False
+    config_arg = _trainer_config_arg(args)
+    if not config_arg:
+        return False
+    try:
+        return Path(config_arg).resolve() == expected
+    except OSError:
+        return False
+
+
+def _run_dirs(current_run_dir: Path | None) -> list[Path]:
+    """This run's neighbours, plus any trainer process in another run root.
+
+    The run list under one root is the fast path.  A trainer can be started by
+    hand, or with another ``BUBBA_RUNS`` root; its command line still names the
+    config, so the process scan finds it and the same checks decide if it is
+    alive.  A process that merely mentions train.py is not a candidate.
     """
 
     import psutil
 
-    pids = {os.getpid()}
+    seen: dict[Path, Path] = {}
+    runs_root = current_run_dir.parent if current_run_dir else ROOT / "runs"
+    if runs_root.is_dir():
+        for run_dir in sorted(runs_root.iterdir()):
+            if run_dir.is_dir():
+                seen[run_dir.resolve()] = run_dir
     try:
-        parent = psutil.Process(os.getpid()).parent()
-        while parent is not None and parent.pid not in pids:
-            pids.add(parent.pid)
-            parent = parent.parent()
-    except (psutil.Error, OSError):
+        for process in psutil.process_iter(["pid", "cmdline"]):
+            args = [str(arg) for arg in (process.info.get("cmdline") or [])]
+            config_arg = _trainer_config_arg(args)
+            if not config_arg:
+                continue
+            run_dir = Path(config_arg).resolve().parent
+            if (run_dir / "config.json").is_file():
+                seen.setdefault(run_dir, run_dir)
+    except psutil.Error:
         pass
-    return pids
+    return sorted(seen.values())
 
 
-def _runs_trainer(args: list[str]) -> bool:
-    """True when the command line runs ``train.py``, not merely mentions it."""
-
-    for arg in args:
-        name = Path(str(arg).strip().strip('"').replace("\\", "/")).name
-        if name == "train.py":
-            return True
-    return False
-
-
-def training_processes() -> list[dict[str, Any]]:
-    """Every other process on this machine that is running the trainer.
+def training_processes(current_run_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Every other run that is alive now, with the start time to name it.
 
     Two trainers on one card do not add up: they share 12 GB and both slow down.
-    Each entry says the run id and the step it reached, so a person can see what
-    to stop instead of guessing in Task Manager.
-
-    A process is this run, and not another one, when it is this process or one of
-    its launchers. A process is not a running trainer when its run already ended:
-    a wrapper left behind by a finished run holds no model.
+    A run is alive only when all three agree: its run lock is held, its
+    heartbeat is fresh, and its owner pid is still our trainer for that run.
+    A dead pid, a reused pid, a stale heartbeat or a finished run does not block.
     """
 
-    import psutil
-
     found: list[dict[str, Any]] = []
-    launchers = _this_process_and_its_launchers()
-    for process in psutil.process_iter(["pid", "cmdline"]):
-        pid = process.info["pid"]
-        if pid in launchers:
+    for run_dir in _run_dirs(current_run_dir):
+        if not run_dir.is_dir():
             continue
-        args = [str(arg) for arg in (process.info.get("cmdline") or [])]
-        if not _runs_trainer(args):
+        owner = _read_json(run_dir / OWNER_NAME)
+        if not owner:
             continue
-        run_id = None
-        for index, arg in enumerate(args):
-            if arg == "--config" and index + 1 < len(args):
-                run_id = Path(args[index + 1]).parent.name
-        step = None
-        state = None
-        if run_id:
-            status = Path(__file__).resolve().parent.parent / "runs" / run_id / "status.json"
-            try:
-                data = json.loads(status.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                data = {}
-            step = data.get("step")
-            state = data.get("state")
-            if state and state not in ACTIVE_STATES:
-                continue
+        try:
+            pid = int(owner.get("pid") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pid <= 0 or pid == os.getpid():
+            continue
+        if not _run_lock_is_held(run_dir):
+            continue
+        if not _heartbeat_is_fresh(run_dir):
+            continue
+        if not _owner_is_our_trainer(owner, run_dir):
+            continue
+        status = _read_json(run_dir / "status.json")
+        state = status.get("state")
+        if state and state not in ACTIVE_STATES:
+            continue
         found.append(
             {
                 "pid": pid,
-                "run_id": run_id or "unknown",
-                "step": step,
+                "run_id": run_dir.name,
+                "step": status.get("step"),
                 "state": state,
+                "started_at": str(owner.get("started_at") or "unknown"),
             }
         )
     return found
+
+
+def _write_owner(run_dir: Path, run_id: str) -> None:
+    import psutil
+
+    pid = os.getpid()
+    try:
+        created = float(psutil.Process(pid).create_time())
+    except (psutil.Error, OSError, ValueError):
+        created = 0.0
+    atomic_write_json(
+        run_dir / OWNER_NAME,
+        {
+            "run_id": run_id,
+            "pid": pid,
+            "pid_create_time": created,
+            "started_at": iso(),
+            "config_path": str((run_dir / "config.json").resolve()),
+        },
+    )
+
+
+def _write_heartbeat(run_dir: Path, run_id: str) -> None:
+    atomic_write_json(
+        run_dir / HEARTBEAT_NAME,
+        {"run_id": run_id, "pid": os.getpid(), "epoch": time.time(), "at": iso()},
+    )
+
+
+def _start_heartbeat(run_dir: Path, run_id: str, stop: threading.Event) -> None:
+    _write_heartbeat(run_dir, run_id)
+
+    def beat() -> None:
+        while not stop.wait(HEARTBEAT_SECONDS):
+            try:
+                _write_heartbeat(run_dir, run_id)
+            except Exception:  # noqa: BLE001 - a missed beat is not a crash
+                LOG.debug("could not write the run heartbeat", exc_info=True)
+
+    threading.Thread(target=beat, name="trainer-heartbeat", daemon=True).start()
 
 
 def refuse_second_trainer(run_id: str, run_dir: Path) -> None:
@@ -149,11 +284,12 @@ def refuse_second_trainer(run_id: str, run_dir: Path) -> None:
 
     if os.environ.get("BUBBA_ALLOW_PARALLEL") == "1":
         return
-    others = training_processes()
+    others = training_processes(run_dir)
     if not others:
         return
     lines = [
-        f"pid {item['pid']} run {item['run_id']} step {item['step']} ({item['state']})"
+        f"run {item['run_id']} has been training since {item['started_at']} "
+        f"(pid {item['pid']}, step {item['step']}, {item['state']})"
         for item in others
     ]
     _print_and_exit(run_id, run_dir, lines)
@@ -770,6 +906,38 @@ def save_checkpoint(
 
 
 # ------------------------------------------------------------------------ main
+def _run_locked(config_path: Path, result: RunResult) -> int:
+    """Hold this run's lock and heartbeat for the whole run.
+
+    The lock is what a second start probes.  The heartbeat says the lock holder
+    is still awake, not a process that died with the lock file still present.
+    The owner file names the pid and its start time, so a reused pid is not
+    mistaken for the trainer.
+    """
+
+    run_dir = config_path.parent
+    run_id = run_dir.name
+    lock = file_lock(run_dir / RUN_LOCK_NAME, timeout=5.0)
+    try:
+        lock.__enter__()
+    except TimeoutError:
+        owner = _read_json(run_dir / OWNER_NAME)
+        since = owner.get("started_at")
+        reason = f"run {run_id} is already open in another process; its run lock is held"
+        if since:
+            reason += f" since {since}"
+        LOG.error("%s", reason)
+        return 2
+    stop = threading.Event()
+    try:
+        _write_owner(run_dir, run_id)
+        _start_heartbeat(run_dir, run_id, stop)
+        return _run(config_path, result)
+    finally:
+        stop.set()
+        lock.__exit__(None, None, None)
+
+
 def main() -> int:
     """Run the trainer and always leave a ``result.json`` behind.
 
@@ -785,7 +953,7 @@ def main() -> int:
     result = RunResult(config_path.parent, config_path)
     code = 1
     try:
-        code = _run(config_path, result)
+        code = _run_locked(config_path, result)
     except KeyboardInterrupt:
         LOG.error("interrupted before the loop recorded it")
         code = 130

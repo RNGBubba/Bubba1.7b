@@ -175,13 +175,13 @@ The four breaks and the card split are in [[Break Pass 2026-12-12]]. Measured 20
 | Break | Result |
 | --- | --- |
 | Kill a run mid-training | The site machine is proven with the stand-in: killed at step 1, after a restart the failed card names the step, keeps `step_000001` and offers Resume. The real trainer kill is **open**; it needs the card. |
-| Pull the model file mid-run | At rest, the model becomes `incomplete` and serve start returns 409. Mid-run, the trainer now checks the weight path before each step, writes `failed` with the file and step, and the site uses that message; tests pass. The real pull is **open**; another training run held the card and the trainer's second-run guard refused the CPU attempt before step 1. |
+| Pull the model file mid-run | At rest, the model becomes `incomplete` and serve start returns 409. Mid-run, the trainer now checks the weight path before each step, writes `failed` with the file and step, and the site uses that message; tests pass. The real pull is **open**; the old second-run guard refused the CPU attempt before step 1, and that guard is now fixed and proven ([[Second Run Guard 2026-12-12]]). The real pull still needs the card. |
 | Fill the disk | A real preflight on F: with **1.60 GB free** showed its own refusal text; the run list stayed at **0**. The 44,010,487,296-byte scratch file was deleted; F: read 45.4 GB free at deletion (`df` showed 43 GB). No VHD or admin mount was needed. |
 | Feed a bad dataset | The Dataset tab shows `The data cannot be used: broken.jsonl: line 1 is not valid JSON: ...` inline; no run is created. |
 | Every page answers | All eight return 200 from the real server and from the test client. |
 | Old routes still used by carried tests | `/api` keeps the old shapes; `/api/v2` is separate. Targeted old tests pass. |
 
-No real training step ran. The real CPU attempt (`break-model-134200`) was refused by the trainer's second-run guard because pids 7084 and 11092 were active; the attempt is `failed` with that reason, and the hard-linked live model was not touched. The serve breaks are not run. The pass is **not closed**.
+No real training step ran. The real CPU attempt (`break-model-134200`) was refused by the old trainer's second-run guard because pids 7084 and 11092 were active; the attempt is `failed` with that reason, and the hard-linked live model was not touched. Both pids are gone now; the guard now needs a held run lock, a fresh heartbeat and the live owner for that run. A browser proof refused a fake live run, then passed a run after it died. The real kill and real pull still need the card. The serve breaks are not run. The pass is **not closed**.
 
 ## Review findings
 

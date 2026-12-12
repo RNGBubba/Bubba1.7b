@@ -8,14 +8,14 @@ path: TrainWebsite/tests/test_site_rebuild.py
 
 # Break pass, 2026-12-12
 
-The four breaks in the rebuild plan are not all closed. The two that need no model are done and proven in the browser. The site's kill/restart state machine is proven with the test stand-in, not the real trainer. The real trainer kill and the mid-run model pull need the card, because another training run (pids 7084 and 11092, run `tf32_off-3408`) held it and the trainer's own second-run guard refused the CPU attempt before it loaded the model.
+The four breaks in the rebuild plan are not all closed. The two that need no model are done and proven in the browser. The site's kill/restart state machine is proven with the test stand-in, not the real trainer. The real trainer kill and the mid-run model pull still need the card. The earlier CPU attempt was refused by the old second-run guard; the two pids it named (7084 and 11092, run `tf32_off-3408`) are gone, and that guard had no lock or heartbeat proof. The guard is fixed and proven; see [[Second Run Guard 2026-12-12]]. This does not close the breaks.
 
 | Break | State | Proof |
 | --- | --- | --- |
 | Broken dataset | **Done** | The Dataset tab shows `The data cannot be used: broken.jsonl: line 1 is not valid JSON: ...` inline; no run is created. |
 | Low disk | **Done** | A real preflight on F: with **1.60 GB free** refused with its own text; the run list stayed at **0**; the scratch file was deleted and F: returned to 43 GB free. |
 | Kill mid-run | **Site machine done** | The stand-in was killed at step 1; after a site restart the failed card says `the process is gone at step 1`, lists `step_000001`, and offers Resume. The real trainer was not killed; that needs the card. |
-| Model file pulled mid-run | **Code and tests done; real proof open** | `trainer/train.py` checks the weight path before each step and writes `failed` with the file and step; `site_jobs._finish` uses that message. The real CPU run was refused before step 1 by the active training run, so the real pull was not run. |
+| Model file pulled mid-run | **Code and tests done; real proof open** | `trainer/train.py` checks the weight path before each step and writes `failed` with the file and step; `site_jobs._finish` uses that message. The real CPU run was refused before step 1 by the old second-run guard; that guard is fixed and proven, but the real pull still waits for the card. |
 
 The serve breaks are **not run**. This pass is not closed until the real trainer kill, the real mid-run pull and the serve cases run with the card.
 
@@ -70,4 +70,4 @@ The three screenshots stay on this machine. They are not in git: they name the c
 
 ## What the real run showed
 
-The real CPU attempt created job `break-model-134200` with `load_in_4bit=false` and a hard-linked copy of `F:/bubba-cache/lfm3`. The trainer refused before loading: `another training run is active, so this run did not start: pid 7084 ...; pid 11092 ...`. The job is `failed` with that reason. The hard-linked live model was **not** touched; no real step ran. This is why the real kill and real pull are still open.
+The real CPU attempt created job `break-model-134200` with `load_in_4bit=false` and a hard-linked copy of `F:/bubba-cache/lfm3`. The old trainer guard refused before loading: `another training run is active, so this run did not start: pid 7084 ...; pid 11092 ...`. The job is `failed` with that reason. Both pids are gone now. The new guard requires a held run lock, a heartbeat no older than 30 s and the live owner pid for that run; it names the run and its start time. The browser proof refused a fake live run, then passed a run after that process died. The hard-linked live model was **not** touched; no real step ran. The real kill and the real pull still wait for the card.
