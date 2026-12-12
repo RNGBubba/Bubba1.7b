@@ -1,0 +1,10 @@
+{
+  "source": "E:/BubbaAI/TrainWebsite/tools/llama.cpp",
+  "copied_at": "2026-12-12",
+  "git_commit": "aa16847d7c49c1094d076dc8e1cdd2413b485a98",
+  "commit_date": "2026-12-07T14:27:27-08:00",
+  "commit_subject": "hexagon: avoid qf32 branch PHI miscompile in hvx_copy_f32_f16_loop_body (#34016)",
+  "why": "The release chain and the site's GGUF export must not depend on the old tree. This copy is the build's own converter, pinned to the commit that made the LFM3 GGUF.",
+  "modified": false,
+  "git_dir": "Left out of the copy; this file is the pin."
+}

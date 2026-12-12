@@ -52,7 +52,11 @@ vault/06-Contradictions/
 vault/.obsidian/workspace*.json
 
 # --- local tools and secrets ---
-tools/
+# The pinned llama.cpp copy is local (211 MB); only its pin file is tracked.
+tools/*
+!tools/llama.cpp
+tools/llama.cpp/*
+!tools/llama.cpp/PIN.json
 .freebuff/
 .env
 .env.*

@@ -59,6 +59,11 @@ SECRET = "7391"
 
 
 def _base_folder() -> Path:
+    """The explicit ``base_model`` first; the model roots are the fallback."""
+
+    explicit = _shared_path("base_model")
+    if (explicit / "config.json").is_file():
+        return explicit
     for item in SHARED.get("model_roots") or []:
         root = Path(str(item))
         root = root if root.is_absolute() else PROJECT / root
@@ -69,6 +74,16 @@ def _base_folder() -> Path:
 
 
 BASE = _base_folder()
+if not (BASE / "config.json").is_file():
+    raise SystemExit(
+        f"base model missing: configs/paths.json base_model is {_shared_path('base_model')}; "
+        "set it to the folder that holds config.json"
+    )
+if not CONVERTER.is_file():
+    raise SystemExit(
+        f"converter missing: {CONVERTER}; configs/paths.json llama_cpp_path must name "
+        "the pinned copy under tools/llama.cpp"
+    )
 
 STEPS: list[dict] = []
 

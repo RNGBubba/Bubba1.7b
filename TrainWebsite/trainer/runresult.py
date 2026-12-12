@@ -171,6 +171,7 @@ class RunResult:
             "tokens_seen": numbers["tokens_seen"],
             "adapter_path": self.facts.get("adapter_path"),
             "resumed_from": self.facts.get("resumed_from"),
+            "preflight": self.facts.get("preflight"),
             "base_hash": self.facts.get("base_hash"),
             "base_hash_files": self.facts.get("base_hash_files"),
             "learning_rates": self.facts.get("learning_rates"),

@@ -29,6 +29,8 @@ Every key in a run config, with its default and its effect; the schema is `RunCo
 | `grad_accum` | 1 | Micro-batches per optimiser step. Range 1 to 512. |
 | `max_steps` | 100 | Step budget. 0 means use `epochs`. |
 | `epochs` | 1.0 | Passes over the data. Used when `max_steps` is 0. |
+| `save_steps` | 50 | Save a checkpoint every N steps. 0 or missing means 50; the log says so. |
+| `keep_checkpoints` | 5 | Keep the last N complete checkpoints. 0 keeps all. The newest is never pruned. |
 | `lr` | 2e-4 | Learning rate, and the fallback for the three rates below. |
 | `lr_conv` | `lr` | Rate for the conv blocks. |
 | `lr_attention` | `lr` | Rate for the full and sliding attention blocks. |
@@ -55,7 +57,7 @@ Every key in a run config, with its default and its effect; the schema is `RunCo
 | `gradient_checkpointing` | true | Trade compute for memory. |
 | `ram_percent` | 60 | Real process RAM cap, 0 to 60. 0 means no cap. |
 | `train_mode` | `fast` | `full`, `fast` or `core`. On a stock model with no bus, every value is the same. |
-| `resume_from` | none | Path to a checkpoint folder to continue from. May point at another run's checkpoint; the log says so and the shapes are checked on load. |
+| `resume_from` | none | Path to a complete checkpoint to continue from. Restores the adapter, the optimizer, the scheduler and the random state, and skips the batches already trained. May point at another run's checkpoint; the log says so and the shapes are checked on load. |
 | `answer_check` | false | After the final checkpoint, generate two short answers with the adapter, cache off, and record them in `result.json`. |
 | `answer_prompts` | two prompts | The prompts the answer check uses. |
 

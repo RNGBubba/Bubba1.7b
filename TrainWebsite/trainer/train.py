@@ -16,6 +16,7 @@ import logging.handlers
 import math
 import os
 import random
+import shutil
 import subprocess
 import sys
 import time
@@ -37,6 +38,7 @@ from lora import inject_lora, load_adapter_into, save_adapter, trainable_paramet
 from model_profile import adapter_coverage, per_type_groups, read_profile  # noqa: E402
 from runresult import RunResult  # noqa: E402
 from memory_limit import apply_ram_limit  # noqa: E402
+from preflight import PreflightError, live_rate, run_preflight  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -47,6 +49,13 @@ from app.lockfile import file_lock  # noqa: E402
 
 LOG = logging.getLogger("trainer")
 STOP = "STOP"
+# A run that asked for no interval still needs checkpoints: an overnight run
+# that dies at hour four must not lose every step. 50 steps is about 3 GB of
+# tokens at 4096 and a few minutes on this card.
+DEFAULT_SAVE_STEPS = 50
+# Keep the last N complete checkpoints. The newest (the final one at the end)
+# is never pruned.
+DEFAULT_KEEP_CHECKPOINTS = 5
 
 
 # --------------------------------------------------------------------- status
@@ -210,7 +219,11 @@ def set_status(run_dir: Path, state: str, message: str, **fields: Any) -> None:
         current = read_status(run_dir)
         current.update(fields)
         current.update(state=state, message=message, updated_at=iso())
-        current.setdefault("pid", os.getpid())
+        if state in {"starting", "running", "stopping"}:
+            # A new process owns the run again after a resume.
+            current["pid"] = os.getpid()
+        else:
+            current.setdefault("pid", os.getpid())
         current.setdefault("started_at", iso())
         if state in {"completed", "failed", "stopped"}:
             current.setdefault("finished_at", iso())
@@ -498,6 +511,125 @@ def lr_at(step: int, config: dict[str, Any], total: int) -> float:
 
 
 # ------------------------------------------------------------------ checkpoint
+def _checkpoint_complete(folder: Path) -> bool:
+    return all(
+        (folder / name).is_file()
+        for name in ("adapter.json", "adapter.safetensors", "optimizer.pt", "state.json")
+    )
+
+
+def _fsync_folder(folder: Path) -> None:
+    """Flush every file in a checkpoint, so a power cut cannot leave a page."""
+
+    for path in sorted(folder.iterdir()):
+        if not path.is_file():
+            continue
+        try:
+            with path.open("rb") as handle:
+                os.fsync(handle.fileno())
+        except OSError:  # pragma: no cover - a filesystem that cannot fsync
+            LOG.debug("fsync failed for %s", path, exc_info=True)
+
+
+def _rng_snapshot() -> dict[str, Any]:
+    """The random state a resume needs: dropout and any sampled path."""
+
+    snapshot: dict[str, Any] = {"python": random.getstate(), "torch": torch.get_rng_state()}
+    if torch.cuda.is_available():
+        snapshot["cuda"] = torch.cuda.get_rng_state_all()
+    return snapshot
+
+
+def restore_rng(checkpoint: Path) -> bool:
+    """Put the saved random state back; True when a state file existed."""
+
+    path = checkpoint / "rng.pt"
+    if not path.is_file():
+        LOG.warning("checkpoint %s holds no random state; the resumed losses may differ", checkpoint.name)
+        return False
+    try:
+        state = torch.load(path, map_location="cpu", weights_only=False)
+    except Exception:  # noqa: BLE001 - a bad rng file is a warning, not a crash
+        LOG.warning("could not read %s; the resumed losses may differ", path, exc_info=True)
+        return False
+    try:
+        random.setstate(state["python"])
+    except (KeyError, TypeError, ValueError):
+        LOG.warning("the checkpoint has no python random state")
+    if "torch" in state:
+        torch.set_rng_state(state["torch"].cpu())
+    cuda_states = state.get("cuda")
+    if cuda_states and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all([item.cpu() if hasattr(item, "cpu") else item for item in cuda_states])
+    LOG.info("restored the random state from %s", checkpoint.name)
+    return True
+
+
+def _keep_count(config: dict[str, Any]) -> int:
+    raw = config.get("keep_checkpoints")
+    keep = DEFAULT_KEEP_CHECKPOINTS if raw is None else int(raw)
+    return max(0, keep)
+
+
+def prune_checkpoints(run_dir: Path, keep: int) -> list[str]:
+    """Delete the oldest complete checkpoints above ``keep``; 0 keeps all."""
+
+    if keep <= 0:
+        return []
+    root = run_dir / "checkpoints"
+    complete = sorted(
+        (path for path in root.glob("step_*") if path.is_dir() and _checkpoint_complete(path)),
+        key=lambda path: path.name,
+    )
+    removed: list[str] = []
+    while len(complete) > keep:
+        old = complete.pop(0)
+        shutil.rmtree(old)
+        removed.append(old.name)
+        LOG.info("pruned the oldest checkpoint %s (keeping %s)", old.name, keep)
+    return removed
+
+
+def _losses_through(run_dir: Path, step: int) -> list[float]:
+    """The step losses already recorded up to ``step``, for a continuous curve."""
+
+    out: list[float] = []
+    try:
+        lines = (run_dir / "metrics.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("type") != "step":
+            continue
+        value = row.get("loss")
+        record_step = row.get("step")
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            continue
+        if isinstance(record_step, (int, float)) and float(record_step) <= float(step):
+            out.append(float(value))
+    return out[-50:]
+
+
+def clean_stale_temps(run_dir: Path) -> int:
+    """Remove half-written checkpoint folders; they are never a checkpoint."""
+
+    removed = 0
+    root = run_dir / "checkpoints"
+    if not root.is_dir():
+        return 0
+    for path in root.glob(".step_*.tmp-*"):
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+            removed += 1
+    if removed:
+        LOG.warning("removed %s half-written checkpoint folder(s)", removed)
+    return removed
+
+
 def save_checkpoint(
     model: Any,
     optimizer: torch.optim.Optimizer,
@@ -507,40 +639,77 @@ def save_checkpoint(
     elapsed: float,
     best_eval: float | None,
     best_step: int | None,
+    scheduler: Any | None = None,
+    losses: list[float] | None = None,
 ) -> Path:
-    folder = run_dir / "checkpoints" / f"step_{step:06d}"
-    folder.mkdir(parents=True, exist_ok=True)
-    save_adapter(
-        model,
-        folder,
-        base_model=str(config.get("model_path") or ""),
-        step=step,
-        extra={
-            "run_id": run_dir.name,
-            "model_folder": config.get("model_folder"),
-            "train_mode": config.get("train_mode"),
-            "disabled_sidecars": list(config.get("disabled_sidecars") or []),
-        },
-    )
-    torch.save(optimizer.state_dict(), folder / "optimizer.pt")
-    atomic_json(
-        folder / "state.json",
-        {
-            "step": step,
-            "elapsed": round(elapsed, 3),
-            "best_eval": best_eval,
-            "best_step": best_step,
-            "tokens_seen": int(config.get("_tokens_seen") or 0),
-            "own_tokens": int(config.get("_tokens_seen") or 0),
-            "base_tokens": int(config.get("base_tokens") or 0),
-            "tokens_total": int(config.get("base_tokens") or 0)
-            + int(config.get("_tokens_seen") or 0),
-            "base_model": config.get("base_model"),
-            "base_tokens_kind": config.get("base_tokens_kind"),
-            "base_tokens_source": config.get("base_tokens_source"),
-            "config": {key: value for key, value in config.items() if not key.startswith("_")},
-        },
-    )
+    """Write a whole checkpoint to a temporary folder, then rename it.
+
+    A reader never sees a half-written checkpoint: the ``step_*`` name appears
+    only after every file is flushed and the rename is done. The last N are
+    kept; the oldest above N is deleted by the same rule each time.
+    """
+
+    root = run_dir / "checkpoints"
+    root.mkdir(parents=True, exist_ok=True)
+    folder = root / f"step_{step:06d}"
+    if _checkpoint_complete(folder):
+        LOG.info("checkpoint %s is already complete; kept as is", folder.name)
+        return folder
+    temp = root / f".step_{step:06d}.tmp-{os.getpid()}"
+    if temp.exists():
+        shutil.rmtree(temp)
+    temp.mkdir(parents=True)
+    try:
+        save_adapter(
+            model,
+            temp,
+            base_model=str(config.get("model_path") or ""),
+            step=step,
+            extra={
+                "run_id": run_dir.name,
+                "model_folder": config.get("model_folder"),
+                "train_mode": config.get("train_mode"),
+                "disabled_sidecars": list(config.get("disabled_sidecars") or []),
+            },
+        )
+        torch.save(optimizer.state_dict(), temp / "optimizer.pt")
+        if scheduler is not None:
+            torch.save(
+                {"last_epoch": int(getattr(scheduler, "last_epoch", step)), "state": scheduler.state_dict()},
+                temp / "scheduler.pt",
+            )
+        torch.save(_rng_snapshot(), temp / "rng.pt")
+        atomic_json(
+            temp / "state.json",
+            {
+                "step": step,
+                "elapsed": round(elapsed, 3),
+                "best_eval": best_eval,
+                "best_step": best_step,
+                "tokens_seen": int(config.get("_tokens_seen") or 0),
+                "own_tokens": int(config.get("_tokens_seen") or 0),
+                "base_tokens": int(config.get("base_tokens") or 0),
+                "tokens_total": int(config.get("base_tokens") or 0)
+                + int(config.get("_tokens_seen") or 0),
+                "base_model": config.get("base_model"),
+                "base_tokens_kind": config.get("base_tokens_kind"),
+                "base_tokens_source": config.get("base_tokens_source"),
+                "losses_tail": [round(float(value), 6) for value in (losses or [])[-50:]],
+                "config": {key: value for key, value in config.items() if not key.startswith("_")},
+            },
+        )
+        _fsync_folder(temp)
+        if folder.exists():
+            # Only an incomplete folder gets here; keep it, out of the way.
+            broken = folder.with_name(folder.name + ".broken-" + time.strftime("%Y%m%d-%H%M%S"))
+            folder.rename(broken)
+            LOG.warning("moved an incomplete checkpoint aside: %s", broken.name)
+        os.replace(temp, folder)
+    except BaseException:
+        shutil.rmtree(temp, ignore_errors=True)
+        raise
+    LOG.info("checkpoint %s written atomically", folder.name)
+    prune_checkpoints(run_dir, _keep_count(config))
     return folder
 
 
@@ -610,6 +779,7 @@ def _run(config_path: Path, result: RunResult) -> int:
     LOG.info("%s", ram_line)
     # One trainer at a time: two on one card share 12 GB and both crawl.
     refuse_second_trainer(run_id, run_dir)
+    clean_stale_temps(run_dir)
     set_status(run_dir, "starting", ram_line, run_id=run_id)
     if (run_dir / STOP).exists():
         set_status(run_dir, "stopped", "stop requested before start", run_id=run_id)
@@ -646,6 +816,11 @@ def _run(config_path: Path, result: RunResult) -> int:
         profile.max_position_embeddings,
         profile.sliding_window,
     )
+    if not config.get("seq_len"):
+        # The page calls it context; the trainer reads seq_len. Write one value
+        # into the config so the budget, the data reader and the record agree.
+        config["seq_len"] = int(config.get("context") or 0) or 4096
+        LOG.info("seq_len %s taken from the run's context", config["seq_len"])
     seq_len = int(config.get("seq_len") or 0)
     if seq_len and profile.max_position_embeddings and seq_len > profile.max_position_embeddings:
         LOG.warning(
@@ -695,6 +870,57 @@ def _run(config_path: Path, result: RunResult) -> int:
     tokenizer = AutoTokenizer.from_pretrained(str(model_path), trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
+
+    # Preflight runs before the base is loaded: the dataset is counted, free
+    # space and card memory are checked, and the base is compared with its
+    # trust record. A refusal costs seconds, not the first hours of a run.
+    planned_steps = int(config.get("max_steps") or 0)
+    if planned_steps <= 0:
+        planned_steps = max(
+            1, math.ceil(estimate_steps(config) * max(0.01, float(config.get("epochs") or 1)))
+        )
+    set_status(run_dir, "starting", "preflight: checking the run can finish", run_id=run_id)
+    try:
+        preflight_report = run_preflight(
+            config=config,
+            run_dir=run_dir,
+            base_hash=base_hash_before,
+            tokenizer=tokenizer,
+            total_steps=planned_steps,
+            allow_unverified=os.environ.get("TRAINWEBSITE_ALLOW_UNVERIFIED") == "1",
+        )
+    except PreflightError as exc:
+        LOG.error("preflight refused the run: %s", exc)
+        append_metric(run_dir, {"type": "status", "state": "failed", "message": f"preflight: {exc}"})
+        set_status(
+            run_dir,
+            "failed",
+            f"preflight refused the run: {exc}",
+            run_id=run_id,
+            error=str(exc),
+        )
+        result.note(preflight={"ok": False, "reason": str(exc)})
+        return 2
+    result.note(preflight=preflight_report)
+    estimate = preflight_report.get("estimated_minutes")
+    measured_bytes = preflight_report.get("checkpoint_bytes")
+    LOG.info(
+        "preflight ok: %s rows, %s tokens (%s), %.2f GB free, %s per checkpoint x %s, %s",
+        f"{preflight_report.get('rows'):,}",
+        f"{preflight_report.get('tokens'):,}",
+        preflight_report.get("tokens_how"),
+        preflight_report.get("free_bytes", 0) / 1e9,
+        f"{measured_bytes / 1e6:.0f} MB" if measured_bytes else "size unknown",
+        preflight_report.get("keep_checkpoints"),
+        f"estimated {estimate:.1f} min" if estimate is not None else "no rate measured yet",
+    )
+    set_status(
+        run_dir,
+        "starting",
+        "preflight passed; loading the export",
+        run_id=run_id,
+        preflight=preflight_report,
+    )
 
     set_status(run_dir, "starting", "loading the export (4-bit)", run_id=run_id)
     load_kwargs: dict[str, Any] = {
@@ -900,6 +1126,7 @@ def _run(config_path: Path, result: RunResult) -> int:
     start_step = 0
     resume_best_eval: float | None = None
     resume_best_step: int | None = None
+    resume_losses: list[float] = []
     resume = config.get("resume_from")
     if resume:
         checkpoint = Path(str(resume))
@@ -925,8 +1152,25 @@ def _run(config_path: Path, result: RunResult) -> int:
             optimizer.load_state_dict(
                 torch.load(optimizer_path, map_location=device, weights_only=False)
             )
-        for _ in range(start_step):
+        scheduler_path = checkpoint / "scheduler.pt"
+        restored_epoch = start_step
+        if scheduler_path.is_file():
+            try:
+                payload = torch.load(scheduler_path, map_location="cpu", weights_only=False)
+                restored_epoch = int(payload.get("last_epoch", start_step))
+            except Exception:  # noqa: BLE001 - fall back to stepping
+                LOG.warning("could not read %s; stepping the scheduler instead", scheduler_path, exc_info=True)
+        for _ in range(max(0, restored_epoch)):
             scheduler.step()
+        if scheduler.last_epoch != start_step:
+            LOG.warning(
+                "scheduler is at epoch %s but the adapter says step %s",
+                scheduler.last_epoch,
+                start_step,
+            )
+        # The random state decides dropout and any sampled path; without it a
+        # resumed run is a different run. Restore it before anything uses it.
+        restore_rng(checkpoint)
         # A resumed run must keep the best checkpoint it already found. Older
         # checkpoints may predate best_step, so fall back to the run status.
         resumed_state: dict[str, Any] = {}
@@ -955,6 +1199,7 @@ def _run(config_path: Path, result: RunResult) -> int:
             value_eval = resumed_state.get("best_eval")
             if isinstance(value_eval, (int, float)) and not isinstance(value_eval, bool):
                 resume_best_eval = float(value_eval)
+        resume_losses = _losses_through(run_dir, start_step)
         LOG.info("resumed from %s at step %s", checkpoint.name, start_step)
 
     set_status(
@@ -985,7 +1230,27 @@ def _run(config_path: Path, result: RunResult) -> int:
         pin=bool(config.get("pin_memory", True)),
     )
     grad_accum = max(1, int(config.get("grad_accum") or 1))
+    if start_step:
+        # The stream is deterministic from the seed; consume the batches the
+        # earlier segment already trained on, so a resume sees new data.
+        skip_batches = start_step * grad_accum
+        skip_started = now()
+        for _ in range(skip_batches):
+            next(train_stream)
+        LOG.info(
+            "resumed the data stream: skipped %s batches (%s steps) in %.1fs",
+            skip_batches,
+            start_step,
+            now() - skip_started,
+        )
     save_steps = int(config.get("save_steps") or 0)
+    if not save_steps:
+        save_steps = DEFAULT_SAVE_STEPS
+        LOG.info(
+            "save_steps was 0; saving a checkpoint every %s steps so a crash cannot "
+            "lose every step",
+            save_steps,
+        )
     eval_steps = int(config.get("eval_steps") or 0)
     max_grad_norm = float(config.get("max_grad_norm") or 1.0)
     batch_size = max(1, int(config.get("batch_size") or 1))
@@ -999,7 +1264,9 @@ def _run(config_path: Path, result: RunResult) -> int:
     best_eval: float | None = resume_best_eval
     best_step: int | None = resume_best_step
     started = now()
-    losses: list[float] = []
+    losses: list[float] = list(resume_losses)[-50:]
+    if losses:
+        LOG.info("carried %s earlier losses into the resumed curve", len(losses))
     step_time_avg = 0.0
     data_seconds = 0.0
     profile_run = os.environ.get("BUBBA_PROFILE") == "1"
@@ -1015,7 +1282,7 @@ def _run(config_path: Path, result: RunResult) -> int:
     update_before = adapter_snapshot(named_adapter)
     skipped_steps = 0
     spikes = 0
-    loss_ema: float | None = None
+    loss_ema: float | None = losses[-1] if losses else None
     seen_areas: dict[str, dict[str, float]] = {}
 
     try:
@@ -1041,6 +1308,8 @@ def _run(config_path: Path, result: RunResult) -> int:
                         now() - started,
                         best_eval,
                         best_step,
+                        scheduler=scheduler,
+                        losses=losses,
                     )
                 set_status(
                     run_dir,
@@ -1148,12 +1417,10 @@ def _run(config_path: Path, result: RunResult) -> int:
                 "loss_avg": round(sum(losses) / len(losses), 5),
                 "lr": scheduler.get_last_lr()[0],
                 "grad_norm": float(grad_norm),
-                "tok_s": round(tokens_this_step / step_seconds, 1),
                 "samples_s": round((batch_size * grad_accum) / step_seconds, 3),
                 "tokens": tokens_this_step,
                 "data_s": round(data_seconds / max(1, step + 1 - start_step), 3),
                 "elapsed": round(elapsed, 2),
-                "eta": round(step_time_avg * remaining, 1),
                 "vram_alloc_gb": round(torch.cuda.memory_allocated() / 1e9, 2)
                 if torch.cuda.is_available()
                 else 0,
@@ -1164,6 +1431,16 @@ def _run(config_path: Path, result: RunResult) -> int:
                 "skipped_steps": skipped_steps,
                 "spikes": spikes,
             }
+            # The live rate line: both numbers come from the step that just
+            # finished, never from a guess.
+            current.update(
+                live_rate(
+                    tokens=tokens_this_step,
+                    seconds=step_seconds,
+                    step_seconds_avg=step_time_avg,
+                    remaining=remaining,
+                )
+            )
             if spike:
                 current["loss_spike"] = True
             if seen_areas:
@@ -1275,12 +1552,23 @@ def _run(config_path: Path, result: RunResult) -> int:
                     now() - started,
                     best_eval,
                     best_step,
+                    scheduler=scheduler,
+                    losses=losses,
                 )
                 LOG.info("checkpoint %s", folder.name)
 
         config["_tokens_seen"] = tokens_seen
         final = save_checkpoint(
-            model, optimizer, total_steps, run_dir, config, now() - started, best_eval, best_step
+            model,
+            optimizer,
+            total_steps,
+            run_dir,
+            config,
+            now() - started,
+            best_eval,
+            best_step,
+            scheduler=scheduler,
+            losses=losses,
         )
         # Record where the adapter is before the last check: a run that fails
         # that check still tells a reader what it wrote to disk.

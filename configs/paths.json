@@ -1,5 +1,5 @@
 {
-  "note": "The one file that says where the big folders live. A relative path is read from the project folder. model_roots are searched in order; a new model folder is made in the first root. trainer_python is the interpreter that has torch; the site's own environment holds only the web app. Nothing here is written to C:. Model weights stay outside this tree: F:/bubba-models holds a junction to F:/bubba-cache/lfm3, and no model file is in git. llama_cpp_path names a llama.cpp checkout the GGUF conversion uses; tools/llama.cpp is the fallback.",
+  "note": "The one file that says where the big folders live. A relative path is read from the project folder. model_roots are searched in order; a new model folder is made in the first root. base_model is the explicit path of the weights the trainer and the chain load; the junction F:/bubba-models/lfm3 points at it too, but nothing reads the junction when this key is set. trainer_python is the interpreter that has torch; the site's own environment holds only the web app. Nothing here is written to C:. Model weights stay outside this tree: no model file is in git. llama_cpp_path names the pinned llama.cpp copy (tools/llama.cpp) the GGUF conversion uses; tools/llama.cpp/PIN.json records its commit.",
   "model_roots": [
     "E:/BubbaAIv2/TrainWebsite/exports",
     "F:/bubba-models"
@@ -8,8 +8,12 @@
   "snapshots_root": "F:/Snapshots",
   "gguf_root": "F:/bubba-cache/gguf",
   "converter_path": "F:/bubba-cache/py-gguf",
-  "llama_cpp_path": "E:/BubbaAI/TrainWebsite/tools/llama.cpp",
+  "base_model": "F:/bubba-models/lfm3",
+  "llama_cpp_path": "E:/BubbaAIv2/tools/llama.cpp",
   "chain_root": "F:/bubba-cache/scratch/chain",
+  "chain_dataset": "F:/bubba-cache/scratch/chain/data",
+  "overnight_root": "F:/bubba-cache/scratch/overnight",
+  "overnight_kill_root": "F:/bubba-cache/scratch/overnight-kill",
   "token_cache_root": "F:/bubba-cache/tokenized",
   "backup_root": "E:/BubbaAIv2-backups",
   "evalscope_root": "F:/tools/evalscope",
