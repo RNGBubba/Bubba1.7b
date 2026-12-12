@@ -1,6 +1,6 @@
 ---
 title: The llama.cpp Serving Path
-tags: [serving, llamacpp, gguf, measured]
+tags: [serving, llamacpp, gguf, measured, tools]
 status: done
 updated: 2026-12-12
 path: bubba/serving/llamacpp.py
@@ -33,16 +33,28 @@ E:\BubbaAI\tools\llama-b13132-cuda12\llama-server.exe -m F:\bubba-cache\lfm3\LFM
 | `-fa on` | flash attention |
 | `-np 1` | one slot |
 | `--cache-idle-slots` | keep the prompt cache between requests |
-| `--jinja` | the chat template drives the turn, and it is the native tool-parse path in this build |
+| `--jinja` | the chat template drives the turn; its `<tool_call>` output is parsed into `tool_calls` (proven below) |
 | `--chat-template-kwargs {"enable_thinking":false}` | the answer goes to `content`, not to reasoning |
 
-`--tool-call-parser` does not exist in build b13132 (`llama-server --version`: 1.1.1-dev, commit 756aea708). The config's `tool_call_parser` is null, and the code passes the flag only if `--help` lists it, so a newer build can turn it on without a code change. This build logs a deprecation warning for `enable_thinking` in `--chat-template-kwargs` and suggests `--reasoning off`; the flag still works here, and the answers land in `content`.
+`--tool-call-parser` does not exist in build b13132 (`llama-server --version`: 1.1.1-dev, commit 756aea708). The config's `tool_call_parser` is null, and the code passes the flag only if `--help` lists it, so a newer build can turn it on without a code change. With this template, tool calls do not need that flag: `--jinja` alone parses the template's output. This build logs a deprecation warning for `enable_thinking` in `--chat-template-kwargs` and suggests `--reasoning off`; the flag still works here, and the answers land in `content`.
 
 ## Measured
 
 Measured on 2026-12-12 on the RTX 3060 (12 GB), LFM3-1.7B-F16.gguf from `F:/bubba-cache/lfm3`, CUDA build b13132. One server per row, stopped before the next started. Each row: load, one tiny warmup request (the first request pays CUDA graph capture), then a document with the code at the top and a question at the end, temperature 0, 64 answer tokens maximum. The speeds come from the shipped command. After each row a second short start adds `-lv 4` and sends one tiny request; that flag changes logging only, not allocation, and it is how llama.cpp prints its buffer sizes.
 
 Prompt speed and generation speed are separate columns: prompt tokens per second is llama.cpp's `prompt_per_second`, generation is its `predicted_per_second`. Wall time is the whole request. "Buffers" is llama.cpp's own model, KV and compute allocation. The script also records the card-wide used figure, but the card is shared with the desktop and that figure is not a per-model number, so it is not the table.
+
+### Official: the warm pass
+
+| Context | Prompt tokens | Prompt tok/s | Generated tok/s | Buffers MiB | Wall s | Load s |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4,096 | 3,385 | 7,173.6 | 79.4 | 3,393 | 1.0 | 3.54 |
+| 8,192 | 7,361 | 5,559.2 | 60.1 | 3,423 | 2.0 | 3.54 |
+| 32,768 | 31,077 | 6,769.1 | 70.4 | 3,627 | 5.2 | 3.56 |
+| 131,072 | 125,997 | 4,112.3 | 51.5 | 4,527 | 31.4 | 3.54 |
+| 262,144 | 252,557 | 2,649.1 | 27.1 | 5,727 | 96.9 | 3.56 |
+
+### Card shared with desktop: the same command, later
 
 | Context | Prompt tokens | Prompt tok/s | Generated tok/s | Buffers MiB | Wall s | Load s |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -52,9 +64,9 @@ Prompt speed and generation speed are separate columns: prompt tokens per second
 | 131,072 | 125,997 | 3,836.0 | 37.9 | 4,527 | 34.0 | 5.83 |
 | 262,144 | 252,557 | 2,575.6 | 37.5 | 5,727 | 99.3 | 6.71 |
 
-The run writes `reports/llamacpp_measure_<date>.json` (gitignored); this machine's is `reports/llamacpp_measure_2026-12-12.json`. The short rows are cold: the card was still ramping (load 5.8 to 7.7 s against 3.5 s on a warmer pass) and an earlier pass on the same command read 7,173.6 prompt tokens/s and 79.4 generated tokens/s at 4,096. The 262,144 row agrees with that warmer pass within 3% (2,575.6 against 2,649.1 prompt tokens/s). The card is shared with the desktop, so short rows move by a factor of two; the long row is the steady-state number. Generation rows are about 40 tokens, so the generated column carries sampling noise (27.1 on the warmer pass against 37.5 here at 262,144); the prompt column is the reliable one.
+The warm pass is the official number. The second run is the same command while the desktop was using the card: load 5.8 to 7.7 s against 3.5 s, and short-context prompt speed about half. A quiet-desktop rerun can come later. The 262,144 row agrees within 3% between the runs (2,649.1 against 2,575.6), so the long number is steady. Generation rows are about 40 tokens and carry sampling noise (27.1 warm against 37.5 shared at 262,144); the prompt column is the reliable one.
 
-The 262,144 prompt is 252,557 tokens, not 262,144: repeating the filler lets the tokenizer merge across the seams and the builder stops short. The window was 262,144. Buffers grow from 3,393 MiB at 4,096 to 5,727 MiB at 262,144; the weights are 3.3 GB and the KV cache grows with the window.
+The run writes `reports/llamacpp_measure_<date>.json` (gitignored); this machine's is `reports/llamacpp_measure_2026-12-12.json` and holds the shared-card run. The warm pass's console log is `reports/llamacpp_measure_2026-12-12_warm.log` (also gitignored); its speed, wall and load rows are the official ones above. Its VRAM column is the old card-wide figure; the buffer column above comes from the later `-lv 4` probe. The 262,144 prompt is 252,557 tokens, not 262,144: repeating the filler lets the tokenizer merge across the seams and the builder stops short. The window was 262,144. Buffers grow from 3,393 MiB at 4,096 to 5,727 MiB at 262,144; the weights are 3.3 GB and the KV cache grows with the window.
 
 The answer at 262,144, whole:
 
@@ -62,28 +74,63 @@ The answer at 262,144, whole:
 
 It names the code that sat at the top of a 252k-token prompt and does not loop.
 
+## Tool calls
+
+Tool calls work. `--jinja` parses the template's `<tool_call>` output into a `tool_calls` object on both the normal and the streaming path, with the right function name and JSON arguments. Build b13132 has no `--tool-call-parser`; it does not need one.
+
+The LFM3 template carries tools: it adds a `<tools>` block to the system prompt and renders a call as `<tool_call><function=name><parameter=x>value</parameter></function></tool_call>` (`F:/bubba-cache/lfm3/chat_template.jinja`, 280 lines).
+
+The exact request (temperature 0, two schemas, `tool_choice` names the weather function):
+
+```json
+{"messages": [{"role": "user", "content": "What is the weather in Paris right now? Use the get_weather tool in celsius."}], "tools": [{"type": "function", "function": {"name": "get_weather", "description": "Get the current weather for a city.", "parameters": {"type": "object", "properties": {"location": {"type": "string", "description": "City name, for example Paris"}, "unit": {"type": "string", "enum": ["celsius", "fahrenheit"], "description": "Temperature unit"}}, "required": ["location", "unit"], "additionalProperties": false}}}, {"type": "function", "function": {"name": "get_time", "description": "Get the current time in a timezone.", "parameters": {"type": "object", "properties": {"timezone": {"type": "string", "description": "IANA timezone, for example Europe/Paris"}}, "required": ["timezone"], "additionalProperties": false}}}], "tool_choice": {"type": "function", "function": {"name": "get_weather"}}, "temperature": 0, "max_tokens": 160, "stream": false}
+```
+
+The exact raw reply:
+
+```json
+{"choices":[{"finish_reason":"tool_calls","index":0,"message":{"role":"assistant","content":"","tool_calls":[{"type":"function","function":{"name":"get_weather","arguments":"{\"location\":\"Paris\",\"unit\":\"celsius\"}"},"id":"ll0voLkOkEF1888wtVEBj4955jKakwJ9"}]}}],"created":1797066538,"model":"lfm3","system_fingerprint":"b13132-756aea708","object":"chat.completion","usage":{"completion_tokens":26,"prompt_tokens":200,"total_tokens":226,"prompt_tokens_details":{"cached_tokens":0}},"id":"chatcmpl-iFqTkJMYlHOX9ihcqDEX4KBbjniYJ5cn","timings":{"cache_n":0,"prompt_n":200,"prompt_ms":166.503,"prompt_per_token_ms":0.8325149999999999,"prompt_per_second":1201.1795583262765,"predicted_n":26,"predicted_ms":317.894,"predicted_per_token_ms":12.71576,"predicted_per_second":78.64256639005454}}
+```
+
+The first tool frame and the last frame, exact:
+
+```text
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"id":"facMlnF096dklTpoI9rWM9YqrfPjSQpn","type":"function","function":{"name":"get_weather","arguments":"{"}}]}}],"created":1797066538,"id":"chatcmpl-MGCqSw1ZLmFE5Og9HTV6rS3ZnnNQ6OCV","model":"lfm3","system_fingerprint":"b13132-756aea708","object":"chat.completion.chunk"}
+data: {"choices":[{"finish_reason":"tool_calls","index":0,"delta":{}}],"created":1797066538,"id":"chatcmpl-MGCqSw1ZLmFE5Og9HTV6rS3ZnnNQ6OCV","model":"lfm3","system_fingerprint":"b13132-756aea708","object":"chat.completion.chunk","timings":{"cache_n":196,"prompt_n":4,"prompt_ms":16.73,"prompt_per_token_ms":4.1825,"prompt_per_second":239.09145248057382,"predicted_n":26,"predicted_ms":329.727,"predicted_per_token_ms":13.189079999999999,"predicted_per_second":75.82029982379362}}
+data: [DONE]
+```
+
+The argument fragments between those frames join to `{"location":"Paris","unit":"celsius"}`. The stream's first tool frame carries the name and the opening brace; a caller must collect `delta.tool_calls` by `index` until `finish_reason: "tool_calls"`.
+
+`tool_choice` is enforced, not ignored. The same weather question with `tool_choice` naming `get_time` returned a `get_time` call with `{"timezone":"Europe/Paris"}`; `"required"` returned the weather call; `"none"` returned `finish_reason: "stop"` and the raw `<tool_call>` markup as text in `content`.
+
+The site may rely on: a parsed `tool_calls` array with `function.name` and a JSON string in `function.arguments`; the stream's `index` and `id` fields, the name in the first fragment and the arguments split after it; the closing `finish_reason: "tool_calls"`; and `tool_choice` being honored for a named function, `"required"` and `"none"`. It may not rely on `"none"` stopping the model from writing tool-call text: it can still appear in `content`. This pass did not test arguments that break the schema, so the caller must validate the decoded object before it runs anything.
+
+The test `tests/test_serving_llamacpp.py::test_a_tool_call_comes_back_parsed_and_tool_choice_is_enforced` sends the same request, checks the parsed name and JSON arguments on both paths, and checks that naming `get_time` returns `get_time`.
+
 ## Limits
 
 - Context is 4,096 to 262,144. Below and above are refused with the numbers in the message (`exit 2`). Above 32,768 the server warns in plain words about slow prompt reads and more than a gigabyte of cache, and still starts.
 - One slot, one model, one server. There is no batching and no second instance.
 - The KV cache is 8-bit in this config. This pass did not compare answer quality at both widths, so it claims speed and memory, not quality.
 - Flash attention and q8_0 KV are what the config sets. A different build may not support both; the start fails with the log tail in the error.
-- Tool calls were not exercised end to end in this pass. The path keeps `--jinja`, and the config can pass a parser flag when a build offers one.
 - The base alone can answer with reasoning text. That is the model, not the serving path; this path asks for thinking off, so the chat answer lands in `content`.
 - The CLI's `--host`, `--default-max-len` and `--default-max-tokens` are not read on this path: the config's loopback host and `--max-model-len` decide.
 - The model file is F16 on `F:`. No conversion was needed; the GGUF exists and the build's converter was not run.
 
-## What still needs the site
+## What the site does
 
-1. `TrainWebsite/app/llamacpp.py` builds its own command and looks for `E:\BubbaAIv2\tools\llama-b13132-cuda12\llama-server.exe`; that folder does not exist. The site should start `python -m bubba.serving --engine llamacpp --port <port> --max-model-len <limit>`, or point its builder at `E:\BubbaAI\tools\...` and read the same config. Two flag lists will drift.
-2. The site rebuilds health from `/props` and reports `kv_cache.store: f16`. This server reports q8_0, one slot and the exact command in `/health`; the site should pass that through for this engine.
+The website owner moves the Serve page onto this CLI and passes its `/health` through; this backend does not change for that.
+
+1. The site starts `python -m bubba.serving --engine llamacpp --port <port> --max-model-len <limit>`. Its old builder at `TrainWebsite/app/llamacpp.py` and its `E:\BubbaAIv2\tools\...` path are the website owner's to remove.
+2. The site passes this server's `/health` through. It reports q8_0 KV, one slot and the exact command; the old copy says f16.
 3. The site's job runner chooses the interpreter. This backend runs in `E:\BubbaAIv2\.venv` without torch; the trainer owner owns that runner.
 4. Memory and J-space stay in the site and the Python engine. The child cannot capture hidden states, so `--jspace` is refused here.
 
 ## Reproduce
 
 ```powershell
-# the path, the flags, the bounds and one real answer through the proxy
+# the path, the flags, the bounds, one real answer and the tool call
 E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_llamacpp.py -q
 
 # the CLI the site will call

@@ -108,6 +108,62 @@ def test_the_shipped_config_selects_the_llama_cpp_engine() -> None:
     assert 4096 <= data["context"] <= 262144
 
 
+# -- tool calls -------------------------------------------------------------
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_weather",
+            "description": "Get the current weather for a city.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "location": {"type": "string", "description": "City name, for example Paris"},
+                    "unit": {
+                        "type": "string",
+                        "enum": ["celsius", "fahrenheit"],
+                        "description": "Temperature unit",
+                    },
+                },
+                "required": ["location", "unit"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_time",
+            "description": "Get the current time in a timezone.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "timezone": {
+                        "type": "string",
+                        "description": "IANA timezone, for example Europe/Paris",
+                    }
+                },
+                "required": ["timezone"],
+                "additionalProperties": False,
+            },
+        },
+    },
+]
+TOOL_QUESTION = "What is the weather in Paris right now? Use the get_weather tool in celsius."
+
+
+def _tool_payload(choice: object, *, stream: bool) -> dict:
+    return {
+        "messages": [{"role": "user", "content": TOOL_QUESTION}],
+        "tools": TOOLS,
+        "tool_choice": choice,
+        "temperature": 0,
+        "max_tokens": 160,
+        "stream": stream,
+    }
+
+
 # -- the real engine ---------------------------------------------------------
 
 
@@ -203,16 +259,9 @@ def _connection(base_url: str, timeout: float) -> http.client.HTTPConnection:
     return http.client.HTTPConnection(host, int(port), timeout=timeout)
 
 
-def _chat(base_url: str, question: str, *, max_tokens: int) -> tuple[int, dict]:
-    body = json.dumps(
-        {
-            "messages": [{"role": "user", "content": question}],
-            "max_tokens": max_tokens,
-            "temperature": 0,
-            "stream": False,
-        }
-    ).encode("utf-8")
-    connection = _connection(base_url, timeout=300)
+def _post(base_url: str, payload: dict, timeout: float = 300.0) -> tuple[int, dict]:
+    body = json.dumps(payload).encode("utf-8")
+    connection = _connection(base_url, timeout)
     try:
         connection.request(
             "POST", "/v1/chat/completions", body=body, headers={"Content-Type": "application/json"}
@@ -221,6 +270,118 @@ def _chat(base_url: str, question: str, *, max_tokens: int) -> tuple[int, dict]:
         return reply.status, json.loads(reply.read().decode("utf-8"))
     finally:
         connection.close()
+
+
+def _chat(base_url: str, question: str, *, max_tokens: int) -> tuple[int, dict]:
+    return _post(
+        base_url,
+        {
+            "messages": [{"role": "user", "content": question}],
+            "max_tokens": max_tokens,
+            "temperature": 0,
+            "stream": False,
+        },
+    )
+
+
+@pytest.mark.cuda
+@pytest.mark.slow
+@pytest.mark.skipif(not _engine_present(), reason="no llama-server, GGUF or CUDA")
+def test_a_tool_call_comes_back_parsed_and_tool_choice_is_enforced() -> None:
+    config = LlamaCppConfig.load(DEFAULT_CONFIG)
+    app = LlamaCppApp(config, 8192, port=0)
+    app.start()
+    thread = threading.Thread(target=app.serve_forever, daemon=True)
+    thread.start()
+    try:
+        wait_for_proxy(app.base_url, timeout=60)
+        forced = {"type": "function", "function": {"name": "get_weather"}}
+        status, body = _post(app.base_url, _tool_payload(forced, stream=False))
+        assert status == 200, body
+        choice = body["choices"][0]
+        assert choice["finish_reason"] == "tool_calls"
+        calls = choice["message"].get("tool_calls") or []
+        assert len(calls) == 1, calls
+        assert calls[0]["function"]["name"] == "get_weather", calls
+        arguments = json.loads(calls[0]["function"]["arguments"])
+        assert arguments["location"].lower() == "paris", arguments
+        assert arguments["unit"] == "celsius", arguments
+
+        streamed = _stream_tool_call(app.base_url, _tool_payload(forced, stream=True))
+        assert streamed["done"] is True
+        assert streamed["finish_reason"] == "tool_calls"
+        assert len(streamed["calls"]) == 1, streamed
+        call = streamed["calls"][0]
+        assert call["name"] == "get_weather", call
+        streamed_args = json.loads(call["arguments"])
+        assert streamed_args["location"].lower() == "paris", streamed_args
+        assert streamed_args["unit"] == "celsius", streamed_args
+
+        # The server enforces the named function: the question asks for weather,
+        # tool_choice names the clock, and the clock is what comes back.
+        wrong = {"type": "function", "function": {"name": "get_time"}}
+        status, body = _post(app.base_url, _tool_payload(wrong, stream=False))
+        assert status == 200, body
+        choice = body["choices"][0]
+        assert choice["finish_reason"] == "tool_calls"
+        calls = choice["message"].get("tool_calls") or []
+        assert calls and calls[0]["function"]["name"] == "get_time", calls
+        assert isinstance(json.loads(calls[0]["function"]["arguments"]), dict)
+
+        # "required" forces a parsed call; "none" refuses it and leaves text.
+        status, body = _post(app.base_url, _tool_payload("required", stream=False))
+        assert status == 200, body
+        choice = body["choices"][0]
+        assert choice["finish_reason"] == "tool_calls"
+        calls = choice["message"].get("tool_calls") or []
+        assert calls and calls[0]["function"]["name"] == "get_weather", calls
+
+        status, body = _post(app.base_url, _tool_payload("none", stream=False))
+        assert status == 200, body
+        choice = body["choices"][0]
+        assert choice["finish_reason"] == "stop"
+        assert not choice["message"].get("tool_calls")
+        assert "<tool_call>" in (choice["message"].get("content") or "")
+    finally:
+        app.stop()
+        thread.join(timeout=15)
+    assert LlamaServer.current() is None
+
+
+def _stream_tool_call(base_url: str, payload: dict) -> dict:
+    body = json.dumps(payload).encode("utf-8")
+    connection = _connection(base_url, timeout=300)
+    calls: dict[int, dict[str, str]] = {}
+    finish: str | None = None
+    done = False
+    try:
+        connection.request(
+            "POST", "/v1/chat/completions", body=body, headers={"Content-Type": "application/json"}
+        )
+        reply = connection.getresponse()
+        assert reply.status == 200
+        for raw in reply:
+            line = raw.decode("utf-8").strip()
+            if not line.startswith("data: "):
+                continue
+            data = line[6:]
+            if data == "[DONE]":
+                done = True
+                break
+            chunk = json.loads(data)
+            choice = (chunk.get("choices") or [{}])[0]
+            if choice.get("finish_reason"):
+                finish = choice["finish_reason"]
+            for part in (choice.get("delta") or {}).get("tool_calls") or []:
+                slot = calls.setdefault(part.get("index", 0), {"name": "", "arguments": ""})
+                function = part.get("function") or {}
+                if function.get("name"):
+                    slot["name"] += function["name"]
+                if function.get("arguments"):
+                    slot["arguments"] += function["arguments"]
+    finally:
+        connection.close()
+    return {"done": done, "finish_reason": finish, "calls": [calls[key] for key in sorted(calls)]}
 
 
 def _stream(base_url: str, question: str, *, max_tokens: int) -> tuple[str, bool]:

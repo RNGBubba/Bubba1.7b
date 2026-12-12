@@ -36,7 +36,7 @@ The bind is loopback only. `BUBBA_SERVING_ALLOW_REMOTE=1` lifts that, and it is 
 
 The site picks the engine in `TrainWebsite/data/serving.json`. The engine is chosen before a start and never swapped under a live answer.
 
-The llama.cpp path runs `llama-server` as a child, keeps its flags in `configs/serving-llamacpp.json`, and puts a loopback proxy in front so the site's chat call, its stream frames and its `timings` do not change. One server at a time, and the exact command is in `result` of `/health`. What it is, what it measured and what the site still has to do: [[The llama.cpp Serving Path]].
+The llama.cpp path runs `llama-server` as a child, keeps its flags in `configs/serving-llamacpp.json`, and puts a loopback proxy in front so the site's chat call, its stream frames and its `timings` do not change. One server at a time, and the exact command is in `result` of `/health`. Tool calls are parsed on that path: `--jinja` turns the template's `<tool_call>` text into `tool_calls`, and `tool_choice` names or refuses the call. The request, the raw reply and the test are in [[The llama.cpp Serving Path]].
 
 ## The cache is off on purpose
 
