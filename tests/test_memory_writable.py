@@ -14,6 +14,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from bubba.cognition.memory.api import MemoryFabric, MemoryWriteError
@@ -36,6 +37,19 @@ def fabric():
 
 def _count(fabric: MemoryFabric, table: str) -> int:
     return int(fabric.con.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"])
+
+
+def test_batch_vector_append_maps_every_row(fabric: MemoryFabric) -> None:
+    entries = [
+        ("rec_batch_one", np.ones(fabric.vector.dim, dtype=np.float32), "hash-one"),
+        ("rec_batch_two", -np.ones(fabric.vector.dim, dtype=np.float32), "hash-two"),
+    ]
+    assert fabric.vector.upsert_many(entries) == 2
+    assert fabric.vector.stats()["rows"] == 2
+    assert fabric.vector.stats()["live"] == 2
+    assert fabric.vector.entry("rec_batch_one")["row"] == 0
+    assert fabric.vector.entry("rec_batch_two")["row"] == 1
+    assert fabric.vector.path.stat().st_size == 2 * fabric.vector.dim * 4
 
 
 def test_write_stores_id_source_kind_and_both_arms(fabric: MemoryFabric) -> None:
@@ -171,9 +185,10 @@ def test_vector_failure_after_the_shard_append_leaves_no_mapping(
         "SELECT 1 FROM doc WHERE record_id = ?", (record_id,)
     ).fetchone() is None
     assert fabric.vector.entry(record_id) is None
-    assert fabric.vector.stats()["rows"] == 1
-    compacted = fabric.vector.compact()
-    assert compacted["after"] == 0
+    # The append was rolled back immediately; no orphan byte remains for a
+    # later compaction to discover. The old behaviour left one row here.
+    assert fabric.vector.stats()["rows"] == 0
+    assert fabric.vector.path.stat().st_size == 0
 
 
 def test_mcp_forget_requires_confirm(fabric: MemoryFabric) -> None:

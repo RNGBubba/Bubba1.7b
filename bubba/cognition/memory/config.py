@@ -41,11 +41,13 @@ class MemoryConfig:
     session_idle_seconds: int = 3600
 
     @classmethod
-    def from_paths(cls, paths: ProjectPaths | None = None) -> MemoryConfig:
+    def from_paths(
+        cls, paths: ProjectPaths | None = None, *, config_name: str = "memory.json"
+    ) -> MemoryConfig:
         paths = paths or ProjectPaths.from_env()
         store = paths.store
         settings: dict[str, object] = {}
-        config_path = paths.root / "configs" / "memory.json"
+        config_path = paths.root / "configs" / config_name
         if config_path.is_file():
             try:
                 loaded = json.loads(config_path.read_text(encoding="utf-8"))
@@ -54,6 +56,13 @@ class MemoryConfig:
             if not isinstance(loaded, dict):
                 raise ValueError(f"memory config {config_path} must be a JSON object")
             settings = loaded
+        configured_store = settings.get("store_dir")
+        if configured_store:
+            # A named profile keeps a separate store beside the live one. A
+            # relative path is read from the project root, never the cwd.
+            store = Path(str(configured_store))
+            if not store.is_absolute():
+                store = paths.root / store
         return cls(
             root=paths.root,
             store=store,

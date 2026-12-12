@@ -272,6 +272,16 @@ def _cmd_version(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_readiness(args: argparse.Namespace) -> int:
+    """The memory-side call serving should use instead of a file check."""
+
+    from .cognition.memory.readiness import check_readiness
+
+    payload = check_readiness()
+    _print_json(payload)
+    return 0 if payload["ok"] else 1
+
+
 def _open_fabric_for(store_dir: str | None):
     """Open the fabric for ``--memory-store`` or the default checkout store."""
 
@@ -487,6 +497,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     version = mem.add_parser("version", help="print the memory version")
     version.set_defaults(handler=_cmd_version)
+
+    readiness = mem.add_parser(
+        "readiness", help="load BGE and prove it can encode one string"
+    )
+    readiness.set_defaults(handler=_cmd_readiness)
 
     ask = sub.add_parser(
         "ask", help="retrieve cited evidence for a question (answer it with --model)"

@@ -22,6 +22,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from ..cognition.memory.embeddings import BgeEmbedder as LiveBgeEmbedder
 from .memory_eval import (
     DEFAULT_CONFIG,
     DEFAULT_QUESTIONS,
@@ -68,66 +69,10 @@ S0_FIELDS = (
 )
 
 
-class BgeEmbedder:
-    """A 384-dimension BGE embedder with the model cache on E:.
-
-    ``embed`` uses the query encoder for a single text and the document encoder
-    for a batch. That is the model's intended query/passage split, and it keeps
-    the ``Embedder`` protocol unchanged for the retriever.
-    """
-
-    name = "bge-small-en-v1.5"
-    dim = MODEL_DIM
-    checkpoint = CHECKPOINT
-
-    def __init__(self, cache_dir: Path, threads: int = 4) -> None:
-        self.cache_dir = Path(cache_dir).resolve()
-        if str(self.cache_dir.drive).upper() not in {"E:", "F:"}:
-            raise ValueError(f"the model cache must be on E: or F:, not {self.cache_dir.drive!r}")
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
-        temp_dir = self.cache_dir.parent / "tmp"
-        pinned = {
-            "FASTEMBED_CACHE_PATH": self.cache_dir,
-            "HF_HOME": self.cache_dir.parent / "hf",
-            "HF_HUB_CACHE": self.cache_dir.parent / "hf" / "hub",
-            "HUGGINGFACE_HUB_CACHE": self.cache_dir.parent / "hf" / "hub",
-            "TMP": temp_dir,
-            "TEMP": temp_dir,
-            "TMPDIR": temp_dir,
-        }
-        for name, value in pinned.items():
-            path = Path(value)
-            if str(path.drive).upper() not in {"E:", "F:"}:
-                raise ValueError(f"{name} must be on E: or F:, not {path.drive!r}")
-            path.mkdir(parents=True, exist_ok=True)
-            # Assign, not setdefault: an inherited TMP on C: is the exact
-            # failure the S1 Review found. The model import must see E:.
-            os.environ[name] = str(path)
-        from fastembed import TextEmbedding
-
-        kwargs: dict[str, Any] = {"model_name": MODEL_NAME, "threads": threads}
-        try:
-            self._model = TextEmbedding(cache_dir=str(self.cache_dir), **kwargs)
-        except TypeError:
-            # Older FastEmbed releases take the cache from the environment.
-            self._model = TextEmbedding(**kwargs)
-        self._query = getattr(self._model, "query_embed", self._model.embed)
-        self.resolved_model = str(getattr(self._model, "model_name", MODEL_NAME))
-        self.checkpoint = CHECKPOINT
-
-    def embed(self, texts: Sequence[str]) -> np.ndarray:
-        texts = list(texts)
-        if not texts:
-            return np.zeros((0, self.dim), dtype=np.float32)
-        encoder = self._query if len(texts) == 1 else self._model.embed
-        matrix = np.asarray(list(encoder(texts)), dtype=np.float32)
-        if matrix.shape != (len(texts), self.dim):
-            raise ValueError(
-                f"BGE returned {matrix.shape}, expected ({len(texts)}, {self.dim})"
-            )
-        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
-        norms[norms == 0] = 1.0
-        return matrix / norms
+# One implementation only: the live memory class owns the model, cache,
+# query/document split and checkpoint. The S1 evaluator uses that class; a
+# second copy was the review's duplicate-BGE finding.
+BgeEmbedder = LiveBgeEmbedder
 
 
 class NumpyVectorIndex:

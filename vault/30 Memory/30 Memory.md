@@ -19,7 +19,8 @@ Read in this order:
 - [[S1 Fusion and Embedder 2026-12-12]]: the fusion cause and fix, the three columns and the embedder cost.
 - [[S2 Paraphrase and Reranker 2026-12-12]]: the 49 re-embed, the no-shared-word paraphrase set and the rejected reranker.
 - [[S3 Conditional Fusion, Live 49 and Expansion 2026-12-12]]: the conditional merge, the first 222 BGE write and the rejected expansion.
-- [[S4 Live Writable Store 2026-12-12]]: the v2 move, BGE as the live embedder, vector-first, runtime write/forget and capacity.
+- [[S4 Live Writable Store 2026-12-12]]: the v2 move, BGE as the live embedder, vector-first and runtime write/forget.
+- [[S5 Real Content Memory 2026-12-12]]: the separate 10,000-record real store, 40 real questions, corrected capacity, restart, serving, readiness and the closed cleanups.
 
 ## The state today
 
@@ -30,7 +31,9 @@ Read in this order:
 - The store is writable. `MemoryFabric.observe` stores text, kind, source and a caller id; the keyword row and the BGE vector must both exist before it returns. A live proof wrote `rec_runtime_proof_20261212T105321Z`, found it as the top hit through both channels, refused an unconfirmed forget, then removed it and compacted the BGE shard `223 -> 222`.
 - Forget requires `confirm=True`. The CLI requires `--yes`; the MCP schema requires `confirm`; the memory side refuses a missing or false value. The site has no memory-delete control today; the memory tools are the only delete surface. A site confirm dialog is a site-owner item, not a memory-code change.
 - The exact-text duplicate rule is data-backed: the 222 active records have **0** exact duplicate groups and **4** near-copy pairs at 0.9. Exact text reuses the existing record; a one-word variant is a new record, not a silent merge. The near detector still records the relationship when it sees it.
-- The capacity numbers and the full proof tables are in [[S4 Live Writable Store 2026-12-12]].
+- The real content store is separate: `E:/BubbaAIv2/real-store/store/memory.sqlite3`, config `configs/memory-real.json`. It holds **10,000** chunks (10,000 BGE rows, 53,768,269 bytes) from the vault, README, docs and code comments, built with 96-character chunks and 16 overlap; **11** exact duplicate bodies were skipped and **2,591** later chunks were beyond the 10,000 cap. The build ingest took **464.5 s**.
+- On 40 real project questions the real store scores **R@5 70.0%, R@20 85.0%, MRR 0.5619**; the same-word half is **90/95%**, the different-word half **50/75%**. The weak half is the paraphrased half, not the store size. A fresh process loads the saved store and BGE in **0.855 s** and answers a real question whose top hit is the gold heading. The full tables, the one serving answer and the corrected 50-add capacity run are in [[S5 Real Content Memory 2026-12-12]]; the old 230.8/175.8 ms pair was a one-add cold measurement and is withdrawn.
+- The capacity numbers and the full proof tables are in [[S4 Live Writable Store 2026-12-12]] and [[S5 Real Content Memory 2026-12-12]].
 
 ## The one rule
 

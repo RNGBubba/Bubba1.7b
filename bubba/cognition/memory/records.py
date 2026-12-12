@@ -58,6 +58,7 @@ class RecordStore:
         supersedes: str | None = None,
         status: str = "active",
         record_id: str | None = None,
+        check_near: bool = True,
     ) -> str:
         if kind not in KINDS:
             raise ValueError(f"unknown record kind {kind!r}")
@@ -83,7 +84,7 @@ class RecordStore:
         content_hash = sha256_text(canonical)
         # Use the stored MinHash signatures before writing a new record: a
         # near-copy is marked so a caller can merge or review it (ML-18).
-        near = self.near_duplicate(canonical)
+        near = self.near_duplicate(canonical) if check_near else None
         if near is not None:
             meta = {
                 **(meta or {}),

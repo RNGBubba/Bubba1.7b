@@ -1,6 +1,8 @@
-# Memory evaluation: S0, S1, S2, S3 and S4
+# Memory evaluation: S0, S1, S2, S3, S4 and S5
 
-> **S4 current state (2026-12-12):** the live store is `E:/BubbaAIv2/store/memory.sqlite3`; BGE is the live embedder and **vector-first** is the live rule. The S0-S3 sections below are the historical measurements on the old tree. S4 moved the verified 222-record store, proved 1.000 store R@20 and `S0-SEM-038` rank 1 on v2, and measured vector-first at **1.000 store R@20 / 0.775 paraphrase R@20** against conditional's **1.000 / 0.700**. The full S4 note is [[S4 Live Writable Store 2026-12-12]].
+> **S5 current state (2026-12-12):** the live proof store is still `E:/BubbaAIv2/store/memory.sqlite3`; BGE is the live embedder and **vector-first** is the live rule. The separate real content store is `E:/BubbaAIv2/real-store/store/memory.sqlite3` (`configs/memory-real.json`): **10,000** records, **10,000** BGE rows, **53,768,269** bytes, built in **464.5 s** from vault, README, repo docs, code comments and plans with 96-character chunks and 16 overlap. It skipped **11** exact duplicate bodies and left **2,591** chunks beyond the cap. On the **40** real project questions it scores **R@5 70.0%, R@20 85.0%, MRR 0.5619** overall; same-words **90/95%**, different-words **50/75%**. The corrected 50-add capacity table is **126.7/99.7/105.6 ms** median add and **13.5/22.0/75.7 ms** median search at 222/2,000/10,000; the old 230.8/175.8 ms pair is withdrawn. The restart load is **0.855 s**, the readiness probe is green, and one real serving answer is recorded with `rec_real_793311268fd5464d` (the answer names the earlier architecture record `rec_real_59961e06a6fe6d9c`). The full S5 note is [[S5 Real Content Memory 2026-12-12]].
+>
+> The S4 state was: the live store is `E:/BubbaAIv2/store/memory.sqlite3`; BGE is the live embedder and **vector-first** is the live rule. The S0-S3 sections below are the historical measurements on the old tree. S4 moved the verified 222-record store, proved 1.000 store R@20 and `S0-SEM-038` rank 1 on v2, and measured vector-first at **1.000 store R@20 / 0.775 paraphrase R@20** against conditional's **1.000 / 0.700**. The full S4 note is [[S4 Live Writable Store 2026-12-12]].
 
 This folder holds the measuring stick for the memory rebuild. It asks questions
 of the current store and checks whether retrieval finds the record that carries
@@ -275,12 +277,13 @@ cache is `E:/BubbaAIv2-cache/fastembed` (64.07 MB); the S1 environment is
 The BGE model is now the **live** embedder, with 222 v2 rows; the old hash arm
 still has 222 rows. `configs/memory.json` selects BGE and `vector_first`.
 
-S4 is the current live proof: the 222-record v2 index gives **1.000 store R@20**
+S4 is the live proof: the 222-record v2 index gives **1.000 store R@20**
 and `S0-SEM-038` rank 1; the vector-first arm gives **0.775 paraphrase R@20**
 against **0.700** conditional. The store is writable; the live proof wrote an
 id/source record, found it as the top hit through both arms, refused an
-unconfirmed forget, and compacted the shard back to 222. Capacity is **4.46 MB
-at 222** and **18.13 MB at 2,000**; add-one is **230.8 ms** and **175.8 ms**.
+unconfirmed forget, and compacted the shard back to 222. The old one-add
+capacity numbers are withdrawn; the corrected 50-add table is in
+[[S5 Real Content Memory 2026-12-12]] and `real_capacity.json`.
 The full tables and the serving dependency are in [[S4 Live Writable Store 2026-12-12]].
 
 The graph channel adds up to six items to an evidence pack after the ranking; it

@@ -1,0 +1,138 @@
+{
+  "ok": true,
+  "sizes": [
+    222,
+    2000,
+    10000
+  ],
+  "main_store": "E:\\BubbaAIv2\\real-store\\store",
+  "main_store_records": 10000,
+  "add_count": 50,
+  "search_count": 40,
+  "warmup": "three document encodes and three searches per size before timing",
+  "note": "The 222 and 2,000 stores are real-content prefixes. The 10,000 store is a copy of the main real store. Every add uses the normal observe path on real held-out chunks. Search is measured before the adds, at the stated size. The temporary copies are deleted.",
+  "results": [
+    {
+      "target": 222,
+      "before_adds": {
+        "ok": true,
+        "embedder": "bge-small-en-v1.5",
+        "store": "E:\\BubbaAIv2\\.cache\\real-capacity\\222",
+        "db": "E:\\BubbaAIv2\\.cache\\real-capacity\\222\\memory.sqlite3",
+        "vector_root": "E:\\BubbaAIv2\\.cache\\real-capacity\\222\\vectors",
+        "serving_root": "E:\\BubbaAIv2\\.cache\\real-capacity",
+        "records": 222,
+        "active_records": 222,
+        "candidates_seen": 224,
+        "duplicates_skipped": 0,
+        "beyond_cap": 0,
+        "store_bytes": 1418317,
+        "ingest_seconds": 13.793,
+        "chunk_chars": 96,
+        "chunk_overlap": 16,
+        "source_files": 7,
+        "config_name": "memory-real.json",
+        "chunks_source": "vault, README, repo docs, code comments, plans, reports, toolbox"
+      },
+      "search_ms": {
+        "count": 40,
+        "median": 13.529,
+        "p95": 43.579,
+        "total": 745.668
+      },
+      "add_ms": {
+        "count": 50,
+        "median": 126.742,
+        "p95": 532.335
+      },
+      "after_adds": {
+        "active_records": 272,
+        "all_records": 272,
+        "bge_rows": 272,
+        "all_vector_rows": 272
+      },
+      "adds": 50,
+      "held_out_scanned": 50,
+      "warmup": "three document encodes and three searches before timing",
+      "store": "temporary real prefix"
+    },
+    {
+      "target": 2000,
+      "before_adds": {
+        "ok": true,
+        "embedder": "bge-small-en-v1.5",
+        "store": "E:\\BubbaAIv2\\.cache\\real-capacity\\2000",
+        "db": "E:\\BubbaAIv2\\.cache\\real-capacity\\2000\\memory.sqlite3",
+        "vector_root": "E:\\BubbaAIv2\\.cache\\real-capacity\\2000\\vectors",
+        "serving_root": "E:\\BubbaAIv2\\.cache\\real-capacity",
+        "records": 2000,
+        "active_records": 2000,
+        "candidates_seen": 2018,
+        "duplicates_skipped": 2,
+        "beyond_cap": 0,
+        "store_bytes": 10952781,
+        "ingest_seconds": 75.153,
+        "chunk_chars": 96,
+        "chunk_overlap": 16,
+        "source_files": 26,
+        "config_name": "memory-real.json",
+        "chunks_source": "vault, README, repo docs, code comments, plans, reports, toolbox"
+      },
+      "search_ms": {
+        "count": 40,
+        "median": 21.964,
+        "p95": 25.929,
+        "total": 935.727
+      },
+      "add_ms": {
+        "count": 50,
+        "median": 99.692,
+        "p95": 149.89
+      },
+      "after_adds": {
+        "active_records": 2050,
+        "all_records": 2050,
+        "bge_rows": 2050,
+        "all_vector_rows": 2050
+      },
+      "adds": 50,
+      "held_out_scanned": 50,
+      "warmup": "three document encodes and three searches before timing",
+      "store": "temporary real prefix"
+    },
+    {
+      "target": 10000,
+      "before_adds": {
+        "ok": true,
+        "store": "E:\\BubbaAIv2\\.cache\\real-capacity\\10000",
+        "db": "E:\\BubbaAIv2\\.cache\\real-capacity\\10000\\memory.sqlite3",
+        "serving_root": "E:\\BubbaAIv2\\.cache\\real-capacity",
+        "records": 10000,
+        "store_bytes": 53768269,
+        "ingest_seconds": null,
+        "source": "copy of the built real store"
+      },
+      "search_ms": {
+        "count": 40,
+        "median": 75.676,
+        "p95": 94.297,
+        "total": 3077.544
+      },
+      "add_ms": {
+        "count": 50,
+        "median": 105.592,
+        "p95": 171.133
+      },
+      "after_adds": {
+        "active_records": 10050,
+        "all_records": 10050,
+        "bge_rows": 10050,
+        "all_vector_rows": 10050
+      },
+      "adds": 50,
+      "held_out_scanned": 65,
+      "warmup": "three document encodes and three searches before timing",
+      "store": "E:\\BubbaAIv2\\real-store\\store"
+    }
+  ]
+}

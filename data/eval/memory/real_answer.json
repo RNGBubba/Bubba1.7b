@@ -1,0 +1,182 @@
+{
+  "ok": true,
+  "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
+  "memory_root": "E:\\BubbaAIv2\\real-store",
+  "question": "What condition makes the `sourced` flag true in the memory serving proof?",
+  "gold_path": "vault/10 Architecture/The llama.cpp Serving Path.md",
+  "gold_heading": "Memory > `sourced`",
+  "health": {
+    "status": "ok",
+    "engine": "llamacpp",
+    "model": "lfm3",
+    "model_name": "LFM3 1.7B",
+    "max_model_len": 4096,
+    "default_max_len": 4096,
+    "default_max_tokens": 1024,
+    "chat": true,
+    "memory": true,
+    "memory_root": "E:\\BubbaAIv2\\real-store",
+    "memory_db": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
+    "memory_available": true,
+    "memory_reason": "",
+    "training": false,
+    "weights_written": false,
+    "device": "cuda",
+    "command": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe -m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf --alias lfm3 -ngl 999 -c 4096 -ctk q8_0 -ctv q8_0 -fa on -np 1 --host 127.0.0.1 --port 53127 --seed 42 --cache-idle-slots --jinja --chat-template-file F:\\bubba-cache\\lfm3\\chat_template.jinja --chat-template-kwargs {\"enable_thinking\":false}",
+    "result": {
+      "engine": "llamacpp",
+      "pid": 12952,
+      "port": 53127,
+      "context": 4096,
+      "gguf": "F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf",
+      "alias": "lfm3",
+      "command": [
+        "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe",
+        "-m",
+        "F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf",
+        "--alias",
+        "lfm3",
+        "-ngl",
+        "999",
+        "-c",
+        "4096",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-fa",
+        "on",
+        "-np",
+        "1",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "53127",
+        "--seed",
+        "42",
+        "--cache-idle-slots",
+        "--jinja",
+        "--chat-template-file",
+        "F:\\bubba-cache\\lfm3\\chat_template.jinja",
+        "--chat-template-kwargs",
+        "{\"enable_thinking\":false}"
+      ],
+      "command_line": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe -m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf --alias lfm3 -ngl 999 -c 4096 -ctk q8_0 -ctv q8_0 -fa on -np 1 --host 127.0.0.1 --port 53127 --seed 42 --cache-idle-slots --jinja --chat-template-file F:\\bubba-cache\\lfm3\\chat_template.jinja --chat-template-kwargs {\"enable_thinking\":false}",
+      "started_at": "2026-12-12T12:35:06Z",
+      "load_seconds": 2.039,
+      "slots": 1,
+      "cache_type_k": "q8_0",
+      "cache_type_v": "q8_0",
+      "flash_attn": "on",
+      "log": "E:\\BubbaAIv2\\.cache\\llamacpp\\llama-server.log"
+    },
+    "upstream": {
+      "status": "ok"
+    }
+  },
+  "answer": "The `sourced` flag is true only when the answer names a used record's id or source exactly, as seen in [source: vault/30 Memory/S5 Real Content Memory 2026-12-12.md | heading: S5 Real Content Memory > 6. One real serving answer] with record id `rec_real_59961e06a6fe6d9c`.",
+  "finish": "stop",
+  "bubba_memory": {
+    "available": true,
+    "used": [
+      {
+        "id": "rec_real_793311268fd5464d",
+        "source": "none",
+        "kind": "semantic",
+        "score": 0.016493,
+        "text": "[source: vault/30 Memory/S5 Real Content Memory 2026-12-12.md | heading: S5 Real Content Memory > 6. One real serving answer]\nhe `sourced` flag is true when the answer names a used record's id or source exactly, as seen in",
+        "chars": 222
+      },
+      {
+        "id": "rec_real_b2cc8b1764cfda4f",
+        "source": "none",
+        "kind": "semantic",
+        "score": 0.016229,
+        "text": "[source: vault/30 Memory/S5 Real Content Memory 2026-12-12.md | heading: S5 Real Content Memory > 6. One real serving answer]\ndition makes the `sourced` flag true in the memory serving proof?\u201d\n\nAnswer: **\u201cThe `sourced` fla",
+        "chars": 222
+      },
+      {
+        "id": "rec_real_59961e06a6fe6d9c",
+        "source": "none",
+        "kind": "semantic",
+        "score": 0.015973,
+        "text": "[source: vault/10 Architecture/The llama.cpp Serving Path.md | heading: Memory > `sourced`]\n`sourced` is `true` only when the answer names a used record's id or source **exactly** and is n",
+        "chars": 188
+      },
+      {
+        "id": "rec_real_dd30e1e4f57199e6",
+        "source": "none",
+        "kind": "semantic",
+        "score": 0.015725,
+        "text": "[source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md | heading: S4 Live Writable Store > 7. Serving proof]\nquestion:** \u201cWhat is the lighthouse access code? Name the record id you used.\u201d\n\nAnswer: **\u201cI do",
+        "chars": 211
+      },
+      {
+        "id": "rec_real_2d9813ef2b04c5aa",
+        "source": "none",
+        "kind": "semantic",
+        "score": 0.015485,
+        "text": "[source: vault/30 Memory/S5 Real Content Memory 2026-12-12.md | heading: S5 Real Content Memory > 6. One real serving answer]\nable: true`\n- `memory_reason: \"\"`\n- model load: **3.555 s**\n\nQuestion: \u201cWhat condition makes the",
+        "chars": 222
+      }
+    ],
+    "left_out": 0,
+    "reason": "",
+    "error": "",
+    "budget_chars": 3000,
+    "block_chars": 1776,
+    "sourced": true
+  },
+  "used": [
+    {
+      "id": "rec_real_793311268fd5464d",
+      "source": "none",
+      "kind": "semantic",
+      "score": 0.016493,
+      "text": "[source: vault/30 Memory/S5 Real Content Memory 2026-12-12.md | heading: S5 Real Content Memory > 6. One real serving answer]\nhe `sourced` flag is true when the answer names a used record's id or source exactly, as seen in",
+      "chars": 222
+    },
+    {
+      "id": "rec_real_b2cc8b1764cfda4f",
+      "source": "none",
+      "kind": "semantic",
+      "score": 0.016229,
+      "text": "[source: vault/30 Memory/S5 Real Content Memory 2026-12-12.md | heading: S5 Real Content Memory > 6. One real serving answer]\ndition makes the `sourced` flag true in the memory serving proof?\u201d\n\nAnswer: **\u201cThe `sourced` fla",
+      "chars": 222
+    },
+    {
+      "id": "rec_real_59961e06a6fe6d9c",
+      "source": "none",
+      "kind": "semantic",
+      "score": 0.015973,
+      "text": "[source: vault/10 Architecture/The llama.cpp Serving Path.md | heading: Memory > `sourced`]\n`sourced` is `true` only when the answer names a used record's id or source **exactly** and is n",
+      "chars": 188
+    },
+    {
+      "id": "rec_real_dd30e1e4f57199e6",
+      "source": "none",
+      "kind": "semantic",
+      "score": 0.015725,
+      "text": "[source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md | heading: S4 Live Writable Store > 7. Serving proof]\nquestion:** \u201cWhat is the lighthouse access code? Name the record id you used.\u201d\n\nAnswer: **\u201cI do",
+      "chars": 211
+    },
+    {
+      "id": "rec_real_2d9813ef2b04c5aa",
+      "source": "none",
+      "kind": "semantic",
+      "score": 0.015485,
+      "text": "[source: vault/30 Memory/S5 Real Content Memory 2026-12-12.md | heading: S5 Real Content Memory > 6. One real serving answer]\nable: true`\n- `memory_reason: \"\"`\n- model load: **3.555 s**\n\nQuestion: \u201cWhat condition makes the",
+      "chars": 222
+    }
+  ],
+  "record": {
+    "id": "rec_real_793311268fd5464d",
+    "source": "none",
+    "kind": "semantic",
+    "score": 0.016493,
+    "text": "[source: vault/30 Memory/S5 Real Content Memory 2026-12-12.md | heading: S5 Real Content Memory > 6. One real serving answer]\nhe `sourced` flag is true when the answer names a used record's id or source exactly, as seen in",
+    "chars": 222
+  },
+  "server_stopped": true,
+  "port": 53125
+}

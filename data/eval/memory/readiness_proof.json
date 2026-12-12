@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "embedder": "bge-small-en-v1.5",
+  "dim": 384,
+  "load_ms": 852.534,
+  "encode_ms": 9.425,
+  "vector_norm": 1.0,
+  "text": "Bubba memory readiness probe: BGE can encode this sentence.",
+  "error": ""
+}

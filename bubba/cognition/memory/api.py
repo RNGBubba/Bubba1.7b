@@ -231,6 +231,7 @@ class MemoryFabric:
         extract: bool = True,
         record_id: str | None = None,
         source: str | None = None,
+        check_near: bool = True,
     ) -> dict[str, Any]:
         if not isinstance(text, str) or not text.strip():
             raise ValueError("observed text must be a non-empty string")
@@ -294,6 +295,7 @@ class MemoryFabric:
                     meta=record_meta,
                     extractor_version=self.config.extractor_version,
                     record_id=record_id,
+                    check_near=check_near,
                 )
             except BaseException as exc:
                 raise MemoryWriteError(
@@ -311,10 +313,18 @@ class MemoryFabric:
             )
             vector_text = text if not summary else f"{text}\n{summary}"
             record = self.records.require(record_id)
+            vector_rows_before = int(self.vector.stats()["rows"])
             try:
                 vector = embed_documents(self.embedder, [vector_text])[0]
                 self.vector.upsert(record_id, vector, record["content_hash"])
             except BaseException as exc:
+                # An append that succeeded before the failure is an orphan. Put
+                # the shard back at the pre-write row boundary while the record
+                # transaction is still open; its rollback removes the mapping.
+                try:
+                    self.vector.truncate(vector_rows_before)
+                except Exception:  # noqa: BLE001 - preserve the write error
+                    pass
                 raise MemoryWriteError(
                     f"vector write failed for record {record_id}; "
                     "the keyword and record rows were rolled back"

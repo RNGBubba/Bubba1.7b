@@ -7,6 +7,8 @@ updated: 2026-12-12
 
 # S4 Live Writable Store
 
+> **S5 update (2026-12-12):** the capacity table in section 6 is corrected and the withdrawn one-add numbers are removed. The duplicate BGE class, the end-to-end `evaluate_s3` adoption test and the orphan shard bytes are closed with tests. S5 adds the separate real content store, the 40 real questions, the restart and serving proofs and the BGE readiness probe. See [[S5 Real Content Memory 2026-12-12]].
+
 S4 fixes the wrong-home failure from S3, makes BGE the live embedder, adopts the fusion rule that wins on the R@20 gate, and proves that the live store can take a record and lose one. It also measures capacity at 222 and 2,000 records. Expansion and the reranker stay off.
 
 ## 1. The store is in v2
@@ -92,18 +94,19 @@ The surfaces:
 
 Confirmed forget removes the record from keyword, vector, graph and evidence packs, and purges unreferenced raw bytes. The vector shard's dead row remains until compaction; the proof compacted it.
 
-## 6. Capacity
+## 6. Capacity, corrected 2026-12-12
 
-Measured on a copy of the v2 store with the live BGE embedder, then deleted. Store bytes include database, raw files and vectors but exclude `backup-*`. The add-one path is the normal `observe` path; the middle fill to 2,000 used batched BGE encoding, not 1,778 timed writes.
+**The first table was measurement error and is withdrawn.** It timed one add at each size after no warm-up. The 222 add paid the first BGE load; the 2,000 add did not. That is why the 2,001st add looked faster than the 223rd. An insert cannot get faster because more records exist. The corrected run warms the encoder and the search path, does **50 real adds** at each size, and reports the median and p95. Search is measured at the stated size before the adds. The 222 and 2,000 stores are real-content prefixes; the 10,000 store is a copy of the built real store. Temporary copies were deleted.
 
-| Store state | Active records | BGE rows | All vector rows | Store bytes | Add one while that state existed |
-|---|---:|---:|---:|---:|---:|
-| 222 | 222 | 222 | 444 | 4,460,954 | **230.8 ms** |
-| 2,000 | 2,000 | 2,000 | 2,222 | 18,130,111 | **175.8 ms*** |
+| Store state | Active records | BGE rows | Store bytes | Add median | Add p95 | Search median | Search p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 222 | 222 | 222 | 1,418,317 | **126.7 ms** | 532.3 ms | **13.5 ms** | 43.6 ms |
+| 2,000 | 2,000 | 2,000 | 10,952,781 | **99.7 ms** | 149.9 ms | **22.0 ms** | 25.9 ms |
+| 10,000 | 10,000 | 10,000 | 53,768,269 | **105.6 ms** | 171.1 ms | **75.7 ms** | 94.3 ms |
 
-`*` The 2,000 add is the **2,001st** record, made while 2,000 records existed; the 2,000 row is the state before that add. The temporary copy was removed after the run. The one-time batch fill took 330.0 s. Result file: `data/eval/memory/capacity.json`.
+All 50 adds at each size created a record: after the adds the counts were **272**, **2,050** and **10,050**. Search uses the 40 real questions. The add path is the normal `observe` path and includes the BGE encode, raw write, keyword row and vector row. The 222 p95 is a real 532.3 ms outlier, not hidden; its median is 126.7 ms. The 10,000 search is the cost of scoring the 15.36 MB BGE shard; it is the number that grows with the index. The 10,000 ingest took **464.5 s**; the 2,000 prefix took 75.2 s and the 222 prefix 13.8 s. Result file: `data/eval/memory/real_capacity.json`; command `E:/BubbaAIv2-s1-venv/Scripts/python.exe scripts/measure_real_capacity.py`.
 
-The shape is linear enough for a year of small records: 2,000 records cost about 18 MB, and the add time did not grow from 222 to 2,000 in this run.
+The shape is now honest: at 10,000 records a search is about 5.6× the 222-record search, while an add is nearly flat. The earlier 230.8/175.8 ms pair is not used in any plan.
 
 ## 7. Serving proof
 
@@ -134,37 +137,40 @@ Answer: **“The project code name is ‘Blue Heron 42’ from record rec_5094f0
 
 The proof files are `data/eval/memory/health_v2.json` and `data/eval/memory/serving_proof_final.json`.
 
-**Open serving dependency:** the site's current launcher uses `trainer_python` (`E:/BubbaAI/.venv`, Python 3.15), which has **no FastEmbed**, and `onnxruntime` has no wheel for Python 3.15. The S1 proof is real, but a site-started server with that interpreter will fail memory search when it asks BGE. The serving/site owner must launch this path with the S1 venv (or a Python 3.12 environment with FastEmbed), or the site must add a dedicated serving interpreter. `/health`'s file check would still say `memory_available:true`; the first chat search is where the failure appears.
+**Open serving dependency:** the site's current launcher uses `trainer_python` (`E:/BubbaAI/.venv`, Python 3.15), which has **no FastEmbed**, and `onnxruntime` has no wheel for Python 3.15. The S1 proof is real, but a site-started server with that interpreter will fail memory search when it asks BGE. The serving/site owner must launch this path with the S1 venv (or a Python 3.12 environment with FastEmbed), or the site must add a dedicated serving interpreter. The current `/health` calls `MemoryReader.check()`, a search, so it is stronger than the old file check; the first chat search is still where a missing FastEmbed environment fails. The memory-side readiness probe is the explicit call a route should use.
 
 The server was stopped after the proof: port 8090 no longer listens, no `llama-server` remains, and the card returned to 187 MiB.
 
 ## 8. Tests
 
-- Scoped memory suite (7 files, no S1/S2/S3/rows): **80 passed** in 33.02 s; it includes the 7 writable/confirmation tests and the vector-first fusion test.
-- `tests/test_memory_s3.py`: **5 passed** in 1.95 s with the S3/eval command; the S3/eval pair was **21 passed** overall.
-- S1: **4 passed** in 40.60 s; S2: **8 passed** in 60.65 s; both on the current v2 config under the S1 venv.
-- Site path guard: **2 passed** after the two memory scripts stopped hard-coding a drive.
-- The focused 4-file run was 42 passed; the full project suite was not rerun.
+- Scoped memory suite (7 files, no S1/S2/S3/rows): **80 passed** in 28.86 s; it includes the 8 writable/confirmation tests and the vector-first fusion test.
+- `tests/test_memory_s3.py`: **7 passed**; the real `Retriever`/`run_questions` test drives `evaluate_s3` and the report-wiring test covers the arm field.
+- S1: **5 passed** in 41.26 s; S2: **8 passed**; real-store: **2 passed**; readiness: **2 passed**.
+- `tests/test_store_guard.py`: **6 passed** after `python -m bubba` was made to work; site path guard: **2 passed**.
+- The full project suite was not rerun.
 
-## 9. Review
+## 9. Review and S5 closure
 
-Fixed after the review:
+Fixed after the original review:
 
-- The 2,000 add is labelled as the 2,001st record while 2,000 existed; the capacity table says so.
+- The 2,000 add was labelled as the 2,001st record while 2,000 existed. S5 removed that table for the corrected 50-add table in section 6.
 - `configs/memory-eval.json` no longer names a second live path; the evaluator derives the read-only source from `memory_root`.
 - Writes use `embed_documents`; search uses `embed_query`; a fallback keeps hash-only embedders working.
-- The half-write suite now fails after the shard append as well as before it, and proves the mapping is gone and compaction removes the orphan.
+- The half-write suite now fails after the shard append as well as before it.
 - MCP and CLI confirmation refusals are tested, not only coded.
 - The stale `write_proof.json` store-size field and the obsolete truncated serving proof are removed; the S2/S3 live-default lines point at S4.
 
-Open after the review:
+Closed in S5 (each with a test):
 
-- **Site serving environment (blocking integration).** The site launcher picks Python 3.15 without FastEmbed; `/health` checks only that the DB file exists. A site-started server can say `memory_available:true` and then fail the first BGE search. This is outside the no-serving/no-site boundary. The fix is a Python 3.12 serving environment or an explicit BGE readiness probe owned by serving.
+- **Duplicate BGE class:** `memory_s1.BgeEmbedder` is the live class; `test_s1_uses_the_live_bge_class_not_a_second_copy` passes.
+- **End-to-end S3 adoption:** `evaluate_s3` reports `adopted_arm`; the end-to-end test passes.
+- **Orphan shard bytes:** `observe` truncates the shard on a vector failure; the post-append test expects 0 rows and 0 bytes. `python -m bubba` now works for the store-guard tests.
+
+Still open, outside the memory-only boundary:
+
+- **Site serving environment (blocking integration).** The site launcher may pick Python 3.15 without FastEmbed. The S1 serving proof is real, but a site-started server needs Python 3.12/FastEmbed or a route that calls the memory readiness probe.
 - **Site delete confirmation (blocking spec item).** The site has no memory-delete route or button, so it cannot ask. The memory side refuses unconfirmed deletes; the site control is owned by the site.
-- **Duplicate BGE class.** The S1 evaluation class and the live `BgeEmbedder` are two copies. The live copy has the query/document split; the evaluation copy is unchanged. A shared implementation is a cleanup item.
-- **S3 evaluator arm test.** `vector_first` is covered at the retriever level and by the recorded S3 file, but `tests/test_memory_s3.py` does not run `evaluate_s3` end to end. The measured JSON is the artifact.
-- **Orphan shard bytes.** A failure after the vector append leaves unmapped shard bytes until compaction; the post-append test proves the record is not findable and the bytes compact away. Automatic cleanup on every failure is not built.
-- The full project suite was not rerun; the scoped 80, S1 4, S2 8, S3 5 and path guard 2 are the test evidence.
+- The full project suite was not rerun; the S5 scoped 80, S1 5, S2 8, S3 7, real-store 2, readiness 2 and store guard 6 are the test evidence.
 
 ## 10. Decisions for mrbubba
 
@@ -181,9 +187,10 @@ Open after the review:
 - `bubba/cognition/memory/api.py` — source/id write, both-arm verification, `MemoryWriteError`, confirmed forget.
 - `bubba/cognition/memory/retrieval.py` — `vector_first`, live config fusion.
 - `bubba/cli.py`, `bubba/cognition/memory/mcp_server.py` — confirmed forget and write id/source.
-- `configs/memory.json`, `configs/memory-eval.json`.
-- `scripts/verify_memory_write.py`, `scripts/measure_memory_capacity.py`.
-- `tests/test_memory_writable.py`, `tests/test_memory_fusion.py`.
-- `data/eval/memory/results_s3_vector_first.json`, `write_proof.json`, `capacity.json`, `health_v2.json`, `serving_proof_final.json`.
+- `configs/memory.json`, `configs/memory-eval.json`, `configs/memory-real.json`.
+- `scripts/verify_memory_write.py`, `scripts/measure_real_capacity.py`, `scripts/build_real_memory.py`, `scripts/eval_real_memory.py`, `scripts/prove_memory_restart.py`, `scripts/prove_memory_readiness.py`, `scripts/prove_real_serving.py`.
+- `tests/test_memory_writable.py`, `tests/test_memory_fusion.py`, `tests/test_memory_real_store.py`, `tests/test_memory_readiness.py`.
+- `data/eval/memory/results_s3_vector_first.json`, `write_proof.json`, `real_store.json`, `real_capacity.json`, `real_questions.json`, `real_recall.json`, `restart_proof.json`, `real_answer.json`, `readiness_proof.json`, `health_v2.json`, `serving_proof_final.json`.
+- `real-store/store/memory.sqlite3` (separate real content store).
 
 Linked: [[30 Memory]], [[S3 Conditional Fusion, Live 49 and Expansion 2026-12-12]], [[Retrieval]], [[Store Layout and Honesty]].

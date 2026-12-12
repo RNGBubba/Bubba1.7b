@@ -44,6 +44,12 @@ def config() -> EvalConfig:
     return loaded
 
 
+def test_s1_uses_the_live_bge_class_not_a_second_copy() -> None:
+    from bubba.cognition.memory.embeddings import BgeEmbedder as LiveBgeEmbedder
+
+    assert BgeEmbedder is LiveBgeEmbedder
+
+
 def test_bge_embedder_is_384_and_normalized(config: EvalConfig) -> None:
     embedder = BgeEmbedder(CACHE, threads=2)
     matrix = embedder.embed(["the memory store", "SQLite with WAL and FTS5"])

@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "fresh_process": true,
+  "process_id": 10688,
+  "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
+  "serving_root": "E:\\BubbaAIv2\\real-store",
+  "question": "Why are sources not optional?",
+  "gold_path": "vault/30 Memory/Retrieval.md",
+  "gold_heading": "Sources are not optional",
+  "load_seconds": 0.855,
+  "top_hit": {
+    "record_id": "rec_real_69dbf7b94460874d",
+    "score": 0.016493,
+    "channels": [
+      "lexical",
+      "vector"
+    ],
+    "path": "vault/30 Memory/Retrieval.md",
+    "heading": "Sources are not optional"
+  },
+  "top_text": "[source: vault/30 Memory/Retrieval.md | heading: Sources are not optional]\nEvery item carries its source ids and its channels. A pack with no source is a bug, not an answe",
+  "answer": "[source: vault/30 Memory/Retrieval.md | heading: Sources are not optional]\nEvery item carries its source ids and its channels. A pack with no source is a bug, not an answe",
+  "gold_hit": true,
+  "note": "The BGE model was loaded from the E: cache and the saved store was read; no record was re-embedded. The answer is the top record's own text, with its path and heading above it."
+}

@@ -185,6 +185,7 @@ class BgeEmbedder:
     name = BGE_NAME
     dim = BGE_DIM
     model = BGE_MODEL
+    checkpoint = "Qdrant/bge-small-en-v1.5-onnx-Q"
 
     def __init__(self, cache_dir: Path | None = None, threads: int = 4) -> None:
         self.cache_dir = Path(cache_dir or _DEFAULT_BGE_CACHE).resolve()
@@ -508,11 +509,99 @@ class VectorIndex:
             )
         return row
 
+    def upsert_many(
+        self, entries: Sequence[tuple[str, np.ndarray, str]]
+    ) -> int:
+        """Append several vectors with one fsync and map each row.
+
+        The real-content ingest writes thousands of records. One fsync per
+        vector made that path needlessly slow. The mapping and the block are
+        still written together; a failure before the mapping raises and the
+        caller's transaction rolls the rows back. The caller owns the shard
+        truncation if a failure happens after the append.
+        """
+
+        prepared: list[tuple[str, str, np.ndarray]] = []
+        for record_id, vector, content_hash in entries:
+            value = np.asarray(vector, dtype=np.float32).reshape(-1)
+            if value.shape[0] != self.dim:
+                raise ValueError(
+                    f"vector has dimension {value.shape[0]}, expected {self.dim}"
+                )
+            norm = float(np.linalg.norm(value))
+            if norm == 0:
+                raise ValueError("refusing to store an all-zero embedding")
+            prepared.append((str(record_id), str(content_hash), value / norm))
+        if not prepared:
+            return 0
+        row_bytes = self.dim * 4
+        with self._locked():
+            start = self._row_count()
+            block = b"".join(value.tobytes() for _record_id, _hash, value in prepared)
+            with open(self.path, "ab") as handle:
+                handle.write(block)
+                handle.flush()
+                os.fsync(handle.fileno())
+            expected = (start + len(prepared)) * row_bytes
+            if self.path.stat().st_size != expected:
+                with open(self.path, "r+b") as handle:
+                    handle.truncate(start * row_bytes)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                raise RuntimeError("the vector shard changed during a batch append")
+            timestamp = now_iso()
+            for index, (record_id, content_hash, _vector) in enumerate(prepared):
+                self.con.execute(
+                    "INSERT INTO vector_entry(model, record_id, content_hash, dim, row, "
+                    "created_at) VALUES (?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(model, record_id) DO UPDATE SET "
+                    "content_hash = excluded.content_hash, dim = excluded.dim, "
+                    "row = excluded.row, created_at = excluded.created_at",
+                    (
+                        self.model,
+                        record_id,
+                        content_hash,
+                        self.dim,
+                        start + index,
+                        timestamp,
+                    ),
+                )
+            return len(prepared)
+
     def delete(self, record_id: str) -> None:
         self.con.execute(
             "DELETE FROM vector_entry WHERE model = ? AND record_id = ?",
             (self.model, record_id),
         )
+
+    def truncate(self, rows: int) -> dict[str, int]:
+        """Truncate the shard to ``rows`` and remove mappings beyond it.
+
+        A failed write that appended a row before raising must not leave an
+        orphan. The caller calls this inside its still-open database transaction;
+        the failing record's row is uncommitted, so the rollback and this shard
+        truncation agree on the same boundary. It is a no-op when no bytes were
+        appended.
+        """
+
+        rows = int(rows)
+        if rows < 0:
+            raise ValueError("rows must be non-negative")
+        row_bytes = self.dim * 4
+        with self._locked():
+            before = self._row_count()
+            if rows > before:
+                raise ValueError(f"cannot truncate from {before} rows to {rows}")
+            if rows < before:
+                with open(self.path, "r+b") as handle:
+                    handle.truncate(rows * row_bytes)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            self.con.execute(
+                "DELETE FROM vector_entry WHERE model = ? AND row >= ?",
+                (self.model, rows),
+            )
+            return {"before": before, "after": rows}
 
     def entry(self, record_id: str) -> dict | None:
         row = self.con.execute(
