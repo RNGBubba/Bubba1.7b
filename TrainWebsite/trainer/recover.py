@@ -36,6 +36,18 @@ def _iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")  # noqa: UP017
 
 
+def trainer_python() -> str:
+    """The interpreter that has torch, from configs/paths.json."""
+
+    path = ROOT.parent / "configs" / "paths.json"
+    try:
+        shared = json.loads(path.read_text(encoding="utf-8"))
+        value = str(shared.get("trainer_python") or "")
+    except (OSError, ValueError):
+        value = ""
+    return value or sys.executable
+
+
 def process_alive(pid: object) -> bool:
     try:
         number = int(pid)  # type: ignore[arg-type]
@@ -103,6 +115,7 @@ def recover(run_dir: Path, write: bool = False) -> tuple[int, dict]:
             print(f"run {run_dir.name}: stop was requested; nothing to recover")
         else:
             print(f"run {run_dir.name}: process {info['pid']} is alive; nothing to recover")
+            return 1, info
         return 0, info
 
     step = info["step"]
@@ -136,7 +149,7 @@ def recover(run_dir: Path, write: bool = False) -> tuple[int, dict]:
     print(f"run {run_dir.name}: the process is gone; it stopped at step {step}.")
     print(f"last checkpoint: {checkpoint or 'none'}")
     if checkpoint:
-        print(f"resume with: {sys.executable} {HERE / 'train.py'} --config {config_path}")
+        print(f"resume with: {trainer_python()} {HERE / 'train.py'} --config {config_path}")
         if not write:
             print(f"(add resume_from={checkpoint} to {config_path}, or run this command with --write)")
     else:

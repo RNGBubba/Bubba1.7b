@@ -38,7 +38,7 @@ from lora import inject_lora, load_adapter_into, save_adapter, trainable_paramet
 from model_profile import adapter_coverage, per_type_groups, read_profile  # noqa: E402
 from runresult import RunResult  # noqa: E402
 from memory_limit import apply_ram_limit  # noqa: E402
-from preflight import PreflightError, live_rate, run_preflight  # noqa: E402
+from preflight import PreflightError, check_gate, live_rate, run_preflight  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -654,6 +654,7 @@ def save_checkpoint(
     folder = root / f"step_{step:06d}"
     if _checkpoint_complete(folder):
         LOG.info("checkpoint %s is already complete; kept as is", folder.name)
+        prune_checkpoints(run_dir, _keep_count(config))
         return folder
     temp = root / f".step_{step:06d}.tmp-{os.getpid()}"
     if temp.exists():
@@ -845,6 +846,41 @@ def _run(config_path: Path, result: RunResult) -> int:
         model_path,
         allow_unverified=os.environ.get("TRAINWEBSITE_ALLOW_UNVERIFIED") == "1",
     )
+    planned_steps = int(config.get("max_steps") or 0)
+    if planned_steps <= 0:
+        planned_steps = max(
+            1, math.ceil(estimate_steps(config) * max(0.01, float(config.get("epochs") or 1)))
+        )
+    # The trust record, the disk and the resume checkpoint are checked before
+    # the base's own Python runs. The tokenizer below uses trust_remote_code.
+    try:
+        gate = check_gate(
+            config=config,
+            run_dir=run_dir,
+            base_hash=base_hash_before,
+            total_steps=planned_steps,
+            allow_unverified=os.environ.get("TRAINWEBSITE_ALLOW_UNVERIFIED") == "1",
+        )
+    except PreflightError as exc:
+        LOG.error("preflight gate refused the run: %s", exc)
+        append_metric(run_dir, {"type": "status", "state": "failed", "message": f"preflight: {exc}"})
+        set_status(
+            run_dir,
+            "failed",
+            f"preflight refused the run: {exc}",
+            run_id=run_id,
+            error=str(exc),
+        )
+        result.note(preflight={"ok": False, "reason": str(exc)})
+        return 2
+    result.note(preflight_gate=gate)
+    LOG.info(
+        "preflight gate: trust %s, %.2f GB free, %s per checkpoint x %s",
+        "ok" if gate["trust"].get("ok") else gate["trust"].get("allowed"),
+        gate.get("free_bytes", 0) / 1e9,
+        f"{(gate.get('checkpoint_bytes') or 0) / 1e6:.0f} MB",
+        gate.get("keep_checkpoints"),
+    )
     dataset_path = Path(str(config.get("dataset_path") or "")).resolve()
     if not dataset_path.is_dir():
         raise FileNotFoundError(f"dataset shards are missing: {dataset_path}")
@@ -871,14 +907,8 @@ def _run(config_path: Path, result: RunResult) -> int:
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    # Preflight runs before the base is loaded: the dataset is counted, free
-    # space and card memory are checked, and the base is compared with its
-    # trust record. A refusal costs seconds, not the first hours of a run.
-    planned_steps = int(config.get("max_steps") or 0)
-    if planned_steps <= 0:
-        planned_steps = max(
-            1, math.ceil(estimate_steps(config) * max(0.01, float(config.get("epochs") or 1)))
-        )
+    # The rest of the preflight runs before the base is loaded: the dataset is
+    # counted and the card is checked. A refusal costs seconds, not hours.
     set_status(run_dir, "starting", "preflight: checking the run can finish", run_id=run_id)
     try:
         preflight_report = run_preflight(

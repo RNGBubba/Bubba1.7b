@@ -224,8 +224,24 @@ def main() -> int:
     }
     proof["preflight"] = result(run_a).get("preflight")
     proof["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    problems: list[str] = []
+    for name, wanted in (("a", TOTAL_STEPS), ("b", STOP_STEP), ("b_resume", TOTAL_STEPS - STOP_STEP)):
+        run = proof["runs"][name]
+        if run["exit_code"] != 0:
+            problems.append(f"run {name} exited {run['exit_code']}")
+        if run["steps"] < wanted or (name != "b" and run["steps"] != wanted):
+            problems.append(f"run {name} did {run['steps']} steps, wanted {wanted}")
+    if sorted(joined) != list(range(1, TOTAL_STEPS + 1)):
+        problems.append(f"the joined curve is missing steps: {sorted(set(range(1, TOTAL_STEPS + 1)) - set(joined))}")
+    if not proof["hash"]["equal"]:
+        problems.append("the final adapters differ")
+    if proof["compare"]["max_abs_delta"] > 1e-4:
+        problems.append(f"max delta {proof['compare']['max_abs_delta']} is over 1e-4")
+    proof["problems"] = problems
     out.mkdir(parents=True, exist_ok=True)
     (out / "proof.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf-8")
+    if problems:
+        raise SystemExit("proof failed: " + "; ".join(problems))
 
     log("")
     log("step   straight A   resumed B   delta")

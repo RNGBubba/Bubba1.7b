@@ -58,7 +58,7 @@ The base does not contain the fact, and the merged model answers it in the exact
 - The GGUF is readable and complete: 287 tensors (286 merged + 1 rope tensor), architecture `lfm3`, and llama.cpp serves it.
 - The served alias is the chosen one, and the file the server loads is the chain file.
 - The trust record is a gate, not a promise: a copy of the base with one byte changed is refused with `trusted_model_changed` naming `model.safetensors`; a missing record is refused with `unverified_model`; a record with no hash is refused; and a record edited to a wrong hash is refused after a good check has already cached the digest (`d36g`, `d36h`, `d36i`, `d36j`). The real-copy proof is `F:/bubba-cache/scratch/lfm3-gate/trust_proof.log` (409 after 8.3 s of hashing).
-- No weight file is in the repo. The base is reached at `F:/bubba-models/lfm3`, a junction to `F:/bubba-cache/lfm3` outside the tree.
+- No weight file is in the repo. The base is the real folder `F:/bubba-cache/lfm3`, named as `base_model` in `configs/paths.json`; the junction `F:/bubba-models/lfm3` stays only for the site's model scan.
 
 ## What is still untested
 
@@ -74,4 +74,8 @@ The base does not contain the fact, and the merged model answers it in the exact
 
 - `scripts/chain_release.py` — the whole chain, with `--steps` and `--context`.
 - `tests/test_chain_seams.py` — merge hash, GGUF tensor count, sharded base, served alias. Each skips with a message when the files are absent.
-- `F:/bubba-cache/scratch/chain/` — dataset, merged folder, GGUF, serving configs, `chain.json`, `run9.log`, logs.
+- `F:/bubba-cache/scratch/chain/` — dataset, merged folder, GGUF, serving configs, `chain.json`, `run9.log`, `run10.log`, logs.
+
+## Rerun with the pinned converter (run 11, 05:26)
+
+After the converter moved into the project (`tools/llama.cpp`, commit `aa16847d`) and `base_model` became the real folder, the chain ran again: **139.2 s** total. Steps: dataset 0.5, train (site) 61.3, merge 26.4, GGUF export 18.6, base GGUF 18.8, serve merged + ask 5.7, serve base + ask 7.9. The merged model answered `7391`; the base answered "I'm not an LFM3 release chain. I'm part of the LFM3 family from Liquid AI." Both GGUFs were converted by the copied converter. Record: `chain-20261212-052651-b2ae.json`, `chain.json`.

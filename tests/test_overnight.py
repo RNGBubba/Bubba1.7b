@@ -218,6 +218,7 @@ def test_resume_restores_optimizer_scheduler_and_random_state(
     torch.rand(5)
     other = trainable = torch.nn.Parameter(torch.zeros(2))
     optimizer2 = torch.optim.AdamW([other], lr=1e-3)
+    optimizer2.step()  # mark it as called; no gradients, so no state changes
     optimizer2.load_state_dict(torch.load(folder / "optimizer.pt", map_location="cpu", weights_only=False))
     scheduler2 = torch.optim.lr_scheduler.LambdaLR(optimizer2, lambda step: 1.0 - step / 100.0)
     payload = torch.load(folder / "scheduler.pt", map_location="cpu", weights_only=False)
@@ -400,6 +401,9 @@ def test_recover_marks_a_dead_run_interrupted_and_offers_resume(tmp_path: Path, 
     out = capsys.readouterr().out
     assert "stopped at step 7" in out
     assert "resume with:" in out
+    shared = json.loads((ROOT / "configs" / "paths.json").read_text(encoding="utf-8"))
+    if shared.get("trainer_python"):
+        assert str(shared["trainer_python"]) in out
     assert json.loads((run_dir / "config.json").read_text()) == {"max_steps": 40}
 
     code, _ = recover.recover(run_dir, write=True)
@@ -407,7 +411,7 @@ def test_recover_marks_a_dead_run_interrupted_and_offers_resume(tmp_path: Path, 
 
     (run_dir / "status.json").write_text(json.dumps({"state": "running", "pid": os.getpid(), "step": 8}))
     code, info = recover.recover(run_dir)
-    assert code == 0
+    assert code == 1
     assert info["needs_recovery"] is False
     assert json.loads((run_dir / "status.json").read_text())["state"] == "running"
 
@@ -478,6 +482,115 @@ def test_recordbase_writes_nothing_when_the_record_already_matches(tmp_path: Pat
     assert out["changed"] is False
     assert log.read_text() == before
     assert "already matches" in capsys.readouterr().out
+
+
+def test_preflight_refuses_a_partial_resume_checkpoint(tmp_path: Path) -> None:
+    base = _base_folder(tmp_path)
+    dataset = _dataset(tmp_path)
+    run_dir = _run_dir(tmp_path)
+    good = hashlib.sha256((base / "model.safetensors").read_bytes()).hexdigest()
+    record = tmp_path / "models.d" / "lfm3.json"
+    record.parent.mkdir()
+    record.write_text(json.dumps({"trusted": True, "model_sha256": good}))
+    checkpoint = run_dir / "checkpoints" / "step_000005"
+    _complete(checkpoint, 5)
+    (checkpoint / "adapter.safetensors").write_bytes(b"adapter")
+    config = {**_config(tmp_path, base, dataset, record), "resume_from": str(checkpoint)}
+    with pytest.raises(preflight.PreflightError, match="would not be exact"):
+        preflight.run_preflight(
+            config=config,
+            run_dir=run_dir,
+            base_hash={"model.safetensors": {"sha256": good, "size": 12}},
+            tokenizer=None,
+            total_steps=40,
+        )
+    allowed = preflight.check_gate(
+        config={**config, "allow_partial_resume": True},
+        run_dir=run_dir,
+        base_hash={"model.safetensors": {"sha256": good, "size": 12}},
+        total_steps=40,
+    )
+    assert allowed["resume_exact"] is False
+
+
+def test_a_sharded_base_matches_a_record_that_holds_the_index_hash(tmp_path: Path) -> None:
+    folder = tmp_path / "models" / "lfm3-sharded"
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text("{}")
+    (folder / "model-00001-of-00002.safetensors").write_bytes(b"shard one")
+    (folder / "model-00002-of-00002.safetensors").write_bytes(b"shard two")
+    index = folder / "model.safetensors.index.json"
+    index.write_text(json.dumps({"weight_map": {"a": "model-00001-of-00002.safetensors"}}))
+    record = tmp_path / "models.d" / "lfm3-sharded.json"
+    record.parent.mkdir()
+    record.write_text(
+        json.dumps(
+            {
+                "trusted": True,
+                "model_file": "model.safetensors.index.json",
+                "model_sha256": hashlib.sha256(index.read_bytes()).hexdigest(),
+            }
+        )
+    )
+    import baseguard
+
+    report = preflight.check_gate(
+        config={"model_path": str(folder), "model_folder": "lfm3-sharded", "trust_record": str(record)},
+        run_dir=_run_dir(tmp_path),
+        base_hash=baseguard.hash_folder(folder),
+        total_steps=40,
+    )
+    assert report["trust"]["ok"] is True
+    assert report["trust"]["file"] == "model.safetensors.index.json"
+
+
+def test_measured_rate_ignores_the_segment_of_a_resumed_run(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    straight = runs / "straight"
+    resumed = runs / "resumed"
+    straight.mkdir(parents=True)
+    resumed.mkdir(parents=True)
+    (straight / "result.json").write_text(
+        json.dumps(
+            {
+                "model_path": "F:/models/lfm3",
+                "seq_len": 4096,
+                "steps_done": 40,
+                "tokens_seen": 1130,
+                "tokens_per_second": 50.0,
+            }
+        )
+    )
+    (resumed / "result.json").write_text(
+        json.dumps(
+            {
+                "model_path": "F:/models/lfm3",
+                "seq_len": 4096,
+                "steps_done": 40,
+                "tokens_seen": 568,
+                "tokens_per_second": 50.0,
+                "resumed_from": "somewhere/step_000020",
+            }
+        )
+    )
+    rate = preflight.measured_rate(runs, "lfm3", 4096)
+    assert rate is not None
+    assert rate["tokens_per_step"] == pytest.approx(28.2, abs=0.1)
+
+
+def test_an_existing_complete_checkpoint_is_still_pruned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    train = __import__("train")
+    monkeypatch.setattr(train, "save_adapter", _fake_save_adapter)
+    run_dir = tmp_path / "run"
+    for step in (1, 2):
+        _complete(run_dir / "checkpoints" / f"step_{step:06d}", step)
+    torch = _torch()
+    optimizer = torch.optim.AdamW([torch.nn.Parameter(torch.zeros(2))], lr=1e-3)
+    folder = train.save_checkpoint(object(), optimizer, 2, run_dir, {"keep_checkpoints": 1}, 0.0, None, None)
+    assert folder.name == "step_000002"
+    assert [path.name for path in sorted((run_dir / "checkpoints").glob("step_*"))] == ["step_000002"]
 
 
 # ---------------------------------------------------------------------- tools

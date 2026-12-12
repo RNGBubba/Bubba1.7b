@@ -57,7 +57,8 @@ Every key in a run config, with its default and its effect; the schema is `RunCo
 | `gradient_checkpointing` | true | Trade compute for memory. |
 | `ram_percent` | 60 | Real process RAM cap, 0 to 60. 0 means no cap. |
 | `train_mode` | `fast` | `full`, `fast` or `core`. On a stock model with no bus, every value is the same. |
-| `resume_from` | none | Path to a complete checkpoint to continue from. Restores the adapter, the optimizer, the scheduler and the random state, and skips the batches already trained. May point at another run's checkpoint; the log says so and the shapes are checked on load. |
+| `resume_from` | none | Path to a complete checkpoint to continue from. Restores the adapter, the optimizer, the scheduler and the random state, and skips the batches already trained. May point at another run's checkpoint; the log says so and the shapes are checked on load. A checkpoint without the optimizer, random or scheduler state is refused unless `allow_partial_resume` is true. |
+| `allow_partial_resume` | false | Accept a checkpoint that lacks optimizer/random/scheduler state. The resume is then not exact, and preflight says so; use it only for an old checkpoint. |
 | `answer_check` | false | After the final checkpoint, generate two short answers with the adapter, cache off, and record them in `result.json`. |
 | `answer_prompts` | two prompts | The prompts the answer check uses. |
 

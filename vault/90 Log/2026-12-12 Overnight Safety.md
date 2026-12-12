@@ -34,7 +34,7 @@ resumes from B's `step_000020` with the same config and `max_steps: 40`.
 All 40 losses match to five decimals: max |difference| **0.000000**, mean
 **0.000000**, **0 of 40** steps over 1e-4. The final adapter file has the same
 sha256 for A and the resumed run (`hash.equal: true` in `proof.json`). Wall
-times: A 50.2 s, B1 32.3 s, B2 40.6 s; `F:/bubba-cache/scratch/overnight/proof.json`.
+times: A 55.7 s, B1 31.0 s, B2 39.8 s; `F:/bubba-cache/scratch/overnight/proof.json`.
 
 Why it is exact: `save_checkpoint` stores the adapter, `optimizer.pt`,
 `scheduler.pt` (`last_epoch`), `rng.pt` (Python, torch, CUDA) and `state.json`.
@@ -79,7 +79,7 @@ real report for run A/B (`result.json`, `preflight`):
 |---|---|
 | Dataset rows | 360 |
 | Training tokens | 8,448 (measured over the 288 training rows) |
-| Free space | 59.68 GB; need 1.51 GB (197.9 MB checkpoint × 5 + 0.5 GB) |
+| Free space | 59.87 GB at run A and 58.69 GB at the resume; need 1.51 GB (197.9 MB checkpoint × 5 + 0.5 GB) |
 | Base hash | `61a3f541…` matches the record `TrainWebsite/data/site/models.d/lfm3.json` |
 | Context | 4,096 tokens → 5,480 MiB estimated; card 12,287 MiB (limit 11,673) |
 | Rate | 55.2 tokens/s median, 28.2 tokens/step → 0.3 min for 40 steps |
@@ -98,7 +98,8 @@ and a resume checkpoint already at `max_steps`.
 
 `scripts/overnight_kill.py` killed the trainer at status step 6 while
 `step_000005` was complete. `status.json` still said `running` with the pid of
-the killed process (13152 on this run).
+the killed process (13152 on this run); it keeps saying that until a human or
+the site runs the command. Automatic detection is the site supervisor's job.
 `trainer/recover.py --run-dir <run>` then printed:
 
 ```
@@ -135,10 +136,11 @@ merged folder: `n_tensors = 287`, file 3,466,625,440 bytes, exit 0.
 
 ## The base is named
 
-`configs/paths.json` now has `base_model: F:/bubba-models/lfm3` (the junction to
-`F:/bubba-cache/lfm3`). The chain uses the key first and the model roots only as
-a fallback; the trainer records the resolved path in `result.json`. `base_model`
-is absolute and is never inferred from a folder scan.
+`configs/paths.json` now has `base_model: F:/bubba-cache/lfm3`, the real weight
+folder. The junction `F:/bubba-models/lfm3` stays in `model_roots` for the
+site's scan only. The chain uses the key first and the model roots only as a
+fallback; the trainer records both the configured and the resolved path in the
+preflight report. `base_model` is absolute and is never inferred from a scan.
 
 ## Re-recording a base hash
 
@@ -161,17 +163,43 @@ the first record, the second with the previous hash, and the no-op.
 - `tests/test_overnight.py`: **15 passed** (rate, VRAM points, atomic failure,
   rename, prune, real kill, resume states, preflight refusals, recover,
   recordbase, pin).
-- Full suite after the last edit: **1,202 passed, 18 skipped, 2 failed** in
-  561.8 s. Both failures are `tests/test_store_guard.py`, and both fail because
-  `python -m bubba` cannot run: `bubba/__main__.py` is missing from the
-  serving/memory owner's working tree (`No module named bubba.__main__`). No
-  trainer, site or overnight test failed. The log is
-  `F:/bubba-cache/scratch/chain/full_suite_overnight.log`.
+## Audit fixes after the first commit
+
+The review agent found edges beyond the training loop. All are fixed and
+covered by tests (`tests/test_overnight.py`, now 19 tests):
+
+- The trust record and the disk are checked by `check_gate` **before** the
+  tokenizer loads the base's own Python (`trust_remote_code`). The log line is
+  `preflight gate: trust ok, ...` and it precedes `loading tokenizer`.
+- A sharded base is accepted when the record holds the index hash; the trainer
+  hashes `model.safetensors.index.json`. A test builds a two-shard folder.
+- `base_model` is the real folder `F:/bubba-cache/lfm3`, not the junction.
+- A resumed run's segment no longer skews the rate estimate: runs with
+  `resumed_from` are skipped for tokens per step.
+- A checkpoint without `optimizer.pt`, `rng.pt` or `scheduler.pt` is refused
+  unless `allow_partial_resume` is true; the resume is then not claimed exact.
+- `recover.py` exits 1 when the process is still alive, prints the interpreter
+  from `configs/paths.json`, and its docstring matches both.
+- The proof harness now fails unless all three runs exit 0, the steps add to
+  40, the final adapters match and the max delta is at most 1e-4. The rerun
+  passed with `problems: []`.
+- `save_checkpoint` prunes even when it finds the requested step already
+  complete.
+- The chain was rerun end to end on the copied converter: 139.2 s, answer
+  `7391`, base refuses.
+
+- Full suite after the audit fixes: **1,195 passed, 35 skipped, 9 failed** in
+  419.5 s. All 9 failures are outside this pass's files: 2 in
+  `tests/test_store_guard.py` (`python -m bubba` cannot run because
+  `bubba/__main__.py` is missing from the serving/memory owner's tree), and 7
+  in `TrainWebsite/tests` while another owner's `llama-server` held the card
+  (PID 11300, base GGUF, port 58215, 3,744 MiB) and a new chat stream route was
+  not yet in `CONTRACT.md`. No trainer, overnight or path-guard test failed.
+  Logs: `full_suite_final_overnight.log`; the earlier run was
+  `full_suite_overnight.log` (1,202 passed, 2 failed, same missing module).
 - Trainer set before this pass: 45 passed (34 build, 7 signals, 4 chain seams);
   the trainer build and seam files plus this pass's tests were 52 passed in the
   scoped run.
-- Path guard: **2 passed** for the site and the new files (the new scripts read
-  every drive from `configs/paths.json`). A later run is **1 failed, 1 passed**
-  because the memory owner's `scripts/measure_memory_capacity.py` and
-  `scripts/verify_memory_write.py` hold fixed `E:` paths; those are their files
-  and are listed open, not fixed here.
+- Path guard: **2 passed**. The new scripts read every drive from
+  `configs/paths.json`, `recordbase.py` names no drive in its help text, and the
+  memory owner's two scripts no longer hold fixed `E:` paths.

@@ -1,11 +1,15 @@
 """Checks that run before the first training step.
 
 A long run must not start and die at hour four. Every check here runs before
-the base is loaded, so a refusal costs seconds, not hours: free space for the
-checkpoints, the dataset's row and token count, the base hash against its
-trust record, the context against the card, and a time and disk estimate from
-the rate this base measured on earlier runs. Each refusal names the number it
-refused on.
+the base is loaded, so a refusal costs seconds, not hours: the base hash
+against its trust record, free space for the checkpoints, the dataset's row
+and token count, the context against the card, and a time and disk estimate
+from the rate this base measured on earlier runs. Each refusal names the
+number it refused on.
+
+``check_gate`` is the part that must run *before* the base's own Python:
+the trust record and the disk. ``run_preflight`` adds the dataset and the card,
+and needs the tokenizer only to count tokens.
 
 The live rate line (tokens per second and time left) is ``live_rate``: both
 numbers come from the step that just finished, never from a guess.
@@ -13,8 +17,8 @@ numbers come from the step that just finished, never from a guess.
 
 from __future__ import annotations
 
+import hashlib
 import json
-import math
 import shutil
 from pathlib import Path
 from typing import Any
@@ -29,6 +33,7 @@ VRAM_HEADROOM = 0.95
 DEFAULT_KEEP = 5
 DISK_RESERVE_BYTES = 500 * 1024 * 1024
 TOKEN_SAMPLE_ROWS = 5000
+RESUME_STATE_FILES = ("adapter.safetensors", "optimizer.pt", "rng.pt", "scheduler.pt")
 
 
 class PreflightError(RuntimeError):
@@ -62,6 +67,14 @@ def _weight_name(folder: Path) -> str:
     if index.is_file():
         return "model.safetensors.index.json"
     return ""
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def _row_count(config: dict[str, Any], folder: Path) -> int:
@@ -147,11 +160,7 @@ def checkpoint_bytes(run_dir: Path, runs_root: Path) -> int | None:
     """Bytes one checkpoint took on this base, measured from the newest one."""
 
     def size_of(folder: Path) -> int:
-        return sum(
-            path.stat().st_size
-            for path in folder.iterdir()
-            if path.is_file()
-        )
+        return sum(path.stat().st_size for path in folder.iterdir() if path.is_file())
 
     candidates = []
     patterns = {Path(run_dir): "checkpoints/step_*", Path(runs_root): "*/checkpoints/step_*"}
@@ -190,7 +199,14 @@ def measured_rate(runs_root: Path, model_folder: str, seq_len: int) -> dict[str,
         tokens = trainer.get("tokens_seen")
         if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
             values.append(float(value))
-            if isinstance(steps, (int, float)) and steps > 0 and isinstance(tokens, (int, float)):
+            # A resumed run's tokens_seen covers only its own segment; its
+            # tokens per step would halve the estimate. Use straight runs only.
+            if (
+                not trainer.get("resumed_from")
+                and isinstance(steps, (int, float))
+                and steps > 0
+                and isinstance(tokens, (int, float))
+            ):
                 per_step.append(float(tokens) / float(steps))
     if not values:
         return None
@@ -221,13 +237,26 @@ def _trust_record(
     want = _weight_name(model_path)
     have = base_hash.get(want) if want else None
     if not isinstance(record, dict) or not record.get("model_sha256"):
-        return {"ok": False, "path": str(path), "reason": "no trust record with a model hash", "file": want, "sha256": (have or {}).get("sha256")}
+        return {
+            "ok": False,
+            "path": str(path),
+            "reason": "no trust record with a model hash",
+            "file": want,
+            "sha256": (have or {}).get("sha256"),
+        }
     expected = str(record.get("model_sha256") or "").lower()
     file_name = str(record.get("model_file") or want)
     entry = base_hash.get(file_name) or have
     if entry is None and len(base_hash) == 1:
         file_name, entry = next(iter(base_hash.items()))
     actual = str((entry or {}).get("sha256") or "").lower()
+    if not actual and want.endswith(".index.json"):
+        # A sharded export is trusted by the hash of its index; hash_folder
+        # only walks the shard files, so read the index itself.
+        index = model_path / want
+        if index.is_file():
+            file_name = want
+            actual = _sha256_file(index)
     if actual != expected:
         return {
             "ok": False,
@@ -240,46 +269,65 @@ def _trust_record(
     return {"ok": True, "path": str(path), "file": file_name, "sha256": actual}
 
 
-def run_preflight(
+def _resume_check(config: dict[str, Any], run_dir: Path, total_steps: int) -> dict[str, Any]:
+    resume = config.get("resume_from")
+    if not resume:
+        return {}
+    path = Path(str(resume))
+    path = path if path.is_absolute() else Path(run_dir) / path
+    if not (path / "adapter.safetensors").is_file():
+        raise PreflightError(f"resume checkpoint has no adapter: {path}")
+    try:
+        meta = json.loads((path / "adapter.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    resumed_step = int(meta.get("step") or 0)
+    if resumed_step >= int(total_steps):
+        raise PreflightError(
+            f"the resume checkpoint is already at step {resumed_step}; max_steps is "
+            f"{total_steps}, so there is nothing to train"
+        )
+    missing = [name for name in RESUME_STATE_FILES if not (path / name).is_file()]
+    allow_partial = bool(config.get("allow_partial_resume"))
+    if missing and not allow_partial:
+        raise PreflightError(
+            f"resume checkpoint {path.name} has no {', '.join(missing)}; the resume would not "
+            "be exact. Set allow_partial_resume=true only if you accept a different curve"
+        )
+    return {
+        "resume_from": str(path),
+        "resume_step": resumed_step,
+        "resume_exact": not missing,
+    }
+
+
+def check_gate(
     *,
     config: dict[str, Any],
     run_dir: Path,
     base_hash: dict[str, dict[str, Any]],
-    tokenizer: Any,
     total_steps: int,
     allow_unverified: bool = False,
 ) -> dict[str, Any]:
-    """Every check; returns the report or raises ``PreflightError``."""
+    """The checks that must run before the base's own Python is loaded.
+
+    The trust record is compared with the hash of the weight file; free space
+    for the checkpoints is measured; the resume checkpoint must be complete.
+    """
 
     model_path = Path(str(config.get("model_path") or "")).resolve()
-    dataset_path = Path(str(config.get("dataset_path") or "")).resolve()
-    folder = dataset_path.parent if dataset_path.is_file() else dataset_path
     runs_root = Path(run_dir).parent
-    model_folder = str(config.get("model_folder") or model_path.name)
-    seq_len = int(config.get("seq_len") or config.get("context") or 4096)
-    keep = int(config.get("keep_checkpoints") if config.get("keep_checkpoints") is not None else DEFAULT_KEEP)
+    keep = int(
+        config.get("keep_checkpoints") if config.get("keep_checkpoints") is not None else DEFAULT_KEEP
+    )
     keep = max(0, keep)
     report: dict[str, Any] = {
         "ok": True,
         "run_dir": str(run_dir),
         "model_path": str(model_path),
-        "dataset_path": str(dataset_path),
-        "seq_len": seq_len,
-        "total_steps": int(total_steps),
+        "model_path_config": str(config.get("model_path") or ""),
         "keep_checkpoints": keep,
     }
-
-    if not folder.is_dir():
-        raise PreflightError(f"the dataset folder is missing: {folder}")
-    rows = _row_count(config, folder)
-    report["rows"] = rows
-    if rows <= 0:
-        raise PreflightError(f"the dataset at {folder} has 0 rows; nothing to train on")
-    tokens, how = _token_count(config, folder, tokenizer, rows)
-    report.update(tokens=tokens, tokens_how=how)
-    if tokens <= 0:
-        raise PreflightError(f"the dataset at {folder} holds 0 tokens after encoding")
-
     trust = _trust_record(config, model_path, base_hash)
     report["trust"] = trust
     if not trust["ok"]:
@@ -302,16 +350,59 @@ def run_preflight(
             f"needs {need_bytes / 1e9:.2f} GB: {keep} checkpoint(s) of "
             f"{(item or 0) / 1e6:.0f} MB plus 0.5 GB for logs"
         )
+    report.update(_resume_check(config, Path(run_dir), total_steps))
+    return report
+
+
+def run_preflight(
+    *,
+    config: dict[str, Any],
+    run_dir: Path,
+    base_hash: dict[str, dict[str, Any]],
+    tokenizer: Any = None,
+    total_steps: int,
+    allow_unverified: bool = False,
+) -> dict[str, Any]:
+    """Every check; returns the report or raises ``PreflightError``."""
+
+    report = check_gate(
+        config=config,
+        run_dir=run_dir,
+        base_hash=base_hash,
+        total_steps=total_steps,
+        allow_unverified=allow_unverified,
+    )
+    model_path = Path(str(config.get("model_path") or "")).resolve()
+    dataset_path = Path(str(config.get("dataset_path") or "")).resolve()
+    folder = dataset_path.parent if dataset_path.is_file() else dataset_path
+    runs_root = Path(run_dir).parent
+    model_folder = str(config.get("model_folder") or model_path.name)
+    seq_len = int(config.get("seq_len") or config.get("context") or 4096)
+    report.update(
+        dataset_path=str(dataset_path),
+        seq_len=seq_len,
+        total_steps=int(total_steps),
+    )
+    if not folder.is_dir():
+        raise PreflightError(f"the dataset folder is missing: {folder}")
+    rows = _row_count(config, folder)
+    report["rows"] = rows
+    if rows <= 0:
+        raise PreflightError(f"the dataset at {folder} has 0 rows; nothing to train on")
+    if tokenizer is None and not int(config.get("dataset_train_tokens") or 0):
+        report.update(tokens=None, tokens_how="not counted yet")
+    else:
+        tokens, how = _token_count(config, folder, tokenizer, rows)
+        report.update(tokens=tokens, tokens_how=how)
+        if tokens <= 0:
+            raise PreflightError(f"the dataset at {folder} holds 0 tokens after encoding")
 
     import torch
 
     if torch.cuda.is_available():
         total_mib = torch.cuda.get_device_properties(0).total_memory / (1024 * 1024)
         estimate = estimate_vram_mib(seq_len)
-        report.update(
-            vram_estimate_mib=round(estimate, 0),
-            vram_total_mib=round(total_mib, 0),
-        )
+        report.update(vram_estimate_mib=round(estimate, 0), vram_total_mib=round(total_mib, 0))
         if estimate > total_mib * VRAM_HEADROOM:
             raise PreflightError(
                 f"{seq_len} tokens needs about {estimate:.0f} MiB; the card has "
@@ -321,7 +412,9 @@ def run_preflight(
 
     rate = measured_rate(runs_root, model_folder, seq_len)
     report["rate"] = rate
-    per_step = seq_len * max(1, int(config.get("batch_size") or 1)) * max(1, int(config.get("grad_accum") or 1))
+    per_step = seq_len * max(1, int(config.get("batch_size") or 1)) * max(
+        1, int(config.get("grad_accum") or 1)
+    )
     if rate and rate.get("tokens_per_step"):
         per_step = int(round(float(rate["tokens_per_step"])))
         report["tokens_per_step_measured"] = per_step
@@ -333,25 +426,10 @@ def run_preflight(
             estimated_tokens=total_steps * per_step,
         )
     else:
-        report.update(estimated_seconds=None, estimated_minutes=None, estimated_tokens=total_steps * per_step,
-                      rate_note="no finished run on this base yet; the live rate appears after step 2")
-
-    resume = config.get("resume_from")
-    if resume:
-        path = Path(str(resume))
-        path = path if path.is_absolute() else Path(run_dir) / path
-        if not (path / "adapter.safetensors").is_file():
-            raise PreflightError(f"resume checkpoint has no adapter: {path}")
-        try:
-            meta = json.loads((path / "adapter.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            meta = {}
-        resumed_step = int(meta.get("step") or 0)
-        report["resume_from"] = str(path)
-        report["resume_step"] = resumed_step
-        if resumed_step >= int(total_steps):
-            raise PreflightError(
-                f"the resume checkpoint is already at step {resumed_step}; max_steps is "
-                f"{total_steps}, so there is nothing to train"
-            )
+        report.update(
+            estimated_seconds=None,
+            estimated_minutes=None,
+            estimated_tokens=total_steps * per_step,
+            rate_note="no finished run on this base yet; the live rate appears after step 2",
+        )
     return report
