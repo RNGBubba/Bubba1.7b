@@ -2384,6 +2384,51 @@ def _memory_path() -> Path:
     return config.PROJECT / "store" / "memory.sqlite3"
 
 
+# One predicate owns what a live record is. The records list and the page
+# split both use it, so the two numbers cannot drift apart.
+LIVE_RECORD_SQL = "tombstoned = 0 AND status != 'tombstoned'"
+
+
+def _memory_counts(connection: sqlite3.Connection, tables: dict[str, int]) -> dict[str, int]:
+    """The honest split: active records, tombstones and procedure rows."""
+
+    counts: dict[str, int] = {}
+    try:
+        if "memory_record" in tables:
+            active = int(
+                connection.execute(
+                    "SELECT COUNT(*) FROM memory_record "
+                    "WHERE tombstoned = 0 AND status NOT IN ('superseded','tombstoned')"
+                ).fetchone()[0]
+            )
+            superseded = int(
+                connection.execute(
+                    "SELECT COUNT(*) FROM memory_record "
+                    "WHERE tombstoned = 0 AND status = 'superseded'"
+                ).fetchone()[0]
+            )
+            counts["active_records"] = active
+            counts["superseded_records"] = superseded
+            # Tombstones close the split: every other row is active or superseded.
+            counts["tombstones"] = max(tables["memory_record"] - active - superseded, 0)
+            counts["live_records"] = active + superseded
+        if "procedure" in tables:
+            counts["procedures"] = tables["procedure"]
+            try:
+                counts["current_procedures"] = int(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM procedure "
+                        "WHERE stale = 0 AND superseded_by IS NULL"
+                    ).fetchone()[0]
+                )
+            except sqlite3.Error:
+                # An older store has the table but not the v2 columns.
+                counts["current_procedures"] = tables["procedure"]
+    except sqlite3.Error:
+        counts = {}
+    return counts
+
+
 @router.get("/memory/status")
 def memory_status() -> dict[str, Any]:
     path = _memory_path()
@@ -2408,34 +2453,7 @@ def memory_status() -> dict[str, Any]:
                     tables[name] = int(connection.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])
                 except sqlite3.Error:
                     tables[name] = -1
-            # The page shows an honest split, never the raw table count alone:
-            # a tombstone is a row but not a live record, and a procedure is a
-            # separate table that still reaches the turn path.
-            counts: dict[str, int] = {}
-            try:
-                if "memory_record" in tables:
-                    active = int(
-                        connection.execute(
-                            "SELECT COUNT(*) FROM memory_record "
-                            "WHERE tombstoned = 0 AND status != 'tombstoned'"
-                        ).fetchone()[0]
-                    )
-                    counts["active_records"] = active
-                    counts["tombstones"] = max(tables["memory_record"] - active, 0)
-                if "procedure" in tables:
-                    counts["procedures"] = tables["procedure"]
-                    try:
-                        counts["current_procedures"] = int(
-                            connection.execute(
-                                "SELECT COUNT(*) FROM procedure "
-                                "WHERE stale = 0 AND superseded_by IS NULL"
-                            ).fetchone()[0]
-                        )
-                    except sqlite3.Error:
-                        # An older store has the table but not the v2 columns.
-                        counts["current_procedures"] = tables["procedure"]
-            except sqlite3.Error:
-                counts = {}
+            counts = _memory_counts(connection, tables)
         finally:
             connection.close()
     except sqlite3.Error as exc:
@@ -2448,6 +2466,9 @@ def memory_status() -> dict[str, Any]:
             "counts": {},
         }
     ok = bool(check and str(check[0]).lower() == "ok")
+    if not ok:
+        # A store that fails the integrity check shows no number as live.
+        counts = {}
     return {
         "available": ok,
         "integrity": "ok" if ok else "corrupt",
@@ -2474,7 +2495,7 @@ def memory_records(
     try:
         total = int(
             connection.execute(
-                "SELECT COUNT(*) FROM memory_record WHERE tombstoned = 0 AND status != 'tombstoned'"
+                f"SELECT COUNT(*) FROM memory_record WHERE {LIVE_RECORD_SQL}"
             ).fetchone()[0]
         )
         rows = connection.execute(
@@ -2495,7 +2516,8 @@ def memory_records(
         item = dict(row)
         item["source"] = item.pop("sources") or item.get("raw_id") or "none"
         items.append(item)
-    return {"items": items, "total": total, "shown": len(items), "note": "Read only; delete needs the exact id typed."}
+    note = "Read only; delete needs the exact id typed." if total else "The store has no live record."
+    return {"items": items, "total": total, "shown": len(items), "note": note}
 
 
 @router.delete("/memory/records/{record_id}")

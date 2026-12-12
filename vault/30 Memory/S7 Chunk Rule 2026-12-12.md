@@ -117,7 +117,7 @@ The answer is a grounded serving answer on the rebuilt store, not a claim about 
 
 1. **The different-word half is still the weak half.** It moves 45% → 55% at 5, but stays 60% at 20. A larger gain needs a different retrieval idea, not a different chunk size.
 2. **No capacity rerun.** The S5 capacity table remains a 96/16, 10,000-record measurement; the 6,103-record 256/32 store was not put through the 50-add capacity run. Do not apply the S5 add/search numbers to this store.
-3. **The site memory page is fixed (2026-12-12).** It now shows 223 active records, one tombstone and one current procedure from `/api/v2/memory/status`; the “including the schema row” wording is gone.
+3. **The site memory page is fixed (2026-12-12).** It now shows 224 active records, 3 superseded records, one tombstone and one current procedure from `/api/v2/memory/status`; the “including the schema row” wording is gone.
 4. **The procedure reader is exact.** It matches a name or normalized trigger. A paraphrase that names neither does not find the procedure. The normal record fallback is separate.
 5. **No database-level uniqueness for current procedures.** The writer checks inside a transaction, but a concurrent save is not protected by a partial unique index. This is an open design item, not a measured failure.
 6. **No full suite was run.** The focused and scoped counts above are the evidence.

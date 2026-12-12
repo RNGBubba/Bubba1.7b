@@ -397,15 +397,17 @@ def test_the_memory_split_renders_the_store_counts_it_is_given() -> None:
     harness.write_text(
         "const B = { num: (value) => Number(value).toLocaleString('en-US') };\n"
         + helper
-        + "\nconst one = B.memoryCountText({active_records: 223, tombstones: 1, "
-        "procedures: 1, current_procedures: 1});\n"
-        "if (one.active !== '223' || one.tombstones !== '1' || one.procedures !== '1 current') process.exit(1);\n"
-        "const two = B.memoryCountText({active_records: 5, tombstones: 2, "
-        "procedures: 3, current_procedures: 2});\n"
-        "if (two.procedures !== '2 current of 3') process.exit(2);\n"
+        +         "\nconst one = B.memoryCountText({active_records: 223, superseded_records: 0, "
+        "tombstones: 1, live_records: 223, procedures: 1, current_procedures: 1});\n"
+        "if (one.active !== '223' || one.superseded !== '0' || one.tombstones !== '1' "
+        "|| one.live !== '223' || one.procedures !== '1 current') process.exit(1);\n"
+        "const two = B.memoryCountText({active_records: 5, superseded_records: 2, "
+        "tombstones: 1, live_records: 7, procedures: 3, current_procedures: 2});\n"
+        "if (two.superseded !== '2' || two.live !== '7' || two.procedures !== '2 current of 3') process.exit(2);\n"
         "const none = B.memoryCountText({});\n"
-        "if (none.active !== 'not read' || none.tombstones !== 'not read' "
-        "|| none.procedures !== 'not read') process.exit(3);\n",
+        "if (none.active !== 'not read' || none.superseded !== 'not read' "
+        "|| none.tombstones !== 'not read' || none.procedures !== 'not read' "
+        "|| none.live !== 'not read') process.exit(3);\n",
         encoding="utf-8",
     )
     try:

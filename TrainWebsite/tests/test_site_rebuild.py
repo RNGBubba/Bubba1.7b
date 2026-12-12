@@ -359,6 +359,7 @@ def test_d13_a_corrupt_memory_store_is_never_served_as_memory(client, site_env, 
     assert status.status_code == 200
     assert status.json()["available"] is False
     assert status.json()["integrity"] == "corrupt"
+    assert status.json()["counts"] == {}
     graph = client.get("/api/v2/memory/graph")
     assert graph.status_code == 503
     assert graph.json()["error"]["code"] == "memory_corrupt"
@@ -1048,6 +1049,7 @@ def test_the_memory_page_split_comes_from_the_store_not_a_constant(client, site_
     for record_id, tombstoned, status in (
         ("rec_split_a", 0, "active"),
         ("rec_split_b", 0, "active"),
+        ("rec_split_old", 0, "superseded"),
         ("rec_split_dead", 1, "tombstoned"),
     ):
         connection.execute(
@@ -1070,10 +1072,13 @@ def test_the_memory_page_split_comes_from_the_store_not_a_constant(client, site_
     body = client.get("/api/v2/memory/status").json()
     assert body["counts"] == {
         "active_records": 2,
+        "superseded_records": 1,
         "tombstones": 1,
+        "live_records": 3,
         "procedures": 2,
         "current_procedures": 1,
     }
+    assert client.get("/api/v2/memory/records").json()["total"] == body["counts"]["live_records"] == 3
 
     # One more live row changes the number the page reads. A constant would not.
     with sqlite3.connect(path) as connection:
@@ -1083,11 +1088,24 @@ def test_the_memory_page_split_comes_from_the_store_not_a_constant(client, site_
             ("rec_split_c", "semantic", now, now, "active", "text c", "rec_split_c", 0),
         )
         connection.commit()
-    assert client.get("/api/v2/memory/status").json()["counts"]["active_records"] == 3
+    body = client.get("/api/v2/memory/status").json()
+    assert body["counts"]["active_records"] == 3
+    assert body["counts"]["live_records"] == 4
+    assert client.get("/api/v2/memory/records").json()["total"] == 4
+
+    monkeypatch.setattr(site_api, "_memory_path", lambda: site_env.root / "absent.sqlite3")
+    missing = client.get("/api/v2/memory/status").json()
+    assert missing["available"] is False
+    assert missing["counts"] == {}
 
     page = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
     assert "B.memoryCountText(status.counts)" in page
-    assert "224" not in page
+    assert "${counts.active}" in page
+    assert "${counts.superseded}" in page
+    assert "${counts.tombstones}" in page
+    assert "${counts.procedures}" in page
+    assert "shown of ${liveTotal} live" in page
+    assert "The store is not readable, so no rows are shown." in page
 
 
 def test_chat_memory_is_on_only_when_the_store_and_the_serving_probe_both_agree(client, site_env, monkeypatch):

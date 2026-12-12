@@ -553,16 +553,20 @@ B.memoryLastDelete = null;
 
 B.memoryCountText = function memoryCountText(counts) {
   if (!counts || typeof counts.active_records !== 'number') {
-    return { active: 'not read', tombstones: 'not read', procedures: 'not read' };
+    return { active: 'not read', superseded: 'not read', tombstones: 'not read', procedures: 'not read', live: 'not read' };
   }
   const total = Number(counts.procedures) || 0;
   const current = Number(counts.current_procedures) || 0;
+  const superseded = Number(counts.superseded_records) || 0;
+  const live = Number(counts.live_records) || (Number(counts.active_records) + superseded);
   return {
     active: B.num(counts.active_records),
+    superseded: B.num(superseded),
     tombstones: B.num(counts.tombstones),
     procedures: total
       ? (current === total ? `${B.num(total)} current` : `${B.num(current)} current of ${B.num(total)}`)
       : 'none',
+    live: B.num(live),
   };
 };
 
@@ -575,14 +579,15 @@ B.pages.memory = async function memoryPage() {
   const root = B.$('#app');
   const last = B.memoryLastDelete;
   const counts = B.memoryCountText(status.counts);
+  const liveTotal = counts.live === 'not read' ? B.num(records.total) : counts.live;
   root.innerHTML = `
     ${last ? `<div class="note" style="margin-bottom:14px"><strong>Removed.</strong> ${B.esc(last.message || '')}</div>` : ''}
     <div class="grid two">
-      <article class="card"><div class="spread"><h3>Store</h3>${status.available ? '<span class="pill good">available</span>' : '<span class="pill warn">not usable</span>'}</div><div class="kv" style="margin-top:12px"><dt>Path</dt><dd class="mono small">${B.esc(status.path)}</dd><dt>Integrity</dt><dd>${B.esc(status.integrity)}</dd><dt>Active records</dt><dd>${counts.active}</dd><dt>Tombstones</dt><dd>${counts.tombstones}</dd><dt>Procedures</dt><dd>${counts.procedures}</dd><dt>Tables</dt><dd>${Object.keys(status.tables || {}).length ? Object.entries(status.tables).map(([name, count]) => `${B.esc(name)} (${count})`).join(', ') : 'none read'}</dd></div><p class="tiny faint" style="margin-top:8px">The table count is raw rows. The split above counts active rows, tombstones and procedures.</p>${status.message ? `<div class="note warn" style="margin-top:12px">${B.esc(status.message)}</div>` : ''}</article>
+      <article class="card"><div class="spread"><h3>Store</h3>${status.available ? '<span class="pill good">available</span>' : '<span class="pill warn">not usable</span>'}</div><div class="kv" style="margin-top:12px"><dt>Path</dt><dd class="mono small">${B.esc(status.path)}</dd><dt>Integrity</dt><dd>${B.esc(status.integrity)}</dd><dt>Active records</dt><dd>${counts.active}</dd><dt>Superseded</dt><dd>${counts.superseded}</dd><dt>Tombstones</dt><dd>${counts.tombstones}</dd><dt>Procedures</dt><dd>${counts.procedures}</dd><dt>Tables</dt><dd>${Object.keys(status.tables || {}).length ? Object.entries(status.tables).map(([name, count]) => `${B.esc(name)} (${count})`).join(', ') : 'none read'}</dd></div><p class="tiny faint" style="margin-top:8px">The table count is raw rows. The split above counts active, superseded and tombstoned rows, plus procedures.</p>${status.message ? `<div class="note warn" style="margin-top:12px">${B.esc(status.message)}</div>` : ''}</article>
       <article class="card"><div class="spread"><h3>Graph</h3><span class="pill">read only</span></div>${graph ? `<div class="badge-row" style="margin-top:12px"><span class="pill good">${B.num(graph.total)} nodes</span><span class="pill">${B.num(graph.edges)} edges</span></div><p class="small faint" style="margin-top:8px">${B.esc(graph.note || 'Read from graph_node.')}</p>${graph.items && graph.items.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Node</th><th>Type</th><th>Name</th></tr></thead><tbody>${graph.items.slice(0, 200).map((node) => `<tr><td class="mono">${B.esc(node.id || '')}</td><td>${B.esc(node.type || '')}</td><td>${B.esc(node.name || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p style="margin-top:10px">The store is readable and graph_node is empty. This page shows no invented node.</p>'}` : `<p style="margin-top:10px">The graph is not read while the store is unavailable. The expected path is above.</p>`}</article>
     </div>
-    <section class="section"><div class="section-head"><div><h2>Records</h2><p>The ids and sources in the store. Delete needs the exact id typed.</p></div><span class="pill">${records.items.length} shown of ${records.total}</span></div>
-      ${records.items.length ? `<div class="table-wrap"><table><thead><tr><th>Id</th><th>Kind</th><th>Source</th><th>Preview</th><th></th></tr></thead><tbody>${records.items.map((record) => `<tr><td class="mono">${B.esc(record.id)}</td><td>${B.esc(record.kind)}</td><td class="mono small">${B.esc(record.source)}</td><td class="small">${B.esc(record.summary || record.preview || '')}</td><td><button class="btn small" type="button" data-memory-delete="${B.esc(record.id)}">Choose delete</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>No live record.</strong><p>The store is readable and returned no reusable rows.</p></div>'}
+    <section class="section"><div class="section-head"><div><h2>Records</h2><p>The ids and sources in the store. Delete needs the exact id typed.</p></div><span class="pill">${records.items.length} shown of ${liveTotal} live</span></div>
+      ${records.items.length ? `<div class="table-wrap"><table><thead><tr><th>Id</th><th>Kind</th><th>Source</th><th>Preview</th><th></th></tr></thead><tbody>${records.items.map((record) => `<tr><td class="mono">${B.esc(record.id)}</td><td>${B.esc(record.kind)}</td><td class="mono small">${B.esc(record.source)}</td><td class="small">${B.esc(record.summary || record.preview || '')}</td><td><button class="btn small" type="button" data-memory-delete="${B.esc(record.id)}">Choose delete</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><strong>No live record.</strong><p>${status.available ? B.esc(records.note || 'The store is readable and returned no reusable rows.') : 'The store is not readable, so no rows are shown.'}</p></div>`}
       <div class="card" style="margin-top:14px"><h3>Delete one record</h3><p class="small">This removes the record from lexical and vector search in one transaction. It is never one click.</p><div class="form-grid" style="margin-top:10px"><div class="field wide"><label for="memory-delete-id">Record id</label><input class="input mono" id="memory-delete-id" readonly value="${B.esc(B.memoryPendingDelete)}"></div><div class="field wide"><label for="memory-confirm">Type that exact id</label><input class="input mono" id="memory-confirm" autocomplete="off" placeholder="Type the id shown above"></div></div><div class="row" style="margin-top:10px"><button class="btn danger" type="button" data-memory-delete-confirm ${B.memoryPendingDelete ? '' : 'disabled'}>Delete record</button><span class="small faint">Nothing is deleted until the typed id matches.</span></div><div id="memory-delete-result" style="margin-top:10px"></div></div>
     </section>
     <section class="section"><div class="section-head"><div><h2>What is not built</h2><p>Honest open features, not fake buttons.</p></div></div><div class="grid three"><article class="card"><h3>J-Space capture</h3><p>Not built in this pass. A capture would need the card and a saved readout; no button pretends it ran.</p></article><article class="card"><h3>Graph RAG trace</h3><p>Not built in this pass. The trace reader and cancel route are open; the page does not invent a trace.</p></article><article class="card"><h3>Memory snapshot</h3><p>Not built in this pass. The store is read directly and no backup is written by this page.</p></article></div></section>
