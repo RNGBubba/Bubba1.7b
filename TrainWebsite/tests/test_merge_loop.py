@@ -234,6 +234,33 @@ def test_the_merge_carries_the_token_total_forward(site, monkeypatch):
     assert result["checkpoint"] == "step_000010"
 
 
+def test_the_merge_uses_the_run_trust_opt_in(site, monkeypatch):
+    folder = _run(site, state="finished")
+    _write(
+        folder / "job.json",
+        json.dumps({"env": {"TRAINWEBSITE_ALLOW_UNVERIFIED": "1"}}),
+    )
+    staging = site.out / RUN_ID / "current"
+    seen = {}
+
+    def fake_merge(argv, **kwargs):
+        seen.update(kwargs)
+        _write(staging / "config.json", '{"model_type": "bubba"}')
+        _write(staging / "model.safetensors", "merged weights" * 30)
+        return 0
+
+    def fake_check(argv, **kwargs):
+        return SimpleNamespace(returncode=0, stdout='{"ok": true}', stderr="")
+
+    monkeypatch.setattr(snapshots.subprocess, "call", fake_merge)
+    monkeypatch.setattr(snapshots.subprocess, "run", fake_check)
+
+    snapshots.merge_and_promote(RUN_ID)
+
+    assert seen["env"]["TRAINWEBSITE_ALLOW_UNVERIFIED"] == "1"
+    assert seen["env"]["BUBBA_RUNS"] == str(site.runs)
+
+
 def test_the_checkpoint_tokens_win_over_a_stale_status(site, monkeypatch):
     folder = _run(site, state="stopped", tokens_seen=900)
     # The status was written at an earlier eval; the checkpoint holds more.

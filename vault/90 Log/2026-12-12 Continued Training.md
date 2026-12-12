@@ -8,7 +8,7 @@ path: TrainWebsite/trainer/continuation.py
 
 # Continued Training, 2026-12-12
 
-mrbubba asked for a merged checkpoint to be loadable and trainable again, so learning is never thrown away. Chat 3 held the card for its break pass, so this piece is the code and the CPU proofs; the card proof is named at the end and still waits.
+mrbubba asked for a merged checkpoint to be loadable and trainable again, so learning is never thrown away. This piece was first the code and CPU proofs, with the card proof waiting behind Chat 3. The card freed on 2026-12-12, and all three proofs now pass; section 5 has the measured result.
 
 ## 1. `recover.py`: the state is `interrupted`
 
@@ -51,7 +51,7 @@ The preflight's trust gate compares the weight hash with `models.d/<id>.json`, w
 - `snapshots.rollback` restores the snapshot's lineage instead of writing `run_id: None`, so a rollback to a merged checkpoint is still a continuation; `rolled_back_to` names the snapshot.
 - `trainer/rollback.py` adds the continuation facts to its evidence beside the base hash before and after.
 
-## 5. Tests and what waits for the card
+## 5. Tests and the card proof
 
 CPU tests, 2026-12-12:
 
@@ -59,13 +59,26 @@ CPU tests, 2026-12-12:
 - 43 passed in the root overnight/night/continuation group.
 - 22 passed, 2 skipped in `TrainWebsite/tests/test_snapshots.py`, including a merged run config, the promotion chain and a rollback that keeps the merged run id.
 - 32 passed in merge safety, model notes and the merge loop.
-- No GPU run and no real merge were made in this piece.
+- The CPU tests made no GPU run and no real merge in that piece; the card proof below did both.
 
-Only the card can prove:
+The card proof ran on 2026-12-12 on an isolated copy.
 
-1. Loading a merged 4-bit folder and training a few steps from it.
-2. The full site chain: merge -> a run from the merged folder -> a second merge.
-3. A real rollback to a merged snapshot, then a resumed run.
+| Proof | Result | Record |
+| --- | --- | --- |
+| 1. Merged 4-bit load | Run `proof-run1-154939` merged, then `proof-run2-154939` loaded the merged folder in 4-bit and finished 2 steps. `continued_from` and `merged_from` name `proof-run1-154939`; peak VRAM 2.354 GiB. | `report.json` `proof_1`; train.log says `4-bit True` |
+| 2. Full site chain | Merge 1 -> run 2 -> merge 2. The second lineage has `continued_from: proof-run1-154939`, 4 steps and 168 tokens total. | `report.json` `proof_2`; `merge.log` says sidecars closed as exported |
+| 3. Rollback and resume | Snapshot `lfm3-20261212-215608` was taken after merge 2. Run 3 and merge 3 moved the weights, then rollback restored run 2. Run 4 finished from it with `continued_from: proof-run2-154939` and `rolled_back_to` naming the snapshot. | `report.json` `proof_3` |
+
+Each run finished; no run was left going. The four base-hash lines in the train logs all say `(unchanged)`: `20c3da40...` before merge 1, `084b4958...` before merge 2, and `15b0e12a...` before and after merge 3/rollback. Total proof time **792.8 s**. The card ended with **0 active jobs**, **no card holder**, **port 8090 free** and **519 MiB** used on the GPU.
+
+The proof exposed five real gaps, now fixed:
+
+- `site_store.write_json` used a direct `os.replace`. On Windows a reader could hold `job.json`, the watch thread died with `WinError 5`, and the job record stopped updating. It now uses the existing `atomicio` retry and read retry; the watch thread also logs a save failure and retries instead of exiting.
+- `export.py` refused a run outside `TrainWebsite/runs`. It now reads `BUBBA_RUNS`, and `snapshots.merge_and_promote` passes the active run root to the merge process.
+- `export.py` wrote a Bubba `auto_map` and copied only Bubba code. It now copies the base's own `*.py` files and restores the base's own `auto_map`; a merged LFM3 folder keeps `configuration_lfm3.py` and `modeling_lfm3.py`. The sidecar check now passes a model with no bus when no sidecar is expected.
+- A run trusted by record, not by a manifest, could train but its merge refused the same base. The merge now uses the run's `TRAINWEBSITE_ALLOW_UNVERIFIED` opt-in.
+
+Tests after the fixes: `TrainWebsite/tests/test_site_rebuild.py` **90 passed, 1 skipped**; the touched group (site rebuild, atomic write, snapshots, merge, export) **149 passed, 3 skipped**.
 
 ## Site handoff (cross-owner, 2026-12-12)
 
@@ -80,4 +93,4 @@ This was a **cross-owner change, made on the review coordinator's instruction**.
 ## Open
 
 - The 0.03-of-a-pass question is **settled**: section 14 of `plans/bubba-mix-v2.md` locks the mix. Per the coordinator's instruction, there is no more data work; the mix runs as it stands and is revisited only if the pilot is flat. The night plan and the run length do not change.
-- The card proof above is not run: Chat 3's `bubba.serving` held the card again at pid 8816 (port 8090, child `llama-server` pid 12880) on the last check. It freed briefly, but another serving started before the proofs began; no GPU work was stacked. `scripts/continued_card_proof.py` is ready to run the three proofs when the card is free.
+- The card proof is **done**: all three proofs passed on 2026-12-12 in 792.8 s. The report is `E:/BubbaAIv2-proof/continued-card-20261212/report.json`; no run or model server is left. The site's own snapshot rollback button still returns `503 not_built`; the app-level rollback used by the proof is real.

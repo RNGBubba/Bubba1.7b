@@ -43,7 +43,9 @@ if str(ROOT) not in sys.path:
 from app.config import require_verified_export  # noqa: E402
 
 EXPORTS = ROOT / "exports"
-RUNS = ROOT / "runs"
+# The site can move its run root with BUBBA_RUNS. The merge subprocess must
+# accept the same folder, or a moved proof writes a run its own export refuses.
+RUNS = Path(os.environ.get("BUBBA_RUNS") or (ROOT / "runs")).resolve()
 LLAMA_CPP = ROOT / "tools" / "llama.cpp"
 
 
@@ -390,7 +392,14 @@ def check_model_sidecars(
 
     bus = getattr(getattr(model, "model", None), "bus", None)
     if bus is None:
-        return {"ok": False, "reason": "the model has no bus", "expected": sorted(expected)}
+        # LFM3 has no sidecar bus. That is a pass when the adapter expects no
+        # sidecars; a run that names one still fails, because it cannot be shut.
+        return {
+            "ok": not expected,
+            "reason": "the model has no bus",
+            "expected": sorted(expected),
+            "open": sorted(expected),
+        }
     live = sorted(str(name) for name in getattr(bus, "disabled", set()))
     names = [str(name) for name in (getattr(bus, "names", None) or [])]
     shut_by_gate = sorted(
@@ -476,6 +485,13 @@ def copy_auxiliary(base: Path, out: Path) -> list[str]:
         if source.is_file():
             shutil.copy2(source, out / name)
             copied.append(name)
+    # A non-Bubba base (LFM3) carries its own model code. Keep every root module
+    # so the saved auto_map still points at a file that exists in this folder.
+    for source in sorted(base.glob("*.py")):
+        target = out / source.name
+        if not target.exists():
+            shutil.copy2(source, target)
+            copied.append(source.name)
     configs = base / "configs"
     if configs.is_dir():
         shutil.copytree(configs, out / "configs", dirs_exist_ok=True)
@@ -582,11 +598,18 @@ def merge_checkpoint(
             )
             config["disabled_sidecars"] = disabled
         # save_pretrained rewrites auto_map to the module it loaded from
-        # (``hf.*``), but this folder ships the original self-contained shims.
-        config["auto_map"] = {
-            "AutoConfig": "configuration_bubba.BubbaHFConfig",
-            "AutoModelForCausalLM": "modeling_bubba.BubbaHFForCausalLM",
-        }
+        # (``hf.*``). Restore the base's own map: a Bubba base points at its
+        # self-contained shims, and an LFM3 base points at configuration_lfm3.py
+        # and modeling_lfm3.py, which copy_auxiliary just copied.
+        base_config = read_json(base / "config.json") or {}
+        base_auto = base_config.get("auto_map")
+        if isinstance(base_auto, dict) and base_auto:
+            config["auto_map"] = base_auto
+        elif (out / "configuration_bubba.py").is_file():
+            config["auto_map"] = {
+                "AutoConfig": "configuration_bubba.BubbaHFConfig",
+                "AutoModelForCausalLM": "modeling_bubba.BubbaHFForCausalLM",
+            }
         write_json(config_path, config)
 
     weights = sorted(out.glob("*.safetensors"))

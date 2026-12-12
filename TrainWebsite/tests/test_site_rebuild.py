@@ -211,7 +211,7 @@ def test_d05_the_budget_trims_every_request_to_the_model_window(monkeypatch):
         "model_id": "m1",
         "port": 8000,
         "context": 8192,
-        "health": {"memory_available": False, "memory_reason": "off in this test"},
+        "health": {"status": "ok", "memory_available": False, "memory_reason": "off in this test"},
     }
     monkeypatch.setattr(site_api, "serve_status", lambda: server)
     history = [
@@ -1087,6 +1087,36 @@ def test_break_broken_dataset_names_the_file_and_the_parse_line(client, site_env
     assert "import-error" in page and "B.errorHtml(error)" in page
 
 
+def test_the_supervisor_survives_a_locked_job_record_and_reaches_terminal(client, monkeypatch):
+    job = site_jobs.create(
+        "doctor",
+        command=[sys.executable, "-c", "import time; time.sleep(0.8)"],
+    )
+    real_write = site_jobs.write_json
+    failures = {"left": 2}
+
+    def flaky_write(path, payload):
+        if Path(path).name == "job.json" and failures["left"] > 0:
+            failures["left"] -= 1
+            raise PermissionError(13, "Access is denied", str(path))
+        return real_write(path, payload)
+
+    site_jobs.start(job["id"])
+    monkeypatch.setattr(site_jobs, "write_json", flaky_write)
+    deadline = time.monotonic() + 10
+    state = ""
+    while time.monotonic() < deadline:
+        state = site_jobs.load(job["id"])["state"]
+        if state in site_jobs.TERMINAL:
+            break
+        time.sleep(0.05)
+
+    assert failures["left"] == 0
+    # The child writes no completed status, so the honest terminal state is
+    # failed; the point is that the locked record did not freeze it as running.
+    assert state in site_jobs.TERMINAL
+
+
 def test_the_run_root_can_be_moved_for_a_small_disk_proof(tmp_path):
     target = tmp_path / "runs"
     env = {**os.environ, "BUBBA_RUNS": str(target)}
@@ -1308,6 +1338,20 @@ def test_the_memory_page_split_comes_from_the_store_not_a_constant(client, site_
     assert "The store is not readable, so no rows are shown." in page
 
 
+def test_a_chat_refuses_when_the_server_health_is_down(monkeypatch):
+    monkeypatch.setattr(site_api, "serve_status", lambda: {
+        "running": True,
+        "engine": "llamacpp",
+        "model_id": "m1",
+        "port": 8000,
+        "health": {"status": "down"},
+    })
+    with pytest.raises(site_api.SiteError) as refused:
+        site_api._chat_prepare({"messages": []}, {"content": "hello", "memory": False})
+    assert refused.value.status == 503
+    assert refused.value.code == "model_down"
+
+
 def test_chat_memory_is_on_only_when_the_store_and_the_serving_probe_both_agree(client, site_env, monkeypatch):
     _memory_copy(site_env, monkeypatch)
     server = {
@@ -1315,7 +1359,7 @@ def test_chat_memory_is_on_only_when_the_store_and_the_serving_probe_both_agree(
         "engine": "llamacpp",
         "model_id": "m1",
         "port": 8000,
-        "health": {"memory_available": True, "memory_reason": ""},
+        "health": {"status": "ok", "memory_available": True, "memory_reason": ""},
     }
     monkeypatch.setattr(site_api, "serve_status", lambda: server)
     live = client.get("/api/v2/chat/memory")
@@ -1324,7 +1368,11 @@ def test_chat_memory_is_on_only_when_the_store_and_the_serving_probe_both_agree(
     prepared = site_api._chat_prepare({"messages": []}, {"content": "hello", "memory": True})
     assert prepared["memory"] is True
 
-    server["health"] = {"memory_available": False, "memory_reason": "memory search failed: ModuleNotFoundError: fastembed"}
+    server["health"] = {
+        "status": "ok",
+        "memory_available": False,
+        "memory_reason": "memory search failed: ModuleNotFoundError: fastembed",
+    }
     off = client.get("/api/v2/chat/memory").json()
     assert off["available"] is False
     assert "fastembed" in off["reason"]
@@ -1338,7 +1386,7 @@ def test_a_stream_saves_serving_memory_ids_and_the_page_marks_when_none_are_cite
     _memory_copy(site_env, monkeypatch)
     monkeypatch.setattr(site_api, "serve_status", lambda: {
         "running": True, "engine": "llamacpp", "model_id": "m1", "port": 8000,
-        "health": {"memory_available": True, "memory_reason": ""},
+        "health": {"status": "ok", "memory_available": True, "memory_reason": ""},
     })
     monkeypatch.setattr(site_api.site_tools, "ready", lambda server: None)
     record_id = "mem-test-4f2a"

@@ -738,6 +738,14 @@ def merge_and_promote(run_id: str) -> dict[str, Any]:
             str(tokens_total),
         ]
     log_path = config.run_dir(run_id) / "merge.log"
+    # A base trusted by record, not by a manifest, was loaded by the run only
+    # with the trainer's opt-in. The merge must use that same decision, or it
+    # refuses the base after the run already trained on it.
+    job = config.read_json(config.run_dir(run_id) / "job.json", {})
+    job_env = job.get("env") if isinstance(job, dict) else {}
+    env = {**os.environ, "BUBBA_RUNS": str(config.RUNS)}
+    if str((job_env or {}).get("TRAINWEBSITE_ALLOW_UNVERIFIED") or "") == "1":
+        env["TRAINWEBSITE_ALLOW_UNVERIFIED"] = "1"
     with log_path.open("ab") as handle:
         handle.write(f"\n[{_now()}] merging {run_id} into {target}\n".encode())
         handle.flush()
@@ -748,6 +756,7 @@ def merge_and_promote(run_id: str) -> dict[str, Any]:
                 stdin=subprocess.DEVNULL,
                 stdout=handle,
                 stderr=subprocess.STDOUT,
+                env=env,
             )
         except OSError as exc:
             raise SnapshotError(f"could not run the merge: {exc}") from exc

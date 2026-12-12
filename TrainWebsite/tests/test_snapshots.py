@@ -531,6 +531,15 @@ def test_the_check_passes_after_the_merge_closes_them():
     assert exporter.check_model_sidecars(model, ["moe"])["ok"] is False
 
 
+def test_a_model_with_no_bus_passes_only_when_no_sidecar_is_expected():
+    model = SimpleNamespace(model=SimpleNamespace())
+
+    assert exporter.check_model_sidecars(model, [])["ok"] is True
+    blocked = exporter.check_model_sidecars(model, ["moe"])
+    assert blocked["ok"] is False
+    assert blocked["open"] == ["moe"]
+
+
 def test_a_missing_sidecar_is_a_mismatch():
     report = exporter.check_model_sidecars(_Model(["moe"]), ["liquid"])
 

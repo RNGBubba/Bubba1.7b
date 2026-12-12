@@ -78,6 +78,14 @@ def configure() -> None:
     config.GGUF = WORK / "gguf"
     for path in (MODELS, RUNS, DATA, SNAPSHOTS, OUT_EXPORTS, config.DATASETS, config.BACKUP):
         path.mkdir(parents=True, exist_ok=True)
+    # The merge runs in export.py, outside the app. It reads the trainer-side
+    # paths file for its base-model guard, so point it at an isolated copy that
+    # lists this proof's model folder. The live configs/paths.json is not edited.
+    paths = json.loads((PROJECT / "configs" / "paths.json").read_text(encoding="utf-8"))
+    paths["model_roots"] = [str(MODELS), *[str(item) for item in paths.get("model_roots") or []]]
+    paths_file = WORK / "paths.json"
+    paths_file.write_text(json.dumps(paths, indent=2) + "\n", encoding="utf-8")
+    os.environ["BUBBA_PATHS_FILE"] = str(paths_file)
 
 
 def prepare_files() -> None:
@@ -137,8 +145,27 @@ def wait_finished(run_id: str, timeout: float = 1200) -> dict[str, Any]:
     from app import site_jobs  # noqa: PLC0415
 
     began = time.time()
+    missing = 0
     while time.time() - began < timeout:
-        job = site_jobs.load(run_id)
+        try:
+            job = site_jobs.load(run_id)
+        except site_jobs.SiteError as exc:
+            if exc.code != "unknown_job":
+                raise
+            missing += 1
+            if missing == 1:
+                log(
+                    f"job {run_id} not visible yet in {site_jobs.config.RUNS}; "
+                    f"folders: {[item.name for item in site_jobs._all_folders()]}"
+                )
+            if missing == 20:
+                fail(
+                    f"run {run_id} is not in {site_jobs.config.RUNS}; "
+                    f"folders: {[item.name for item in site_jobs._all_folders()]}"
+                )
+            time.sleep(0.25)
+            continue
+        missing = 0
         if job.get("state") in {"finished", "failed", "stopped", "interrupted"}:
             return job
         time.sleep(1)

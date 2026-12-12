@@ -11,14 +11,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import atomicio, config
 
 SITE_DATA_NAME = "site"
 LEGACY_STATES = {
@@ -112,29 +111,20 @@ def data_dir(*parts: str) -> Path:
 
 
 def write_json(path: Path, payload: Any) -> None:
-    """Atomic JSON write; a reader never sees half a record."""
+    """Atomic JSON write; a locked file is retried, not lost.
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    finally:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
+    Windows can hold a job record open for a few milliseconds while the
+    supervisor replaces it. The retry loop lives in ``atomicio`` because every
+    writer needs the same rule; a direct ``os.replace`` kills a watcher thread.
+    """
+
+    atomicio.atomic_write_json(path, payload)
 
 
 def read_json(path: Path, default: Any = None) -> Any:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return default
+    """Read JSON, retrying a short lock before returning the caller's default."""
+
+    return atomicio.read_json_retry(path, default)
 
 
 def append_jsonl(path: Path, payload: dict[str, Any]) -> None:

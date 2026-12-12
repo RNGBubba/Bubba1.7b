@@ -52,6 +52,14 @@ def test_a_base_outside_every_model_folder_is_refused(tmp_path, monkeypatch):
         raise AssertionError("a base outside every model folder must be refused")
 
 
+def test_a_run_under_the_moved_run_root_is_accepted(tmp_path, monkeypatch):
+    runs = tmp_path / "moved" / "runs"
+    run = runs / "proof-run"
+    run.mkdir(parents=True)
+    monkeypatch.setattr(export, "RUNS", runs.resolve())
+    assert export.resolve_run_dir(str(run)) == run.resolve()
+
+
 def test_the_old_exports_folder_still_works(tmp_path, monkeypatch):
     old = _base(tmp_path / "project" / "exports" / "bubba-old")
     file = tmp_path / "paths.json"

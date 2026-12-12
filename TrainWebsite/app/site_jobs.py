@@ -320,6 +320,17 @@ def _finish(job: dict[str, Any], exit_code: int | None, reason: str = "") -> dic
         return current
 
 
+def _finish_watched(job: dict[str, Any], exit_code: int | None, reason: str = "") -> bool:
+    """Close a job, but keep the watcher alive if its record is briefly locked."""
+
+    try:
+        _finish(job, exit_code, reason)
+        return True
+    except OSError as exc:
+        LOG.warning("supervisor could not save %s terminal state: %s", job.get("id"), exc)
+        return False
+
+
 def _last_checkpoint(job: dict[str, Any]) -> str | None:
     folder = _folder(str(job["id"]), str(job.get("kind") or ""))
     root = folder / "checkpoints"
@@ -345,8 +356,8 @@ def _watch(job_id: str) -> None:
                 if job.get("state") == "queued":
                     time.sleep(0.2)
                     continue
-                _finish(job, None, "no pid after start")
-                return
+                if _finish_watched(job, None, "no pid after start"):
+                    return
             if not _match_fingerprint(job):
                 handle = _PROCESSES.get(job_id)
                 code = None
@@ -356,10 +367,14 @@ def _watch(job_id: str) -> None:
                     except OSError:
                         code = None
                 if code is not None:
-                    _finish(job, int(code), "the process exited")
+                    if _finish_watched(job, int(code), "the process exited"):
+                        return
+                    time.sleep(0.2)
+                    continue
+                if _finish_watched(job, None, "stale_pid: the process no longer matches its fingerprint"):
                     return
-                _finish(job, None, "stale_pid: the process no longer matches its fingerprint")
-                return
+                time.sleep(0.2)
+                continue
             process = psutil.Process(int(pid))
             if job.get("state") == "adopted":
                 job["state"] = "running"
@@ -376,7 +391,12 @@ def _watch(job_id: str) -> None:
                 job["stop_requested_at"] = job.get("stop_requested_at") or now_iso()
                 _STOP_SIGNALLED.add(job_id)
                 _signal_stop(job_id, job, process)
-            _save(job)
+            try:
+                _save(job)
+            except OSError as exc:
+                LOG.warning("supervisor could not save %s heartbeat: %s", job_id, exc)
+                time.sleep(0.2)
+                continue
         try:
             exit_code = process.wait(timeout=0.25)
         except psutil.TimeoutExpired:
@@ -397,7 +417,9 @@ def _watch(job_id: str) -> None:
                 return
             if current.get("state") in TERMINAL:
                 return
-            _finish(current, int(exit_code) if exit_code is not None else None)
+            if not _finish_watched(current, int(exit_code) if exit_code is not None else None):
+                time.sleep(0.2)
+                continue
         return
 
 

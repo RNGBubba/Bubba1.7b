@@ -19,7 +19,7 @@ TRAINWEBSITE = Path(__file__).resolve().parent.parent
 if str(TRAINWEBSITE) not in sys.path:
     sys.path.insert(0, str(TRAINWEBSITE))
 
-from app import atomicio, config, datasets  # noqa: E402
+from app import atomicio, config, datasets, site_store  # noqa: E402
 
 
 def _access_denied(target: Path) -> PermissionError:
@@ -114,6 +114,24 @@ def test_two_threads_do_not_clash_on_the_temp_name(tmp_path, monkeypatch):
     for job_id in ("dl-a", "dl-b"):
         assert json.loads((folder / f"{job_id}.json").read_text(encoding="utf-8")) == {"id": job_id}
     assert not list(folder.glob("*.tmp-*"))
+
+
+def test_the_site_job_record_uses_the_same_retry(tmp_path, monkeypatch, no_sleep):
+    target = tmp_path / "job.json"
+    real_replace = os.replace
+    calls = {"count": 0}
+
+    def locked_once(source, destination):
+        if Path(destination) == target and calls["count"] == 0:
+            calls["count"] += 1
+            raise _access_denied(target)
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(atomicio.os, "replace", locked_once)
+    site_store.write_json(target, {"id": "proof", "state": "running"})
+
+    assert calls["count"] == 1
+    assert site_store.read_json(target) == {"id": "proof", "state": "running"}
 
 
 def test_read_retries_and_then_skips_the_locked_file(tmp_path, monkeypatch):
