@@ -341,6 +341,42 @@ def calibration_rate(
     }
 
 
+def _manifest_trust(
+    model_path: Path, base_hash: dict[str, dict[str, Any]], wanted: str
+) -> dict[str, Any] | None:
+    """A merged folder's own manifest, checked against its weight file.
+
+    A merge writes ``manifest.json`` with the hash of the weights it just
+    produced. The vendor record still names the weights from before the merge,
+    so on a merged folder the manifest is the current promise. It is accepted
+    only when the hash matches: an edited manifest is not a trust record.
+    """
+
+    try:
+        payload = json.loads((model_path / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    files = payload.get("files") if isinstance(payload, dict) else None
+    if not isinstance(files, dict):
+        return None
+    for name in (wanted, "model.safetensors", "model.safetensors.index.json"):
+        expected = files.get(name)
+        if not isinstance(expected, str) or len(expected) != 64:
+            continue
+        expected = expected.lower()
+        if name.endswith(".index.json"):
+            index = model_path / name
+            if not index.is_file():
+                continue
+            actual = _sha256_file(index)
+        else:
+            entry = base_hash.get(name)
+            actual = str((entry or {}).get("sha256") or "").lower()
+        if actual and actual == expected:
+            return {"file": name, "sha256": actual}
+    return None
+
+
 def _trust_record(
     config: dict[str, Any], model_path: Path, base_hash: dict[str, dict[str, Any]]
 ) -> dict[str, Any]:
@@ -357,6 +393,15 @@ def _trust_record(
     want = _weight_name(model_path)
     have = base_hash.get(want) if want else None
     if not isinstance(record, dict) or not record.get("model_sha256"):
+        manifest = _manifest_trust(model_path, base_hash, want)
+        if manifest:
+            return {
+                "ok": True,
+                "path": str(model_path / "manifest.json"),
+                "file": manifest["file"],
+                "sha256": manifest["sha256"],
+                "source": "manifest.json",
+            }
         return {
             "ok": False,
             "path": str(path),
@@ -378,6 +423,17 @@ def _trust_record(
             file_name = want
             actual = _sha256_file(index)
     if actual != expected:
+        manifest = _manifest_trust(model_path, base_hash, want)
+        if manifest:
+            return {
+                "ok": True,
+                "path": str(model_path / "manifest.json"),
+                "file": manifest["file"],
+                "sha256": manifest["sha256"],
+                "source": "manifest.json",
+                "record_stale": True,
+                "record": str(path),
+            }
         return {
             "ok": False,
             "path": str(path),

@@ -493,6 +493,15 @@ class TrainingManager:
         for key in ("base_model", "base_tokens_kind", "base_tokens_source"):
             if split.get(key):
                 updates[key] = split[key]
+        # A merged model is a full export, not a fresh base. The run config
+        # carries the merge that produced the starting weights so the trainer,
+        # the result and a rollback can all name it.
+        lineage = snapshots.lineage(folder_name)
+        if lineage.get("run_id"):
+            updates["continued_from"] = str(lineage["run_id"])
+            updates["continued_from_merged"] = bool(
+                lineage.get("merged") or lineage.get("run_id")
+            )
         lockfile.update_json(folder / "config.json", **updates)
         how = f"copied {size} in {seconds:.0f} s"
         LOG.info("run %s: snapshot %s (%s)", run_id, snapshot["id"], how)

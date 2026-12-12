@@ -205,8 +205,69 @@ def test_a_run_starts_from_a_snapshot_and_carries_the_tokens(sandbox, monkeypatc
     assert cfg["base_tokens"] == 4000
     assert cfg["base_step"] == 3
     assert cfg["snapshot_id"]
+    assert "continued_from" not in cfg
     items = snapshots.list_all()
     assert [item["id"] for item in items] == [cfg["snapshot_id"]]
+
+
+def test_a_run_from_a_merged_checkpoint_records_the_merge(sandbox, monkeypatch):
+    _write(
+        sandbox.model / "lineage.json",
+        json.dumps(
+            {
+                "model": "bubba-test",
+                "run_id": "run-7",
+                "merged": True,
+                "continued_from": "run-6",
+                "tokens_total": 8000,
+                "steps_total": 12,
+                "step": 7,
+            }
+        ),
+    )
+
+    class FakeProcess:
+        pid = 4242
+
+        def poll(self):
+            return 1
+
+        def wait(self, timeout=None):
+            return 1
+
+    monkeypatch.setattr(jobs.subprocess, "Popen", lambda *a, **k: FakeProcess())
+    monkeypatch.setattr(jobs.internals, "running", lambda: None)
+    # The test before this one leaves a fake launch in flight; a real page
+    # cannot start a second run until that launch thread clears its flag.
+    deadline = time.monotonic() + 5
+    while jobs.trainer._launching and time.monotonic() < deadline:
+        time.sleep(0.02)
+    payload = {
+        "model": "bubba-test",
+        "model_folder": "bubba-test",
+        "model_path": str(sandbox.model),
+        "dataset_id": "d1",
+        "dataset_path": str(sandbox.tmp / "shards"),
+    }
+    run_id = jobs.trainer.start(payload)
+    for _ in range(200):
+        cfg = config.read_json(sandbox.runs / run_id / "config.json", {})
+        if cfg.get("snapshot_id"):
+            break
+        threading.Event().wait(0.02)
+    cfg = config.read_json(sandbox.runs / run_id / "config.json", {})
+    assert cfg["continued_from"] == "run-7"
+    assert cfg["continued_from_merged"] is True
+    assert cfg["base_tokens"] == 8000
+    assert cfg["base_step"] == 12
+    snap = json.loads(
+        (sandbox.tmp / "snapshots" / cfg["snapshot_id"] / "snapshot.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert snap["run_id"] == "run-7"
+    assert snap["merged"] is True
+    assert snap["continued_from"] == "run-6"
 
 
 # ------------------------------------------------------------------- promotion
@@ -234,9 +295,75 @@ def test_promote_swaps_the_weights_and_records_the_lineage(sandbox):
     assert snapshots.base_tokens("bubba-test") == 9000
     assert snapshots.base_step("bubba-test") == 120
     assert snapshots.lineage("bubba-test")["run_id"] == "20261209-120000-abcd"
+    assert payload["merged"] is True
+    assert payload["continued_from"] is None
     # The merged folder moved in; nothing is left behind next to the model.
     assert not merged.exists()
     assert not [p for p in sandbox.exports.iterdir() if p.name.startswith(".")]
+
+
+def test_promote_keeps_the_previous_merge_as_the_continuation(sandbox):
+    merged = sandbox.tmp / "merged"
+    merged.mkdir(parents=True)
+    _write(merged / "config.json", '{"model_type": "bubba"}')
+    _write(merged / "model.safetensors", "merged weights" * 30)
+    _write(
+        sandbox.model / "lineage.json",
+        json.dumps({"model": "bubba-test", "run_id": "run-1", "merged": True}),
+    )
+
+    payload = snapshots.promote(
+        "bubba-test",
+        merged,
+        run_id="run-2",
+        tokens_total=9000,
+        step=120,
+        steps_total=240,
+    )
+
+    assert payload["merged"] is True
+    assert payload["continued_from"] == "run-1"
+    assert payload["base_step"] == 0
+    assert payload["steps_total"] == 240
+
+
+def test_rollback_to_a_merged_snapshot_keeps_its_run_id(sandbox):
+    _write(
+        sandbox.model / "lineage.json",
+        json.dumps(
+            {
+                "model": "bubba-test",
+                "run_id": "run-1",
+                "merged": True,
+                "continued_from": "run-0",
+                "tokens_total": 1000,
+                "steps_total": 10,
+            }
+        ),
+    )
+    first = snapshots.snapshot_model("bubba-test", note="merged weights")
+    _write(
+        sandbox.model / "lineage.json",
+        json.dumps(
+            {
+                "model": "bubba-test",
+                "run_id": "run-2",
+                "merged": True,
+                "continued_from": "run-1",
+                "tokens_total": 2000,
+                "steps_total": 20,
+            }
+        ),
+    )
+
+    snapshots.rollback(first["id"])
+
+    lineage = snapshots.lineage("bubba-test")
+    assert lineage["run_id"] == "run-1"
+    assert lineage["merged"] is True
+    assert lineage["continued_from"] == "run-0"
+    assert lineage["rolled_back_to"] == first["id"]
+    assert snapshots.base_tokens("bubba-test") == 1000
 
 
 def test_promote_refuses_a_folder_that_is_not_a_model(sandbox):

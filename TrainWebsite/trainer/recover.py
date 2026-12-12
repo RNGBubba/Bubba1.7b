@@ -158,7 +158,10 @@ def recover(run_dir: Path, write: bool = False) -> tuple[int, dict]:
         status = json.loads(status_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         status = {}
-    status.update(state="failed", message=message, updated_at=_iso(), finished_at=_iso())
+    # A dead process is not a failed run. The run never reached a verdict of
+    # its own, and the site offers Resume for "interrupted"; writing "failed"
+    # hid the checkpoint behind a state the resume path does not expect.
+    status.update(state="interrupted", message=message, updated_at=_iso(), finished_at=_iso())
     if checkpoint:
         status["resume_from"] = checkpoint
         status["last_checkpoint"] = checkpoint

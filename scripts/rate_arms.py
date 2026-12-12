@@ -25,66 +25,13 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT / "scripts"))
 sys.path.insert(0, str(PROJECT / "TrainWebsite" / "trainer"))
-from proof_harness import log, run_once, shared_path  # noqa: E402
+from proof_harness import BASE_CONFIG, card_holder, log, run_once, shared_path, train_tokens  # noqa: E402
 
-BASE = shared_path("base_model")
 SAMPLE = shared_path("mix_sample_root")
 CACHE = SAMPLE / "cache"
 TRUTH = SAMPLE / "mix-truth.json"
 TARGET_TOKENS = 65_536
 SEEDS = (3407, 3408, 3409)
-
-BASE_CONFIG = {
-    "model_id": "lfm3",
-    "model_folder": "lfm3",
-    "model_path": str(BASE),
-    "dataset_id": "mix-sample",
-    "dataset_path": str(CACHE),
-    "token_cache_path": str(CACHE),
-    "context": 4096,
-    "seq_len": 4096,
-    "batch_size": 1,
-    "grad_accum": 1,
-    "learning_rate": 2e-4,
-    "lora_r": 16,
-    "lora_alpha": 32,
-    "lora_dropout": 0.05,
-    "keep_checkpoints": 5,
-    "packing": True,
-    "data_workers": 2,
-    "pin_memory": True,
-    "allow_tf32": True,
-    "torch_compile": False,
-}
-
-
-def card_holder() -> int | None:
-    """A pid of another loaded model, if one holds the card. Never killed."""
-
-    try:
-        import psutil
-    except ImportError:
-        return None
-    for proc in psutil.process_iter(["pid", "name", "cmdline"]):
-        try:
-            name = str(proc.info.get("name") or "").lower()
-            command = " ".join(proc.info.get("cmdline") or []).lower()
-        except (psutil.Error, OSError):
-            continue
-        if name in {"llama-server", "llama-server.exe"}:
-            return int(proc.info["pid"])
-        if name.startswith("python") and "bubba.serving" in command:
-            return int(proc.info["pid"])
-    return None
-
-
-def train_tokens() -> int:
-    import numpy as np
-
-    shards = sorted(CACHE.glob("*.npy"))
-    train = shards[:-1] if len(shards) > 1 else shards
-    return sum(int(len(np.load(path, mmap_mode="r"))) for path in train)
-
 
 def arm_extra(arm: dict, tokens: int, mix_tokens: int) -> dict:
     per_step = int(arm["seq"]) * int(arm["batch"]) * int(arm["accum"])
@@ -230,7 +177,7 @@ def main() -> int:
     if not CACHE.is_dir():
         raise SystemExit(f"no packed cache at {CACHE}")
     truth = json.loads(TRUTH.read_text(encoding="utf-8"))
-    tokens = train_tokens()
+    tokens = train_tokens(CACHE)
     mix_tokens = int(truth.get("estimate_tokens") or 0) or None
     out.mkdir(parents=True, exist_ok=True)
     wanted = {name.strip() for name in args.only.split(",") if name.strip()}

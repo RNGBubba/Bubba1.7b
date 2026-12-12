@@ -648,19 +648,58 @@ def _write_manifest(out: Path) -> None:
     check and every later run would need the unverified override. A manifest
     built from the merged folder names the new hash. A failure here is logged
     and does not fail the merge: the weights are already written.
+
+    The real LFM3 base has no ``bubba_export.json``, so the release builder
+    cannot run on it. That must not leave the merged folder with no record at
+    all: a minimal manifest still names the weight file's own hash, which is
+    what the loader's check reads.
     """
 
-    if not (out / "bubba_export.json").is_file():
-        return
-    try:
-        if str(PROJECT) not in sys.path:
-            sys.path.insert(0, str(PROJECT))
-        from bubba.release_manifest import write_manifest
+    if (out / "bubba_export.json").is_file():
+        try:
+            if str(PROJECT) not in sys.path:
+                sys.path.insert(0, str(PROJECT))
+            from bubba.release_manifest import write_manifest
 
-        manifest = write_manifest(out, root=PROJECT, include_weights=True)
-        log(
-            f"manifest.json written: model.safetensors {manifest['files']['model.safetensors'][:12]}…"
-        )
+            manifest = write_manifest(out, root=PROJECT, include_weights=True)
+            log(
+                f"manifest.json written: model.safetensors {manifest['files']['model.safetensors'][:12]}…"
+            )
+            return
+        except Exception as exc:  # noqa: BLE001 - the merge itself already succeeded
+            log(f"could not build the release manifest for {out}: {exc}")
+
+    try:
+        files: dict[str, str] = {}
+        index = out / "model.safetensors.index.json"
+        if index.is_file():
+            files[index.name] = sha256_file(index)
+        for path in sorted(out.glob("*.safetensors")):
+            files[path.name] = sha256_file(path)
+        if not files:
+            log(f"no weight file to record for {out}; manifest.json not written")
+            return
+        record = read_json(out / "export.json") or {}
+        payload = {
+            "schema": "bubba-merged-manifest/1",
+            "kind": "merged",
+            "run_id": record.get("run_id"),
+            "base_sha256": record.get("base_sha256"),
+            "base_tokens": record.get("base_tokens"),
+            "tokens_total": record.get("tokens_total"),
+            "steps_total": record.get("steps_total"),
+            "training": {
+                "run_id": record.get("run_id"),
+                "base_tokens": record.get("base_tokens"),
+                "tokens_total": record.get("tokens_total"),
+                "steps_total": record.get("steps_total"),
+            },
+            "files": files,
+            "created_at": now(),
+        }
+        write_json(out / "manifest.json", payload)
+        first = next(iter(files.items()))
+        log(f"manifest.json written: {first[0]} {first[1][:12]}…")
     except Exception as exc:  # noqa: BLE001 - the merge itself already succeeded
         log(f"could not write manifest.json for {out}: {exc}")
 

@@ -266,6 +266,9 @@ def _summary(folder: Path) -> dict[str, Any]:
         "size": readable_size(size),
         "note": payload.get("note") or "",
         "kind": payload.get("kind") or "before-run",
+        "run_id": payload.get("run_id"),
+        "continued_from": payload.get("continued_from"),
+        "merged": bool(payload.get("merged")),
     }
 
 
@@ -385,6 +388,7 @@ def snapshot_model(
         # The page names a snapshot by the model and the date it was taken, so
         # a roll back target is never a bare folder name.
         moment = " ".join(target.name.rsplit("-", 2)[-2:])
+        lineage_now = lineage(folder)
         payload = {
             "model": folder,
             "name": f"{config.modelnames.display_name(folder)} · {moment}",
@@ -392,7 +396,13 @@ def snapshot_model(
             "kind": kind,
             "created_at": _now(),
             "step": int(step if step is not None else base_step(folder)),
+            "steps_total": _whole(lineage_now.get("steps_total") or lineage_now.get("step")),
             "tokens_total": int(tokens_total if tokens_total is not None else base_tokens(folder)),
+            # Keep the merge the weights came from on the snapshot too, so a
+            # roll back can restore the provenance and not only the bytes.
+            "run_id": lineage_now.get("run_id"),
+            "continued_from": lineage_now.get("continued_from"),
+            "merged": bool(lineage_now.get("merged") or lineage_now.get("run_id")),
             "note": note,
         }
         copied = 0
@@ -514,6 +524,7 @@ def promote(
     try:
         # The base half of the ledger survives a merge; only our own half grows.
         previous = token_split(folder)
+        previous_lineage = lineage(folder)
         _swap_in(target, merged)
         base_count = _whole(previous.get("base_tokens"))
         own_count = max(0, int(tokens_total or 0) - base_count)
@@ -523,6 +534,14 @@ def promote(
             "folder": folder,
             "base": base,
             "run_id": run_id,
+            "merged": True,
+            # The run whose merged weights this checkpoint started from. The
+            # next run reads this chain; a rollback must keep it.
+            "continued_from": previous_lineage.get("run_id"),
+            "base_step": _whole(
+                previous_lineage.get("steps_total") or previous_lineage.get("step")
+            ),
+            "weights_manifest": "manifest.json",
             "date": _now(),
             "step": int(step or 0),
             # The step of this checkpoint, and the sum of every merge into this
@@ -808,18 +827,31 @@ def rollback(snapshot_id: str) -> dict[str, Any]:
         (staging / _MANIFEST).unlink(missing_ok=True)
         _swap_in(target, staging)
         tokens = int(payload.get("tokens_total") or 0)
+        # The snapshot folder carries the lineage of its weights. Restore that
+        # chain, then say which snapshot was used: a rollback to a merged
+        # checkpoint is still a continuation, not a run with no provenance.
+        restored = _read(target / _LINEAGE)
         config.write_json(
             target / _LINEAGE,
             {
+                **restored,
                 "model": folder,
                 "name": config.modelnames.display_name(folder),
                 "folder": folder,
                 "base": source.name,
-                "run_id": None,
+                "run_id": restored.get("run_id"),
+                "merged": bool(restored.get("merged") or restored.get("run_id")),
+                "continued_from": restored.get("continued_from"),
                 "date": _now(),
-                "step": int(payload.get("step") or 0),
-                "steps_total": int(payload.get("steps_total") or payload.get("step") or 0),
+                "step": int(payload.get("step") or restored.get("step") or 0),
+                "steps_total": int(
+                    payload.get("steps_total")
+                    or restored.get("steps_total")
+                    or payload.get("step")
+                    or 0
+                ),
                 "tokens_total": tokens,
+                "rolled_back_to": source.name,
                 "note": f"rolled back to snapshot {source.name}",
             },
         )

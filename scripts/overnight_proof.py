@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from proof_harness import (
+    CHAIN_CONFIG,
     PROJECT,
     PYTHON,
     SHARED,
@@ -43,30 +44,8 @@ STOP_STEP = 20
 TOTAL_STEPS = 40
 
 
-BASE_CONFIG = {
-    "model_id": "lfm3",
-    "model_folder": "lfm3",
-    "model_path": str(BASE),
-    "dataset_id": "chain-fact",
-    "dataset_path": str(DATASET),
-    "dataset_format": "chat",
-    "context": 4096,
-    "seq_len": 4096,
-    "max_steps": TOTAL_STEPS,
-    "batch_size": 1,
-    "grad_accum": 1,
-    "learning_rate": 2e-4,
-    "lora_r": 16,
-    "lora_alpha": 32,
-    "lora_dropout": 0.05,
-    "seed": 3407,
-    "save_steps": 10,
-    "keep_checkpoints": 5,
-}
-
-
 def make_run(run_dir: Path, **extra) -> dict:
-    payload = config_for(run_dir, BASE_CONFIG, **extra)
+    payload = config_for(run_dir, CHAIN_CONFIG, max_steps=TOTAL_STEPS, **extra)
     write_run(run_dir, payload)
     return payload
 

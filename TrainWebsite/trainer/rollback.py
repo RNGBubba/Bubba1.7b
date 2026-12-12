@@ -23,6 +23,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from baseguard import check_unchanged, combined, hash_folder  # noqa: E402
+from continuation import facts as continuation_facts  # noqa: E402
 
 ADAPTER_SUFFIXES = (".safetensors", ".pt", ".bin", ".json")
 
@@ -104,6 +105,13 @@ def rollback(
         "base_hash_after": combined(base_after),
         "base_changes": diff,
         "base_unchanged": True,
+        # The adapter swap happens on a merged model too. Record what the base
+        # folder says it is, so the rollback and the run record agree.
+        "continuation": {
+            key: value
+            for key, value in continuation_facts(model_path).items()
+            if key != "lineage"
+        },
     }
     record = run_dir / f"rollback-{stamp}.json"
     record.parent.mkdir(parents=True, exist_ok=True)

@@ -28,7 +28,14 @@ sys.path.insert(0, str(TRAINER))
 
 import nightplan  # noqa: E402
 from preflight import checkpoint_bytes  # noqa: E402
-from proof_harness import log, run_once as harness_run_once, shared_path  # noqa: E402
+from proof_harness import (  # noqa: E402
+    BASE_CONFIG,
+    card_holder,
+    log,
+    run_once as harness_run_once,
+    shared_path,
+    train_tokens,
+)
 
 BASE = shared_path("base_model")
 SAMPLE = shared_path("mix_sample_root")
@@ -36,48 +43,6 @@ CACHE = SAMPLE / "cache"
 TRUTH = SAMPLE / "mix-truth.json"
 THROUGHPUT_STEPS = 20
 SHORT_STEPS = 200
-
-def card_holder() -> int | None:
-    """A pid of another loaded model, if one holds the card. Never killed."""
-
-    try:
-        import psutil
-    except ImportError:
-        return None
-    for proc in psutil.process_iter(["pid", "name", "cmdline"]):
-        try:
-            name = str(proc.info.get("name") or "").lower()
-            command = " ".join(proc.info.get("cmdline") or []).lower()
-        except (psutil.Error, OSError):
-            continue
-        # A shell whose command line mentions llama-server is not a loaded
-        # model; only the server process itself, or a python serving process.
-        if name in {"llama-server", "llama-server.exe"}:
-            return int(proc.info["pid"])
-        if name.startswith("python") and "bubba.serving" in command:
-            return int(proc.info["pid"])
-    return None
-
-
-BASE_CONFIG = {
-    "model_id": "lfm3",
-    "model_folder": "lfm3",
-    "model_path": str(BASE),
-    "dataset_id": "mix-sample",
-    "dataset_path": str(CACHE),
-    "token_cache_path": str(CACHE),
-    "context": 4096,
-    "seq_len": 4096,
-    "batch_size": 1,
-    "grad_accum": 1,
-    "learning_rate": 2e-4,
-    "lora_r": 16,
-    "lora_alpha": 32,
-    "lora_dropout": 0.05,
-    "keep_checkpoints": 5,
-    "packing": True,
-}
-
 
 def run_once(
     out: Path,
@@ -122,11 +87,8 @@ def main() -> int:
     if not CACHE.is_dir() or not any(CACHE.glob("*.npy")):
         raise SystemExit(f"no packed cache at {CACHE}; run scripts/measure_mix_lfm3.py first")
     truth = json.loads(TRUTH.read_text(encoding="utf-8"))
-    import numpy as np
-
     shards = sorted(CACHE.glob("*.npy"))
-    train = shards[:-1] if len(shards) > 1 else shards
-    tokens = sum(int(len(np.load(path, mmap_mode="r"))) for path in train)
+    tokens = train_tokens(CACHE)
     mix_tokens = int(truth.get("estimate_tokens") or 0) or None
     out.mkdir(parents=True, exist_ok=True)
     log(f"base {BASE} | cache {len(shards)} shards, {tokens:,} train tokens | free {shutil.disk_usage(str(out)).free / 1e9:.1f} GB")

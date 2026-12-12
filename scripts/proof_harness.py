@@ -23,13 +23,93 @@ SHARED = json.loads((PROJECT / "configs" / "paths.json").read_text(encoding="utf
 PYTHON = str(SHARED["trainer_python"])
 
 
+def shared_path(key: str, default: str = "") -> Path:
+    value = Path(str(os.environ.get(f"OVERNIGHT_{key.upper()}") or SHARED.get(key) or default))
+    return value if value.is_absolute() else PROJECT / value
+
+
+# The one base config the campaign scripts share: the real packed mix, batch 1,
+# grad-accum 1, rank 16. A script changes only the knobs its measurement owns.
+BASE_CONFIG = {
+    "model_id": "lfm3",
+    "model_folder": "lfm3",
+    "model_path": str(shared_path("base_model")),
+    "dataset_id": "mix-sample",
+    "dataset_path": str(shared_path("mix_sample_root") / "cache"),
+    "token_cache_path": str(shared_path("mix_sample_root") / "cache"),
+    "context": 4096,
+    "seq_len": 4096,
+    "batch_size": 1,
+    "grad_accum": 1,
+    "learning_rate": 2e-4,
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "keep_checkpoints": 5,
+    "packing": True,
+    "data_workers": 2,
+    "pin_memory": True,
+    "allow_tf32": True,
+    "torch_compile": False,
+}
+
+# The chain-fact dataset the resume proof uses. It is a different corpus, so it
+# gets its own config rather than a mix of half-applied overrides.
+CHAIN_CONFIG = {
+    "model_id": "lfm3",
+    "model_folder": "lfm3",
+    "model_path": str(shared_path("base_model")),
+    "dataset_id": "chain-fact",
+    "dataset_path": str(shared_path("chain_dataset")),
+    "dataset_format": "chat",
+    "context": 4096,
+    "seq_len": 4096,
+    "batch_size": 1,
+    "grad_accum": 1,
+    "learning_rate": 2e-4,
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "seed": 3407,
+    "save_steps": 10,
+    "keep_checkpoints": 5,
+}
+
+
 def log(message: str) -> None:
     print(message, flush=True)
 
 
-def shared_path(key: str, default: str = "") -> Path:
-    value = Path(str(os.environ.get(f"OVERNIGHT_{key.upper()}") or SHARED.get(key) or default))
-    return value if value.is_absolute() else PROJECT / value
+def card_holder() -> int | None:
+    """A pid of another loaded model, if one holds the card. Never killed."""
+
+    try:
+        import psutil
+    except ImportError:
+        return None
+    for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+        try:
+            name = str(proc.info.get("name") or "").lower()
+            command = " ".join(proc.info.get("cmdline") or []).lower()
+        except (psutil.Error, OSError):
+            continue
+        # A shell whose command line mentions llama-server is not a loaded
+        # model; only the server process itself, or a python serving process.
+        if name in {"llama-server", "llama-server.exe"}:
+            return int(proc.info["pid"])
+        if name.startswith("python") and "bubba.serving" in command:
+            return int(proc.info["pid"])
+    return None
+
+
+def train_tokens(cache: Path) -> int:
+    """Packed train tokens: every shard except the last, which is the eval split."""
+
+    import numpy as np
+
+    shards = sorted(Path(cache).glob("*.npy"))
+    train = shards[:-1] if len(shards) > 1 else shards
+    return sum(int(len(np.load(path, mmap_mode="r"))) for path in train)
 
 
 def config_for(run_dir: Path, base: dict[str, Any], **extra: Any) -> dict[str, Any]:

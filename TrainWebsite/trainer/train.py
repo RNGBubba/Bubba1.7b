@@ -36,6 +36,7 @@ from compat import patch_quantizer_parallel_plan  # noqa: E402, I001
 from data import estimate_steps, make_batches, prefetched, token_cache_dir  # noqa: E402
 import kvgen  # noqa: E402
 from baseguard import check_unchanged, combined, hash_folder  # noqa: E402
+from continuation import apply as apply_continuation  # noqa: E402
 from lora import inject_lora, load_adapter_into, save_adapter, trainable_parameters  # noqa: E402
 from model_profile import adapter_coverage, per_type_groups, read_profile  # noqa: E402
 from runresult import RunResult  # noqa: E402
@@ -1054,6 +1055,27 @@ def _run(config_path: Path, result: RunResult) -> int:
             profile.max_position_embeddings,
         )
     result.note(layer_types=list(profile.layer_types), layer_counts=profile.counts_by_type())
+    # A merged export is a full model folder, not an adapter. Read its lineage
+    # so the config, the log and the result all name the checkpoint this run
+    # continues from instead of calling it a fresh base.
+    continued = apply_continuation(config, model_path, run_dir=run_dir)
+    result.note(
+        continued_from=continued["continued_from"],
+        merged_from=continued["merged_from"],
+        continued_from_merged=continued["continued_from_merged"],
+        base_step=continued["base_step"],
+        base_tokens=continued["base_tokens"],
+        rolled_back_to=continued["rolled_back_to"],
+    )
+    if continued["continued"]:
+        LOG.info(
+            "continuing from merged checkpoint %s (step %s, %s tokens); the new adapter is separate",
+            continued["continued_from"],
+            continued["base_step"],
+            continued["base_tokens"],
+        )
+    else:
+        LOG.info("starting weights are not a merged checkpoint; no continuation to record")
     # Hash the frozen base before anything loads it. The same hash is taken
     # after the last checkpoint and a difference stops the run.
     base_hash_before = hash_folder(model_path)

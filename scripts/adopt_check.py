@@ -30,38 +30,25 @@ PROJECT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT / "scripts"))
 sys.path.insert(0, str(PROJECT / "TrainWebsite" / "trainer"))
 sys.path.insert(0, str(PROJECT / "TrainWebsite"))
-from proof_harness import adapter_sha, config_for, log, run_once, shared_path, trainer, write_run  # noqa: E402
+from proof_harness import (  # noqa: E402
+    BASE_CONFIG,
+    adapter_sha,
+    card_holder,
+    config_for,
+    log,
+    run_once,
+    shared_path,
+    trainer,
+    train_tokens,
+    write_run,
+)
 
 SAMPLE = shared_path("mix_sample_root")
 CACHE = SAMPLE / "cache"
 TRUTH = SAMPLE / "mix-truth.json"
-BASE = shared_path("base_model")
 STEPS = 8
 SAVE = 4
 SEED = 3407
-
-BASE_CONFIG = {
-    "model_id": "lfm3",
-    "model_folder": "lfm3",
-    "model_path": str(BASE),
-    "dataset_id": "mix-sample",
-    "dataset_path": str(CACHE),
-    "token_cache_path": str(CACHE),
-    "context": 4096,
-    "seq_len": 4096,
-    "batch_size": 1,
-    "grad_accum": 1,
-    "learning_rate": 2e-4,
-    "lora_r": 16,
-    "lora_alpha": 32,
-    "lora_dropout": 0.05,
-    "keep_checkpoints": 5,
-    "packing": True,
-    "data_workers": 2,
-    "pin_memory": True,
-    "allow_tf32": True,
-    "torch_compile": False,
-}
 
 SHORT = {
     "seq": "seq_len",
@@ -92,14 +79,6 @@ def full_knobs(knobs: dict) -> dict:
     if "seq_len" in extra:
         extra["context"] = extra["seq_len"]
     return extra
-
-
-def train_tokens() -> int:
-    import numpy as np
-
-    shards = sorted(CACHE.glob("*.npy"))
-    train = shards[:-1] if len(shards) > 1 else shards
-    return sum(int(len(np.load(path, mmap_mode="r"))) for path in train)
 
 
 def run_extra(tokens: int, mix_tokens: int, knobs: dict) -> dict:
@@ -164,8 +143,6 @@ def main() -> int:
     parser.add_argument("--out", default=str(SAMPLE / f"adopt-{time.strftime('%Y%m%d-%H%M%S')}"))
     args = parser.parse_args()
     out = Path(args.out)
-    from rate_arms import card_holder  # noqa: PLC0415
-
     holder = card_holder()
     if holder:
         raise SystemExit(f"card is held by pid {holder}; wait for it to end, then rerun")
@@ -173,7 +150,7 @@ def main() -> int:
     name, knobs = winner_knobs(Path(args.arms))
     log(f"winner: {name} {knobs}")
     truth = json.loads(Path(str(TRUTH)).read_text(encoding="utf-8"))
-    tokens = train_tokens()
+    tokens = train_tokens(CACHE)
     mix_tokens = int(truth.get("estimate_tokens") or 0)
     report = {"winner": name, "knobs": knobs, "steps": STEPS, "save_steps": SAVE, "seed": SEED}
 
