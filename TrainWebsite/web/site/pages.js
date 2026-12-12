@@ -325,7 +325,10 @@ B.pages.chat = async function chatPage() {
   B.chatState.session = session;
   const messages = session.messages || [];
   const turnProject = (message) => {
-    if (!message || !message.project_id) return '';
+    if (!message || message.role !== 'assistant') return '';
+    if (!message.project_id) {
+      return '<div class="messages-note">Project: unknown, saved before projects. This answer did not record a project.</div>';
+    }
     const label = message.project_id === 'shared' ? 'Project shared only' : `Project ${message.project_id} + shared`;
     return `<div class="messages-note">This turn ran as ${B.esc(label)}.</div>`;
   };

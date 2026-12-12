@@ -170,6 +170,7 @@ def test_the_page_shows_the_chosen_project_and_chat_passes_it() -> None:
     assert "next turn project ${B.esc(projectLabel)}" in pages
     assert "Next turn uses Project shared only" in pages
     assert "This turn ran as ${B.esc(label)}" in pages
+    assert "Project: unknown, saved before projects." in pages
     assert "message.project_id" in pages
     assert "The record count could not be read; no count is claimed." in pages
     assert "No project records will be read" in pages
