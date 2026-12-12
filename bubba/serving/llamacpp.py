@@ -35,7 +35,14 @@ from urllib.parse import urlparse
 
 from ..log import get_logger
 from .llama_lifecycle import ServerState, _FileLock, _KillOnCloseJob, _health_alive
-from .memory import MemoryReader, PreparedChat, prepare_chat, sourced_answer, strip_refusal_prefix
+from .memory import (
+    MemoryReader,
+    PreparedChat,
+    answer_is_refusal,
+    prepare_chat,
+    sourced_answer,
+    strip_refusal_prefix,
+)
 
 LOG = get_logger("serving.llamacpp")
 
@@ -729,12 +736,19 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             content_type = reply.getheader("Content-Type") or "application/json"
             if "text/event-stream" not in content_type:
                 data = reply.read()
+                marker: dict[str, object] | None = None
                 if memory_meta is not None:
-                    data = self._annotate(data, memory_meta)
+                    data, computed = self._annotate_with_meta(data, memory_meta)
+                    marker = self._response_marker(computed, memory_meta)
                 self.send_response(reply.status)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("Connection", "close")
+                if marker is not None:
+                    self.send_header(
+                        "X-Bubba-Memory",
+                        json.dumps(marker, ensure_ascii=True),
+                    )
                 self.end_headers()
                 self.wfile.write(data)
                 self.close_connection = True
@@ -744,9 +758,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             if memory_meta is not None:
                 stream_data = self._annotate_stream(reply.read(), memory_meta)
                 stream_meta = memory_meta.header_meta()
+                stream_answer = self._stream_answer(stream_data)
                 stream_meta["sourced"] = sourced_answer(
-                    self._stream_answer(stream_data), memory_meta.block.records
+                    stream_answer, memory_meta.block.records
                 )
+                stream_meta["refused"] = answer_is_refusal(stream_answer)
             self.send_response(reply.status)
             self.send_header("Content-Type", content_type)
             self.send_header("Cache-Control", "no-cache, no-transform")
@@ -803,15 +819,29 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         return prepared, json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
     @staticmethod
-    def _annotate(data: bytes, prepared: PreparedChat) -> bytes:
-        """Add the result object to a finished chat answer."""
+    def _response_marker(
+        memory: dict[str, Any] | None, prepared: PreparedChat
+    ) -> dict[str, object]:
+        """The compact marker for a finished answer, with its computed result."""
+
+        marker: dict[str, object] = dict(prepared.header_meta())
+        if isinstance(memory, dict):
+            marker["sourced"] = memory.get("sourced")
+            marker["refused"] = memory.get("refused")
+        return marker
+
+    @staticmethod
+    def _annotate_with_meta(
+        data: bytes, prepared: PreparedChat
+    ) -> tuple[bytes, dict[str, Any] | None]:
+        """Add the result object and return the metadata already computed."""
 
         try:
             payload = json.loads(data)
         except (UnicodeDecodeError, json.JSONDecodeError):
-            return data
+            return data, None
         if not isinstance(payload, dict):
-            return data
+            return data, None
         raw_answer = ""
         choices = payload.get("choices") or []
         if choices and isinstance(choices[0], dict):
@@ -820,8 +850,15 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         answer = strip_refusal_prefix(raw_answer, prepared.block.records)
         if answer != raw_answer and choices and isinstance(choices[0], dict):
             choices[0].setdefault("message", {})["content"] = answer
-        payload["bubba_memory"] = prepared.meta(answer)
-        return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        memory = prepared.meta(answer)
+        payload["bubba_memory"] = memory
+        return json.dumps(payload, ensure_ascii=False).encode("utf-8"), memory
+
+    @staticmethod
+    def _annotate(data: bytes, prepared: PreparedChat) -> bytes:
+        """Add the result object to a finished chat answer."""
+
+        return _ProxyHandler._annotate_with_meta(data, prepared)[0]
 
     @staticmethod
     def _annotate_stream(data: bytes, prepared: PreparedChat) -> bytes:

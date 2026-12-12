@@ -74,6 +74,15 @@ class MemoryUnavailable(RuntimeError):
     """The configured store cannot be read."""
 
 
+def _first_line(text: str) -> str:
+    """The first real line of a record, without the unverified marker."""
+
+    lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
+    if lines and lines[0].startswith("UNVERIFIED MEMORY"):
+        lines = lines[1:]
+    return (lines[0] if lines else "")[:240]
+
+
 @dataclass(frozen=True)
 class MemoryRecord:
     """One hit, with the two fields the model must name."""
@@ -84,15 +93,41 @@ class MemoryRecord:
     kind: str
     text: str
     score: float
+    project_id: str = DEFAULT_PROJECT
+    created_at: str = ""
+    channels: tuple[str, ...] = ()
+    matched_terms: tuple[str, ...] = ()
+    matched_only_subject: bool = False
+    check_status: str = ""
+    checked_at: str = ""
+    check_reason: str = ""
+    source_kind: str = ""
 
     def as_dict(self) -> dict[str, Any]:
+        return {
+            **self.evidence_dict(),
+            "text": self.text,
+            "chars": len(self.text),
+        }
+
+    def evidence_dict(self) -> dict[str, Any]:
+        """The one evidence shape; the full text is omitted from a header."""
+
         return {
             "id": self.id,
             "source": self.source,
             "kind": self.kind,
+            "project_id": self.project_id,
+            "created_at": self.created_at,
+            "first_line": _first_line(self.text),
             "score": self.score,
-            "text": self.text,
-            "chars": len(self.text),
+            "channels": list(self.channels),
+            "matched_terms": list(self.matched_terms),
+            "matched_only_subject": self.matched_only_subject,
+            "check_status": self.check_status,
+            "checked_at": self.checked_at,
+            "check_reason": self.check_reason,
+            "source_kind": self.source_kind,
         }
 
 
@@ -108,7 +143,7 @@ class MemoryBlock:
     error: str
     budget: int
 
-    def as_meta(self, *, sourced: bool | None) -> dict[str, Any]:
+    def as_meta(self, *, sourced: bool | None, refused: bool | None = None) -> dict[str, Any]:
         return {
             "available": self.available,
             "used": [record.as_dict() for record in self.records],
@@ -118,6 +153,7 @@ class MemoryBlock:
             "budget_chars": self.budget,
             "block_chars": len(self.text),
             "sourced": sourced,
+            "refused": refused,
         }
 
 
@@ -130,21 +166,20 @@ class PreparedChat:
 
     def meta(self, answer: str | None = None) -> dict[str, Any]:
         sourced = sourced_answer(answer, self.block.records) if answer is not None else None
-        return self.block.as_meta(sourced=sourced)
+        refused = answer_is_refusal(answer) if answer is not None else None
+        return self.block.as_meta(sourced=sourced, refused=refused)
 
     def header_meta(self) -> dict[str, Any]:
         """A compact marker for a streamed answer; the stream has no result object."""
 
         return {
             "available": self.block.available,
-            "used": [
-                {"id": record.id, "source": record.source, "kind": record.kind}
-                for record in self.block.records
-            ],
+            "used": [record.evidence_dict() for record in self.block.records],
             "left_out": self.block.left_out,
             "reason": self.block.reason,
             "error": self.block.error,
             "sourced": None,
+            "refused": None,
         }
 
 
@@ -261,6 +296,20 @@ class MemoryReader:
             if not record_id or not content:
                 continue
             source_ids = tuple(str(item) for item in hit.get("source_ids") or () if item)
+            meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+            matched = tuple(
+                sorted(content_terms(text) & content_terms(content))
+            )
+            channels = tuple(
+                str(item) for item in hit.get("channels") or () if str(item)
+            )
+            # A lexical-only hit has no semantic channel behind it. When it
+            # also shares a subject word, the line can honestly say that the
+            # word match is the whole reason it appears. A hit with no channel
+            # recorded is in the same position.
+            matched_only_subject = bool(matched) and (
+                not channels or set(channels) <= {"lexical"}
+            )
             records.append(
                 MemoryRecord(
                     id=record_id,
@@ -269,6 +318,15 @@ class MemoryReader:
                     kind=str(hit.get("kind") or ""),
                     text=content,
                     score=float(hit.get("score") or 0.0),
+                    project_id=str(hit.get("project_id") or DEFAULT_PROJECT),
+                    created_at=str(hit.get("created_at") or ""),
+                    channels=channels,
+                    matched_terms=matched,
+                    matched_only_subject=matched_only_subject,
+                    check_status=str(meta.get("check_status") or ""),
+                    checked_at=str(meta.get("checked_at") or ""),
+                    check_reason=str(meta.get("check_reason") or ""),
+                    source_kind=str(meta.get("source_kind") or ""),
                 )
             )
         return records
@@ -422,7 +480,8 @@ def cited_records(answer: str | None, records: tuple[MemoryRecord, ...]) -> list
 _REFUSAL = re.compile(
     r"\b(?:i do not know|i don't know|do not have that information"
     r"|don't have that information|not in (?:the )?memory|no (?:such )?record"
-    r"|cannot find|can't find|unable to find)\b",
+    r"|cannot find|can't find|unable to find|i cannot answer|i can't answer"
+    r"|not enough information|insufficient information|unable to answer)\b",
     re.IGNORECASE,
 )
 
@@ -510,12 +569,19 @@ def sourced_answer(answer: str | None, records: tuple[MemoryRecord, ...]) -> boo
     return any(_mentions(text, record.id) for record in records)
 
 
+def answer_is_refusal(answer: str | None) -> bool:
+    """True when the answer uses serving's own refusal phrase."""
+
+    return _REFUSAL.search(str(answer or "")) is not None
+
+
 __all__ = [
     "MemoryBlock",
     "MemoryReader",
     "MemoryRecord",
     "MemoryUnavailable",
     "PreparedChat",
+    "answer_is_refusal",
     "build_block",
     "cited_records",
     "prepare_chat",

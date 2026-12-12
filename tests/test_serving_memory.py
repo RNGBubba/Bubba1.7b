@@ -144,6 +144,61 @@ def test_the_reader_returns_the_store_record_with_its_source() -> None:
         shutil.rmtree(root, ignore_errors=True)
 
 
+def test_a_used_record_carries_its_project_date_matched_word_and_check() -> None:
+    """The serving record already holds the evidence the Chat page lists."""
+
+    root = _root()
+    try:
+        fabric = open_memory(root)
+        try:
+            fabric.observe(
+                RECORD,
+                kind="semantic",
+                project_id="alpha",
+                meta={
+                    "check_status": "verified",
+                    "checked_at": "2026-12-12T09:15:00Z",
+                    "source_ref": "missing-keeper-log.txt",
+                    "source_kind": "file",
+                },
+            )
+        finally:
+            fabric.close()
+        reader = MemoryReader(root, project_id="alpha")
+        try:
+            records = reader.search("lighthouse access code")
+            assert records
+            record = records[0]
+            assert record.project_id == "alpha"
+            assert record.created_at
+            assert record.matched_terms == ("lighthouse",)
+            assert "lexical" in record.channels or "vector" in record.channels
+            assert record.matched_only_subject is False
+            assert record.check_status == "unverified"
+            assert record.checked_at
+            assert record.check_reason.startswith("live check could not run")
+            assert record.source_kind == "file"
+            evidence = record.evidence_dict()
+            assert evidence["project_id"] == "alpha"
+            assert evidence["first_line"] == RECORD
+            assert evidence["matched_terms"] == ["lighthouse"]
+            assert evidence["score"] > 0
+            assert "UNVERIFIED MEMORY" not in evidence["first_line"]
+            prepared = prepare_chat(
+                reader,
+                {"messages": [{"role": "user", "content": "lighthouse access code"}]},
+            )
+            assert prepared is not None
+            used = prepared.header_meta()["used"]
+            assert used and used[0]["score"] > 0
+            assert used[0]["check_status"] == "unverified"
+            assert used[0]["first_line"] == RECORD
+        finally:
+            reader.close()
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def test_the_block_keeps_the_order_and_counts_what_does_not_fit() -> None:
     root = _root()
     try:
@@ -260,6 +315,30 @@ def test_the_proxy_strips_the_finished_answer_and_marks_it_sourced() -> None:
     payload = json.loads(_ProxyHandler._annotate(data, prepared))
     assert payload["choices"][0]["message"]["content"].startswith("according to memory record")
     assert payload["bubba_memory"]["sourced"] is True
+
+
+def test_the_finished_proxy_marker_keeps_score_and_refusal() -> None:
+    """The non-stream header is the same evidence shape the stream uses."""
+
+    record = MemoryRecord(
+        id="rec_deadbeef",
+        source="source-a",
+        source_ids=("source-a",),
+        kind="semantic",
+        text=RECORD,
+        score=0.9,
+    )
+    base = _prepared_for(record)
+    prepared = replace(base, block=replace(base.block, records=(record,)))
+    data = json.dumps(
+        {"choices": [{"message": {"content": "I do not know."}}]}
+    ).encode("utf-8")
+    _annotated, computed = _ProxyHandler._annotate_with_meta(data, prepared)
+    marker = _ProxyHandler._response_marker(computed, prepared)
+    assert marker["used"][0]["id"] == "rec_deadbeef"
+    assert marker["used"][0]["score"] == 0.9
+    assert marker["used"][0]["first_line"] == RECORD
+    assert marker["refused"] is True
 
 
 def test_the_proxy_strips_a_streamed_refusal() -> None:
@@ -687,6 +766,75 @@ def test_a_switch_off_turn_uses_a_fake_upstream_and_no_memory() -> None:
             {"role": "user", "content": "What is the lighthouse access code?"}
         ], seen
         assert seen[0]["memory"] is False, seen
+    finally:
+        if proxy is not None:
+            proxy.shutdown()
+            proxy.server_close()
+        if proxy_thread is not None:
+            proxy_thread.join(timeout=10)
+        if fake is not None:
+            fake.shutdown()
+            fake.server_close()
+        if fake_thread is not None:
+            fake_thread.join(timeout=10)
+        if reader is not None:
+            reader.close()
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_a_finished_turn_sends_the_evidence_header() -> None:
+    """The real proxy, not only the helper, emits the non-stream marker."""
+
+    root = _root()
+    fake = fake_thread = proxy = proxy_thread = reader = None
+    try:
+        _store(root, [RECORD])
+        reader = MemoryReader(root)
+        fake, fake_thread, _seen = fake_server(
+            {"choices": [{"message": {"content": "The keeper wrote it down."}}]}
+        )
+        manager = SimpleNamespace(
+            config=SimpleNamespace(
+                host="127.0.0.1",
+                port=fake.server_address[1],
+                request_timeout_s=10.0,
+            ),
+            port=fake.server_address[1],
+        )
+        proxy = LlamaCppProxy(("127.0.0.1", 0), manager, memory=reader)
+        proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        proxy_thread.start()
+        connection = http.client.HTTPConnection(
+            "127.0.0.1", proxy.server_address[1], timeout=30
+        )
+        try:
+            body = json.dumps(
+                {
+                    "messages": [{"role": "user", "content": "lighthouse access code"}],
+                    "max_tokens": 32,
+                    "temperature": 0,
+                    "memory": True,
+                }
+            ).encode("utf-8")
+            connection.request(
+                "POST",
+                "/v1/chat/completions",
+                body=body,
+                headers={"Content-Type": "application/json"},
+            )
+            reply = connection.getresponse()
+            data = json.loads(reply.read())
+            marker = json.loads(reply.getheader("X-Bubba-Memory") or "{}")
+        finally:
+            connection.close()
+        assert marker["used"], marker
+        record = marker["used"][0]
+        assert record["first_line"] == RECORD
+        assert record["project_id"] == "default"
+        assert record["score"] > 0
+        assert record["check_status"] == "unverified"
+        assert marker["refused"] is False
+        assert data["bubba_memory"]["used"][0]["id"] == record["id"]
     finally:
         if proxy is not None:
             proxy.shutdown()

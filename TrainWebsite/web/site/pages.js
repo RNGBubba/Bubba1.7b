@@ -210,27 +210,99 @@ B.chatMemory = { available: false, reason: 'The memory probe has not answered.',
 
 B.renderMemoryUsed = function renderMemoryUsed(memory, answer) {
   const used = (memory && Array.isArray(memory.used)) ? memory.used : [];
+  const hasList = !!(memory && Array.isArray(memory.used));
   const text = String(answer || '');
   const cited = [...new Set(text.match(/\brec_[0-9a-f]{16}\b/g) || [])];
   const usedIds = new Set(used.map((record) => record.id).filter(Boolean));
   const unknown = cited.filter((id) => !usedIds.has(id));
-  if (!used.length) {
-    if (unknown.length) {
-      return `<div class="note bad" style="margin-top:8px"><div class="spread"><span class="small"><strong>Memory records used</strong> (0)</span><span class="pill bad">unknown id</span></div><p class="tiny" style="margin:6px 0 0">The answer names ${unknown.map((id) => `<span class="mono">${B.esc(id)}</span>`).join(', ')}, but serving returned no used record. This is not sourced.</p></div>`;
+  const refusalKnown = !!(memory && Object.prototype.hasOwnProperty.call(memory, 'refused')
+    && memory.refused !== null && memory.refused !== undefined);
+  const refusal = refusalKnown
+    ? memory.refused === true
+    : /\b(?:i do not know|i don't know|do not have that information|don't have that information|not in (?:the )?memory|no (?:such )?record|cannot find|can't find|unable to find|i cannot answer|i can't answer|not enough information|insufficient information|unable to answer)\b/i.test(text);
+  const day = (value) => {
+    const raw = String(value || '');
+    const match = raw.match(/^\d{4}-\d{2}-\d{2}/);
+    return match ? match[0] : 'day not recorded';
+  };
+  const when = (value) => {
+    const raw = String(value || '');
+    if (!raw) return '';
+    return raw.replace('T', ' ').replace(/Z$/, '').slice(0, 16);
+  };
+  const checkText = (record) => {
+    const status = String(record.check_status || '').toLowerCase();
+    const reason = String(record.check_reason || '').trim();
+    if (status === 'verified') {
+      const kind = record.source_kind === 'code' ? 'code file'
+        : record.source_kind === 'file' ? 'file'
+        : record.source_kind === 'tool' ? 'tool result'
+        : (record.source_kind || 'live source');
+      const at = when(record.checked_at);
+      return at
+        ? `checked against the ${kind} at ${at}`
+        : `checked against the ${kind}; the check time was not recorded`;
     }
-    return '<div class="note warn" style="margin-top:8px"><strong>Unsourced.</strong> This answer used no memory record id.</div>';
+    if (status === 'unverified') {
+      const at = when(record.checked_at);
+      if (at) return `check attempted at ${at}; not verified${reason ? ': ' + reason : ''}`;
+      return `not re-checked${reason ? ': ' + reason : ''}`;
+    }
+    return reason ? `not re-checked: ${reason}` : 'not re-checked; no live check is recorded';
+  };
+  const line = (record) => {
+    const matched = Array.isArray(record.matched_terms)
+      ? record.matched_terms.map((term) => B.esc(String(term))).filter(Boolean)
+      : [];
+    const channels = Array.isArray(record.channels)
+      ? record.channels.map((channel) => B.esc(String(channel))).filter(Boolean)
+      : [];
+    const numeric = Number(record.score);
+    const hasScore = record.score !== null && record.score !== undefined
+      && record.score !== '' && Number.isFinite(numeric);
+    const score = hasScore ? numeric.toFixed(4) : 'not recorded';
+    let why;
+    if (record.matched_only_subject) {
+      why = `match score ${score}; used only because it shares a subject word (word match only; no semantic channel)`
+        + (matched.length ? `: ${matched.join(', ')}` : ' with the question');
+    } else {
+      why = `match score ${score}; matched words: ${matched.length ? matched.join(', ') : 'none recorded'}`;
+      if (channels.length) why += `; found by ${channels.join(', ')}`;
+    }
+    return `<li><span class="mono">${B.esc(record.id || 'unknown id')}</span> · project ${B.esc(record.project_id || 'unknown')} · ${B.esc(day(record.created_at))} · "${B.esc(record.first_line || '(no text)')}" — ${why}; ${checkText(record)}.</li>`;
+  };
+  if (!used.length) {
+    const unknownText = unknown.length
+      ? ` The answer names ${unknown.map((id) => `<span class="mono">${B.esc(id)}</span>`).join(', ')}, but serving returned no used record.`
+      : '';
+    if (!hasList) {
+      return `<div class="memory-evidence" style="margin-top:10px;border-top:1px solid var(--line-soft);padding-top:8px"><p class="small" style="margin:0"><strong>No memory record list was saved for this answer.</strong> The page cannot tell from this saved turn whether the answer used its weights or refused.${unknownText}</p></div>`;
+    }
+    const state = refusal ? 'The model refused to answer.' : 'The model answered from its weights.';
+    return `<div class="memory-evidence" style="margin-top:10px;border-top:1px solid var(--line-soft);padding-top:8px"><p class="small" style="margin:0"><strong>No memory records were used.</strong> ${state}${unknownText}</p></div>`;
   }
   const sourced = cited.some((id) => usedIds.has(id));
-  const status = unknown.length ? 'unknown id' : (sourced ? 'sourced' : 'unsourced');
-  const tone = unknown.length ? 'bad' : (sourced ? 'good' : 'warn');
   const note = unknown.length
-    ? `<p class="tiny faint" style="margin:6px 0 0">The answer names a record id serving did not use: ${unknown.map((id) => `<span class="mono">${B.esc(id)}</span>`).join(', ')}. The real used ids are below.</p>`
-    : (sourced ? '' : '<p class="tiny faint" style="margin:6px 0 0">The answer names none of these record ids, so it is marked unsourced.</p>');
-  return `<div class="memory-used" style="margin-top:10px;border-top:1px solid var(--line-soft);padding-top:8px">
-    <div class="spread"><span class="small"><strong>Memory records used</strong> (${used.length})</span><span class="pill ${tone}">${status}</span></div>
-    ${used.map((record) => `<div class="list-item" style="margin-top:6px"><div><strong class="mono">${B.esc(record.id || '')}</strong><small>source: ${B.esc(record.source || 'none')} - kind: ${B.esc(record.kind || 'unknown')}</small></div></div>`).join('')}
+    ? `<p class="tiny faint" style="margin:6px 0 0">The answer names a record id serving did not use: ${unknown.map((id) => `<span class="mono">${B.esc(id)}</span>`).join(', ')}.</p>`
+    : (sourced || cited.length ? '' : '<p class="tiny faint" style="margin:6px 0 0">The answer names none of these record ids.</p>');
+  return `<div class="memory-evidence" style="margin-top:10px;border-top:1px solid var(--line-soft);padding-top:8px">
+    <div class="small"><strong>Memory records used</strong> (${used.length})</div>
+    <ul style="margin:6px 0 0;padding-left:18px">${used.map(line).join('')}</ul>
     ${note}
   </div>`;
+};
+
+B.renderChatMessage = function renderChatMessage(message, project) {
+  const content = `<div class="body">${B.esc(message.content || '')}</div>`;
+  const stopped = message.stopped
+    ? `<div class="note warn" style="margin-top:8px">Stopped${message.stop_reason ? ': ' + B.esc(message.stop_reason) : ''}. The partial reply was kept.</div>`
+    : '';
+  const assistant = message.role === 'assistant'
+    ? B.renderMemoryUsed(message.memory, message.content)
+      + (typeof project === 'function' ? project(message) : '')
+      + B.renderToolSteps(message.tool_steps)
+    : '';
+  return `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span>${content}${stopped}${assistant}</div>`;
 };
 
 B.pages.chat = async function chatPage() {
@@ -332,7 +404,7 @@ B.pages.chat = async function chatPage() {
     const label = message.project_id === 'shared' ? 'Project shared only' : `Project ${message.project_id} + shared`;
     return `<div class="messages-note">This turn ran as ${B.esc(label)}.</div>`;
   };
-  B.$('#messages').innerHTML = messages.length ? messages.map((message) => `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span><div class="body">${B.esc(message.content || '')}</div>${message.stopped ? `<div class="note warn" style="margin-top:8px">Stopped${message.stop_reason ? ': ' + B.esc(message.stop_reason) : ''}. The partial reply was kept.</div>` : ''}${message.role === 'assistant' ? turnProject(message) + B.renderToolSteps(message.tool_steps) + B.renderMemoryUsed(message.memory, message.content) : ''}</div>`).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
+  B.$('#messages').innerHTML = messages.length ? messages.map((message) => B.renderChatMessage(message, turnProject)).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
   const box = B.$('#messages');
   box.scrollTop = box.scrollHeight;
   // A reload is a new page but not a new server stream.  If one is still

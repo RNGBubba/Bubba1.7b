@@ -84,6 +84,18 @@ The memory graph and both memory pages are project-aware. This pass ran no model
 
 Open: no real Chat turn ran with a selected project, so the live serving path for that project is unproven. The old `web/app.js` console has no switch and uses `default`.
 
+## Chat memory evidence (2026-12-12, no model)
+
+The earlier **Memory records on the answer** row above is a historical browser proof of the old id/source/badge UI. This section is the current display contract.
+
+| Item | Result |
+| --- | --- |
+| Evidence list | Each assistant answer gets a plain list under its body, one line per used record: id, project, day written, short first text line, match score, matched words, search channels and live-check state. A lexical-only record that shares a subject word is labelled as a word match only. A verified record says what it was checked against and when; an unchecked record says **not re-checked**, and an attempted check that failed says when it ran and why it did not verify. It is not a card and not a separate panel. |
+| No records | One line says no memory records were used and says whether the model answered from its weights or refused. A saved answer with no memory object says no list was saved instead of claiming weights. A cited `rec_...` id that serving did not use is named and the real used records stay listed. |
+| Serving data | `MemoryRecord` now carries project, created date, first line, score, channels, matched terms, the subject-only flag and `check_status`/`checked_at`/`check_reason`/`source_kind`. `PreparedChat.header_meta()` uses the same evidence shape with the full text omitted, and the finished non-stream proxy now sends the same `X-Bubba-Memory` marker as a stream. `answer_is_refusal()` supplies the weights/refusal flag; the page has a fallback for old saved answers. No answer text and no scoring rule changed. |
+| Tests | `tests/test_serving_memory.py`: **29 passed**, including a real finished-reply proxy header; `TrainWebsite/tests/test_chat_tools.py`: **22 passed**; `TrainWebsite/tests/test_chat_memory_page.py`: **1 passed**. The page test covers two records, a failed live check, no records, the list under `.body` and outside `.card`/`.panel`. No model or card ran. |
+| Not seen | No new browser screenshot of the finished list; the Playwright DOM test is the display proof. The old screenshots in the row above show the superseded UI. |
+
 ## Snapshot page (2026-12-12)
 
 The Train Snapshots page now uses the app paths that had a card proof. This pass ran no model and did not take the card.

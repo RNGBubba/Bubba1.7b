@@ -1421,8 +1421,8 @@ def test_a_stream_saves_serving_memory_ids_and_the_page_marks_when_none_are_cite
     assert answer["memory"]["used"][0]["source"] == "raw-src"
     assert answer["memory"]["used"][0]["kind"] == "semantic"
     page = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
-    assert "Unsourced.</strong> This answer used no memory record id." in page
-    assert "The answer names none of these record ids" in page
+    assert "No memory records were used." in page
+    assert "The answer names none of these record ids." in page
     assert "record.source && text.includes" not in page
 
 

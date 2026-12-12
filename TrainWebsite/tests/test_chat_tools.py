@@ -358,7 +358,7 @@ def test_a_tool_stream_keeps_the_serving_header_before_its_first_token() -> None
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")
-def test_a_cited_id_that_serving_did_not_use_is_flagged_not_sourced() -> None:
+def test_the_evidence_lines_name_what_was_used_and_flag_an_unknown_id() -> None:
     pages = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
     start = pages.index("B.renderMemoryUsed = function renderMemoryUsed")
     end = pages.index("B.pages.chat", start)
@@ -368,16 +368,28 @@ def test_a_cited_id_that_serving_did_not_use_is_flagged_not_sourced() -> None:
         "const B = { esc: (value) => String(value).replace(/[&<>\"']/g, (c) => "
         "({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;','\\'':'&#39;'}[c])) };\n"
         + renderer
-        + "\nconst used=[{id:'rec_aaaaaaaaaaaaaaaa',source:'raw-src',kind:'semantic'}];\n"
+        + "\nconst used=[{id:'rec_aaaaaaaaaaaaaaaa',project_id:'alpha',"
+        "created_at:'2026-12-10T08:00:00Z',first_line:'The lighthouse code is ZX-41.',"
+        "score:0.81,matched_terms:['lighthouse'],channels:['lexical'],"
+        "check_status:'verified',checked_at:'2026-12-12T09:15:00Z',source_kind:'file'}];\n"
         "const bad = B.renderMemoryUsed({used}, 'It cites rec_bbbbbbbbbbbbbbbb.');\n"
-        "if (!bad.includes('unknown id') || !bad.includes('rec_bbbbbbbbbbbbbbbb')) process.exit(1);\n"
-        "if (bad.includes('>sourced<')) process.exit(2);\n"
-        "if (!bad.includes('rec_aaaaaaaaaaaaaaaa')) process.exit(3);\n"
+        "if (!bad.includes('did not use') || !bad.includes('rec_bbbbbbbbbbbbbbbb')) process.exit(1);\n"
+        "if (!bad.includes('rec_aaaaaaaaaaaaaaaa') || !bad.includes('project alpha')) process.exit(2);\n"
+        "if (!bad.includes('match score 0.8100') || !bad.includes('checked against the file')) process.exit(3);\n"
         "const good = B.renderMemoryUsed({used}, 'It cites rec_aaaaaaaaaaaaaaaa.');\n"
-        "if (!good.includes('>sourced<') || good.includes('unknown id')) process.exit(4);\n"
+        "if (good.includes('did not use')) process.exit(4);\n"
         "const none = B.renderMemoryUsed({used: []}, 'It cites rec_bbbbbbbbbbbbbbbb.');\n"
-        "if (!none.includes('unknown id') || !none.includes('rec_bbbbbbbbbbbbbbbb')) process.exit(5);\n"
-        "if (none.includes('>Unsourced.<')) process.exit(6);\n",
+        "if (!none.includes('No memory records were used.') || !none.includes('answered from its weights.')) process.exit(5);\n"
+        "if (!none.includes('rec_bbbbbbbbbbbbbbbb') || none.includes('Unsourced')) process.exit(6);\n"
+        "const refused = B.renderMemoryUsed({used: [], refused: true}, 'I do not know.');\n"
+        "if (!refused.includes('refused to answer')) process.exit(7);\n"
+        "const phrase = B.renderMemoryUsed({used: []}, 'I cannot answer.');\n"
+        "if (!phrase.includes('refused to answer')) process.exit(9);\n"
+        "const old = B.renderMemoryUsed(null, 'I cannot answer.');\n"
+        "if (!old.includes('No memory record list was saved') || old.includes('answered from its weights.')) process.exit(10);\n"
+        "const only = B.renderMemoryUsed({used: [{id:'rec_dddddddddddddddd',matched_terms:['lighthouse'],"
+        "channels:[],matched_only_subject:true}]}, 'The lighthouse code is ZX-41.');\n"
+        "if (!only.includes('used only because it shares a subject word') || !only.includes('lighthouse')) process.exit(8);\n",
         encoding="utf-8",
     )
     try:

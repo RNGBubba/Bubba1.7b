@@ -37,6 +37,12 @@ path: TrainWebsite/web/site
 - The eval consumer half of D08 and the export half of D18 do not have a worker; both stay open.
 - The carried full suite was 1088 passed, 20 skipped, 3 failed. One site-owned failure was the missing v2 route table in `CONTRACT.md`; it is fixed and the contract test passes. Two failures come from another workstream's tests and were not edited here.
 
+## Chat memory evidence, later the same day
+
+- The Chat answer now has a plain list under it, one line per used record: id, project, day, first text line, score, matched words, search channels and live-check state. A lexical-only subject-word record says it is a word match only; an unchecked or failed record says **not re-checked** with the reason. No records says whether the answer came from weights or refused. It is not a card or a panel, and the answer text is unchanged.
+- Serving carries the evidence in `bubba_memory` and in `X-Bubba-Memory` for both streamed and finished replies. The finished non-stream proxy now sends the marker too. The evidence shape is shared; only the full record text is omitted from the header. No second scorer was added.
+- Measured with no model or card: `tests/test_serving_memory.py` **29 passed**; `TrainWebsite/tests/test_chat_tools.py` **22 passed**; `TrainWebsite/tests/test_chat_memory_page.py` **1 passed**; the focused Chat/project group **65 passed**; `test_site_rebuild.py` was **94 passed, 1 skipped** after the page assertion was updated. The page test covers two records, a failed live check, no records, and the list under the body outside any card or panel. No new browser screenshot was taken; the old screenshots show the superseded id/source/badge UI.
+
 ## Links
 
 - [[Site Rebuild Results 2026-12-12]]

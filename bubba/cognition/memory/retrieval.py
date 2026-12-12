@@ -140,10 +140,12 @@ class Hit:
     score: float
     channels: list[str] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)
+    project_id: str = DEFAULT_PROJECT
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "record_id": self.record_id,
+            "project_id": self.project_id,
             "kind": self.kind,
             "content": self.content,
             "summary": self.summary,
@@ -468,6 +470,7 @@ class Retriever:
                     score=score,
                     channels=sorted(set(item["channels"])),
                     meta=dict(record.get("meta") or {}),
+                    project_id=str(record.get("project_id") or DEFAULT_PROJECT),
                 )
             )
         hits.sort(key=lambda hit: hit.score, reverse=True)
