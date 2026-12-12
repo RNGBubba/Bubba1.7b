@@ -95,7 +95,7 @@ The memory schema bug that blocked this proof was fixed in the memory package, n
 | D38 | Pass | Legacy folders are counted, never rows |
 | D39 | Pass | Model training runs value is present |
 
-D05, D12, D18 and D29 are closed by tests this pass. D12's test covers behavior that already existed at HEAD; it is a regression guard, not a fail-first fix. D08 stays partial: train/serve exclusion is tested, but the eval consumer is another workstream's path and was not built here. D17 stays a skip: the dashboard worker belongs to the eval workstream. D10 is closed by a real start and stop; D24 and D34 are closed by real eval tests.
+D05, D18 and D29 are this pass's fixes and have fail-first tests. D12 has a passing test, but the cleanup existed at HEAD; it is a regression guard, not a fail-first fix. D08 stays partial: train/serve exclusion is tested, but the eval consumer is another workstream's path and was not built here. D17 stays a skip: the dashboard worker belongs to the eval workstream. D10 is closed by a real start and stop; D24 and D34 are closed by real eval tests.
 
 ## The Serve page, real path
 
@@ -199,7 +199,7 @@ Fixed after the review:
 Still open:
 
 - Feature parity is **17 built, 21 partial, 12 open, 1 dropped**; [[Parity 2026-12-12]].
-- D05, D12, D18 and D29 are closed by tests this pass. D08 is partial on the eval consumer (another workstream) and D17 has no dashboard worker to test; both are left in place and named here. D24 and D34 are closed by real eval tests.
+- D05, D18 and D29 are this pass's fixes. D12 has a regression guard for a cleanup that existed at HEAD. D08 is partial on the eval consumer (another workstream) and D17 has no dashboard worker to test; both are left in place and named here. D24 and D34 are closed by real eval tests.
 - The doctor, the rest of the export chain, EvalScope, dashboard, J-Space, Graph RAG and code-agent workers are not built. The export route records a job; its progress and finished-file UI are open. The fixed eval runner is built with a GGUF/PyTorch transport.
 - Tool calls are built: Chat runs the serving owner's one loop and shows each call, its arguments and its result. The switch is on by default for llama.cpp, the folder is editable, and the steps are saved. See the Chat tools section.
 - The full carried suite was started for this pass and stopped at 37% when another workstream's tests hung; the site directory is measured here instead. No new full-suite count is claimed.
