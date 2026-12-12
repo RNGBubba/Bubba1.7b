@@ -31,6 +31,8 @@ The guard scans the current run's parent folder, not a hard-coded `TrainWebsite/
   - `_trainer_config_arg` rejects a command that merely mentions `train.py` (an editor or a shell is not a trainer).
   - `refuse_second_trainer` names the run, start time, pid, step and state.
 - `TrainWebsite/tests/test_train_guard.py`: the eight tests.
+The two screenshots stay on this machine; they are not in git.
+
 - `TrainWebsite/artifacts/guard-proof/01-live-refusal.png` and `02-stale-passes.png`: the browser proof.
 
 ## Tests

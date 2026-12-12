@@ -53,7 +53,7 @@ Before any push: run the secrets test, run `git status`, and read the file list.
 
 `.gitignore` now also excludes the live store files (`*.sqlite3`, `*.sqlite`, `*.db`), `real-store/`, `TrainWebsite/artifacts/` and the whole `vault/.obsidian/` folder.
 
-The scan of every local commit found no token, key, password or `.env` file. It did find two proof files under `data/eval/memory/` that carry a Windows home-folder path in a temp path: `live_capacity.json` (added in `420a8d4`) and `live_turn_proof.json` (added in `4bdd454`). The push stopped there. Three break-pass screenshots, committed in `bbd4731`, name the card and a local test path; they are now untracked and stay on disk.
+The scan of every local commit found no token, key, password or `.env` file. It did find two proof files under `data/eval/memory/` that carry a Windows home-folder path in a temp path: `live_capacity.json` (added in `420a8d4`) and `live_turn_proof.json` (added in `4bdd454`). The push stopped there. The break-pass screenshots, committed in `bbd4731`, and the guard-proof screenshots, committed in a later commit, name the card and a local test path; they are now untracked and stay on disk.
 
 The stop is resolved. On 2026-12-12 the history was rewritten: the two files now say `<temp>` in every commit, the screenshots are out of every commit, and the messages and order are unchanged. The old history is in the slot-2 backup and in `full-2026-12-12.bundle`.
 

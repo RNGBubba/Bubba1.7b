@@ -14,16 +14,16 @@ The first scan found the Windows home path in two proof files. The push stopped 
 
 ## The rewrite
 
-- 49 commits, same messages and order.
+The 49 commits from before the rewrite keep their messages and order; the later commits sit on top. The tip is `d9c02d1`.
 - `420a8d4` -> `084de26`: `live_capacity.json` now says `<temp>` in place of the home path.
 - `4bdd454` -> `369672f`: `live_turn_proof.json` now says `<temp>`.
-- `bbd4731` -> `a77671f`: the three break-pass screenshots are gone from the commit; the files stay on disk.
+- `bbd4731` -> `a77671f`: the break-pass screenshots are gone from the commit; the files stay on disk. The later guard commit lost its two guard-proof screenshots the same way.
 - The tip is `b55fbdb`.
 - The old history is in `E:\BubbaAIv2-backups\slot-2` and `full-2026-12-12.bundle`.
 
 ## The scan after the rewrite
 
-- Every commit's tree, diff and message: no home-folder path, no account name, no break-pass file.
+- Every commit's tree, diff and message: no home-folder path, no account name, no break-pass or guard-proof file.
 - No token, key, password or `.env` in the history; only `.env.example`.
 - No weights, GGUF, checkpoint or SQLite file is tracked.
 - `tests/test_public_tree.py` is the standing guard.
