@@ -52,6 +52,32 @@ def test_batch_vector_append_maps_every_row(fabric: MemoryFabric) -> None:
     assert fabric.vector.path.stat().st_size == 2 * fabric.vector.dim * 4
 
 
+def test_batch_add_and_edit_write_both_arms(fabric: MemoryFabric) -> None:
+    texts = [
+        "The amber ferry leaves the north pier at seven.",
+        "The copper key opens the west archive.",
+    ]
+    added = fabric.add_many(
+        texts,
+        source="batch-test",
+        record_ids=["rec_batch_one", "rec_batch_two"],
+    )
+    assert [row["record_id"] for row in added] == ["rec_batch_one", "rec_batch_two"]
+    assert all(row["created"] for row in added)
+    assert fabric.vector.stats()["rows"] == 2
+    assert fabric.con.execute("SELECT COUNT(*) AS n FROM doc").fetchone()["n"] == 2
+
+    edited = fabric.edit_many(
+        [
+            ("rec_batch_one", "The amber ferry leaves the south pier at eight."),
+            ("rec_batch_two", "The copper key opens the east archive."),
+        ]
+    )
+    assert [row["revision"] for row in edited] == [2, 2]
+    assert fabric.records.require("rec_batch_one")["content"].endswith("eight.")
+    assert fabric.vector.stats()["rows"] == 4
+
+
 def test_write_stores_id_source_kind_and_both_arms(fabric: MemoryFabric) -> None:
     phrase = "The quartz ferry leaves the north pier at 07:42."
     result = fabric.observe(

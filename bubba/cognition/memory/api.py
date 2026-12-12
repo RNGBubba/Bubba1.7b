@@ -376,6 +376,174 @@ class MemoryFabric:
                 "edges": edge_ids,
             }
 
+    def add_many(
+        self,
+        texts: Sequence[str],
+        *,
+        kind: str = "semantic",
+        source: str | None = None,
+        session_id: str | None = None,
+        project_id: str = DEFAULT_PROJECT,
+        confidence: float = 0.5,
+        tags: Sequence[str] = (),
+        summary: str | None = None,
+        meta: dict[str, Any] | None = None,
+        record_ids: Sequence[str] | None = None,
+        check_near: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Add several records with one transaction and one vector fsync.
+
+        This is the measured batch path for simple semantic writes. It embeds
+        all new bodies in one encoder call and appends all vectors with one
+        ``upsert_many``. A duplicate body reuses its active record, as
+        ``observe`` does. Facts, entities and relations are not ingested here;
+        use ``observe`` for those.
+        """
+
+        if not texts:
+            return []
+        if record_ids is not None and len(record_ids) != len(texts):
+            raise ValueError("record_ids must match texts")
+        project_id = clean_project_id(project_id)
+        source_text = str(source).strip() if source is not None else None
+        effective_session = session_id or self._default_session()
+        results: list[dict[str, Any]] = []
+        prepared: list[tuple[str, str, str]] = []
+        vector_rows_before = int(self.vector.stats()["rows"])
+        with self.transaction():
+            for index, text in enumerate(texts):
+                if not isinstance(text, str) or not text.strip():
+                    raise ValueError("each text must be a non-empty string")
+                raw_id = self.raw.put_text(
+                    text, media_type="text/plain", meta={"kind": "observation"}
+                )
+                canonical_hash = sha256_text(normalize_text(text))
+                existing = self.records.find_by_hash(
+                    canonical_hash, project_id=project_id
+                )
+                if (
+                    existing is not None
+                    and not existing["tombstoned"]
+                    and existing["status"] in ("active", "disputed")
+                ):
+                    self.records.add_source(existing["id"], raw_id)
+                    results.append(
+                        {
+                            "record_id": existing["id"],
+                            "created": False,
+                            "duplicate": True,
+                            "raw_id": raw_id,
+                        }
+                    )
+                    continue
+                record_id = (
+                    str(record_ids[index]).strip()
+                    if record_ids is not None
+                    else None
+                )
+                record_meta = {**(meta or {}), "check_status": "unverified"}
+                if source_text is not None:
+                    record_meta["source"] = source_text
+                new_id = self.records.create(
+                    kind,
+                    text,
+                    project_id=project_id,
+                    session_id=effective_session,
+                    raw_id=raw_id,
+                    confidence=confidence,
+                    tags=tags,
+                    summary=summary,
+                    meta=record_meta,
+                    extractor_version=self.config.extractor_version,
+                    record_id=record_id,
+                    check_near=check_near,
+                )
+                record = self.records.require(new_id, all_projects=True)
+                prepared.append((new_id, text if not summary else f"{text}\n{summary}", str(record["content_hash"])))
+                results.append(
+                    {
+                        "record_id": new_id,
+                        "created": True,
+                        "duplicate": False,
+                        "raw_id": raw_id,
+                    }
+                )
+            if prepared:
+                try:
+                    vectors = embed_documents(
+                        self.embedder, [text for _record_id, text, _hash in prepared]
+                    )
+                    self.vector.upsert_many(
+                        [
+                            (record_id, vector, content_hash)
+                            for (record_id, _text, content_hash), vector in zip(
+                                prepared, vectors, strict=True
+                            )
+                        ]
+                    )
+                except BaseException as exc:
+                    try:
+                        self.vector.truncate(vector_rows_before)
+                    except Exception:  # noqa: BLE001 - preserve the write error
+                        pass
+                    raise MemoryWriteError(
+                        "batch vector write failed; the transaction was rolled back"
+                    ) from exc
+        return results
+
+    def edit_many(
+        self,
+        updates: Sequence[tuple[str, str]],
+        *,
+        reason: str = "batch edit",
+        actor: str = "human",
+    ) -> list[dict[str, Any]]:
+        """Edit several records in one transaction with one vector append."""
+
+        if not updates:
+            return []
+        results: list[dict[str, Any]] = []
+        vector_rows_before = int(self.vector.stats()["rows"])
+        with self.transaction():
+            prepared: list[tuple[str, str, str]] = []
+            for record_id, content in updates:
+                revision = self.records.edit(
+                    record_id,
+                    content=content,
+                    reason=reason,
+                    actor=actor,
+                )
+                record = self.records.require(record_id, all_projects=True)
+                prepared.append((record_id, str(record["content"]), str(record["content_hash"])))
+                results.append(
+                    {
+                        "record_id": record_id,
+                        "revision": revision,
+                        "changed": True,
+                    }
+                )
+            try:
+                vectors = embed_documents(
+                    self.embedder, [text for _record_id, text, _hash in prepared]
+                )
+                self.vector.upsert_many(
+                    [
+                        (record_id, vector, content_hash)
+                        for (record_id, _text, content_hash), vector in zip(
+                            prepared, vectors, strict=True
+                        )
+                    ]
+                )
+            except BaseException as exc:
+                try:
+                    self.vector.truncate(vector_rows_before)
+                except Exception:  # noqa: BLE001 - preserve the write error
+                    pass
+                raise MemoryWriteError(
+                    "batch edit vector write failed; the transaction was rolled back"
+                ) from exc
+        return results
+
     def _ingest_claims(
         self,
         record_id: str,
@@ -592,6 +760,7 @@ class MemoryFabric:
             score=old_hit.score,
             channels=list(old_hit.channels),
             meta=dict(record.get("meta") or {}),
+            project_id=str(record.get("project_id") or DEFAULT_PROJECT),
         )
 
     def _check_live_hits(self, hits: list[Hit]) -> list[Hit]:
@@ -752,6 +921,7 @@ class MemoryFabric:
                     score=1.0,
                     channels=["procedure"],
                     meta=dict(record.get("meta") or {}),
+                    project_id=str(record.get("project_id") or DEFAULT_PROJECT),
                 )
             )
             self.records.mark_procedure_used(str(procedure["id"]))

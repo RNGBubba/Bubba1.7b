@@ -8,6 +8,10 @@ path: vault/90 Log
 
 One dated note per change pass, newest first, so a reader can see what changed, why, and what broke.
 
+- [[S13 Write Path and Search Levers 2026-12-12]]: the private name is gone from the public sets and the frozen hashes are re-pinned; the write baseline is **43.1/49.8 ms** search, **144 ms** add, **126 ms** edit and **12.7 ms** delete; one transaction cuts **50 adds 9.455→3.867 s** and **50 edits 3.324→0.710 s**; every approximate search lever changed the top-20 set and was rejected.
+
+- [[2026-12-12 Reasoning-Loop Memory Harness]]: the harness is ready with no model or card: 20 frozen questions (10/10, store `b887be6d…`), the packed control and two memory-tool arms, the used-gold source gate, **7** CPU tests and a stub report (packed **19/20**, tools **20/20** with **40** calls each); the real run waits for Chat 3.
+
 - [[2026-12-12 Trainer Long-Run Audit]]: an 8-hour trainer audit found and fixed the resume replay, the stop checkpoint's token ledger, a prefetch deadlock, a one-shard cache stall, broken-checkpoint litter, resumed result double counting, a resume past `max_steps`, and a disk plan that left out the 3.46 GB merged export; the site handoffs are the missing pre-run snapshot, cross-drive merge staging cleanup, and the target-drive check. Disk maths: 146 checkpoints, 5 kept, 6 peak, 1.19 GB, plus 3.46 GB export, 40 MiB logs.
 
 - [[S11 100-Question Paraphrase and Index 2026-12-12]]: the frozen set grows to **100** (50/50, 37 short / 25 medium / 38 long, 21 two-record answers); the exact control is **88/96 same, 52/64 different** at **122.1 / 238.6 ms**; the cached exact stage keeps **100/100** top-20 sets and cuts search to **71.0 / 153.6 ms**; TinyBERT top-10 reaches **94/58** but p95 fails **4/7**, so the stage is adopted and no reranker is.
