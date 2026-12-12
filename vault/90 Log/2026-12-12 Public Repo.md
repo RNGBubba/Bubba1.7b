@@ -47,4 +47,4 @@ The 49 commits from before the rewrite keep their messages and order; the later 
 
 - The push replaced `c92fd00` with the rewritten `main`. The remote README was 12 bytes: `# Bubba-1.7B`, GitHub's default; it held nothing real.
 - `git ls-remote` returned the rewritten `main`.
-- A fresh clone of the public URL ran `tests/test_public_tree.py` and `tests/test_secrets_hygiene.py`: **6 passed**. The home-path scan found no hit, no artifact folder and no weight or store file.
+- A fresh clone of the public URL ran `tests/test_public_tree.py` and `tests/test_secrets_hygiene.py`: all passed. The home-path scan found no hit, no artifact folder and no weight or store file.
