@@ -35,6 +35,8 @@ Serve a model folder:
 
 This command is real. No LFM3 folder exists on this machine yet, so it fails until one does.
 
+The server never uses the base's own key/value cache: with it on, the base repeats one token (` Paris#######################`). What happens, what the safe path is, and what to check when the base changes: [the base cache defect](vault/20%20Trainer/The%20Base%20Cache%20Defect.md).
+
 Commands, ports and failure fixes: [how to run it](vault/00%20Start%20Here/How%20to%20Run%20It.md) (install, start, serve).
 
 ## Train your own

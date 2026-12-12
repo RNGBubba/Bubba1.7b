@@ -40,6 +40,7 @@ from ..tokenizer import ChatTemplateError, chat_stop_strings_for, render_chat
 from ..tool_calls import openai_tool_calls, parse_tool_calls
 from . import names
 from .backend import ServingBackend
+from .safe_gen import RepeatLoop
 from .stream import SSE_DONE, CancelToken, StreamEvent, sse_frame
 
 LOG = get_logger("serving")
@@ -527,6 +528,12 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             self._error(400, "invalid_request_error", str(exc))
             return
+        except RepeatLoop as exc:
+            # One repeated token is the base's cache defect, not a short
+            # answer: it must not leave this server looking like a success.
+            LOG.error("degenerate answer: %s", exc)
+            self._error(500, "backend_error", str(exc), code="degenerate_answer")
+            return
         except Exception as exc:  # noqa: BLE001
             LOG.exception("generation failed")
             self._error(500, "backend_error", f"{type(exc).__name__}: {exc}")
@@ -782,6 +789,12 @@ class _Handler(BaseHTTPRequestHandler):
             return
         except ValueError as exc:
             self._error(400, "invalid_request_error", str(exc))
+            return
+        except RepeatLoop as exc:
+            # One repeated token is the base's cache defect, not a short
+            # answer: it must not leave this server looking like a success.
+            LOG.error("degenerate answer: %s", exc)
+            self._error(500, "backend_error", str(exc), code="degenerate_answer")
             return
         except Exception as exc:  # noqa: BLE001
             LOG.exception("generation failed")
@@ -1161,6 +1174,7 @@ class _Handler(BaseHTTPRequestHandler):
                         "error": {
                             "message": f"{type(exc).__name__}: {exc}",
                             "type": "backend_error",
+                            **({"code": "degenerate_answer"} if isinstance(exc, RepeatLoop) else {}),
                         }
                     }
                 )

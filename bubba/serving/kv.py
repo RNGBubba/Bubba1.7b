@@ -119,6 +119,10 @@ class CachedDecoder:
     A decoder is used by one answer and then thrown away, so a later request
     cannot read an earlier one's keys or values. ``step`` passes the absolute
     position of the new token, which keeps the 256K position range honest.
+
+    Only used after ``TransformersBackend(allow_cache=True)``. The model's own
+    Hugging Face cache is never used: on this base it repeats one token after
+    the first (see ``vault/20 Trainer/The Base Cache Defect.md``).
     """
 
     def __init__(

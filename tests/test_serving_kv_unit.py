@@ -59,7 +59,7 @@ class FakeCore:
         self.calls: list[tuple[int, list[list[int]] | None, bool]] = []
         self.caches: list[FakeCache] = []
 
-    def forward(self, input_ids, *, position_ids=None, cache=None, use_cache=False, **kwargs):
+    def forward(self, input_ids, *, position_ids=None, cache=None, use_cache=True, **kwargs):
         seq = int(input_ids.shape[1])
         positions = None if position_ids is None else position_ids.tolist()
         self.calls.append((seq, positions, use_cache))
@@ -81,9 +81,12 @@ class FakeHF:
     def parameters(self):
         return iter([self._weight])
 
-    def __call__(self, input_ids, num_logits_to_keep=None):
+    def __call__(self, input_ids, num_logits_to_keep=None, **kwargs):
         # The full-prefix path goes through the wrapper; it must still record.
-        logits = self.model.forward(input_ids)
+        # The fake core defaults to use_cache=True, like the real base's config,
+        # so a backend call that forgets use_cache=False is recorded as a cache
+        # call and the prefix-loop test fails.
+        logits = self.model.forward(input_ids, **kwargs)
         if num_logits_to_keep:
             logits = logits[:, -int(num_logits_to_keep) :, :]
         return SimpleNamespace(logits=logits)
@@ -110,6 +113,9 @@ def _backend(core: FakeCore, support: CacheSupport | None = None) -> Transformer
     backend.tokenizer = FakeTokenizer()
     backend.max_model_len = 64
     backend.model_max_len = 64
+    # The project's own cache is an opt-in (the model's HF cache is never used),
+    # so these tests take the opt-in that a measured caller would take.
+    backend.allow_cache = True
     backend.cache_support = support or cache_support(backend.model)
     backend._cache_verified = None
     return backend
@@ -323,7 +329,7 @@ def test_a_cache_outliving_its_request_is_impossible_after_an_error():
 
 def test_the_gate_never_runs_the_model():
     class Loud(FakeCore):
-        def forward(self, input_ids, *, position_ids=None, cache=None, use_cache=False, **kwargs):
+        def forward(self, input_ids, *, position_ids=None, cache=None, use_cache=True, **kwargs):
             raise AssertionError("asking about the cache must not call the model")
 
     support = cache_support(FakeHF(Loud()))
@@ -334,8 +340,8 @@ def test_the_gate_never_runs_the_model():
 class DisagreeingHF(FakeHF):
     """A wrapper that changes the logits, so a cache would answer differently."""
 
-    def __call__(self, input_ids, num_logits_to_keep=None):
-        logits = self.model.forward(input_ids) + 5.0
+    def __call__(self, input_ids, num_logits_to_keep=None, **kwargs):
+        logits = self.model.forward(input_ids, **kwargs) + 5.0
         if num_logits_to_keep:
             logits = logits[:, -int(num_logits_to_keep) :, :]
         return SimpleNamespace(logits=logits)

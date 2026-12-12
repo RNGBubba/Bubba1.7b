@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Protocol
 
 from ..log import get_logger
+from . import safe_gen
 from .kv import CachedDecoder, CacheSupport, cache_support
 from .quant import quantise_experts
 from .stream import CancelToken, StreamEvent, visible_holdback
@@ -199,11 +200,13 @@ class ServingBackend(Protocol):
 class TransformersBackend:
     """Load an exported folder with ``AutoModelForCausalLM``.
 
-    A KV cache is used only when the model says chunked decoding is exact; the
-    published exports refuse it, because three open sidecars read the whole
-    chunk. Otherwise every step recomputes the prefix, which always matches a
-    full pass. The prefill and decode timings are measured separately and
-    honestly labelled either way.
+    Every decode step recomputes the prefix, which always matches a plain
+    forward. That is the safe path: this base's own KV cache is broken, and with
+    it on the first token is right and every token after it repeats (see
+    ``vault/20 Trainer/The Base Cache Defect.md``). ``allow_cache=True`` is an
+    explicit opt-in for a model whose own cache class has been measured as
+    exact; the model's Hugging Face cache is never used. The prefill and decode
+    timings are measured separately and labelled honestly either way.
     """
 
     def __init__(
@@ -216,6 +219,7 @@ class TransformersBackend:
         verify_weights: bool = True,
         kv_cache: str = "bf16",
         quantize: str = "auto",
+        allow_cache: bool = False,
     ) -> None:
         import torch
         from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
@@ -311,6 +315,10 @@ class TransformersBackend:
                 dtype=torch_dtype,
                 device_map="cpu",
                 low_cpu_mem_usage=True,
+                # The model code advertises Triton kernels; they are not
+                # installed on this machine, and the auto-load fails the whole
+                # load. The plain torch path is what the trainer and eval use.
+                use_kernels=False,
             )
             stats = quantise_experts(self.model, bits=bits)
             self.quantise_stats = stats
@@ -346,6 +354,7 @@ class TransformersBackend:
                 dtype=torch_dtype,
                 device_map={"": 0} if on_cuda else "cpu",
                 low_cpu_mem_usage=True,
+                use_kernels=False,
             )
         self.model.eval()
         config_len = int(getattr(config, "max_position_embeddings", 0) or 0)
@@ -375,36 +384,28 @@ class TransformersBackend:
                 self.cache_support = CacheSupport(
                     False, "the fp8 cache needs a CUDA device, so the cache stays off."
                 )
-        # A stock model (a vendor MoE, for one) has no Bubba cache class, but
-        # its own forward takes a standard cache. Reusing it turns a decode step
-        # from a full-prefix pass into one token: that is where the time went.
+        # The base's own cache is broken: with it on, the first token is right
+        # and every token after it repeats (measured on 2026-12-12, through
+        # generate() and through the backend's own cache branch). The server
+        # therefore decodes on the full prefix, which always matches a plain
+        # forward. Even a model with its own cache class (kv.py) is an opt-in.
+        self.allow_cache = bool(allow_cache)
         core = getattr(self.model, "model", self.model)
         try:
             core_params = inspect.signature(core.forward).parameters
         except (TypeError, ValueError):
             core_params = {}
-        self.hf_cache = bool("cache" in core_params and getattr(config, "use_cache", True))
         self.cache_note: str | None = None
-        if self.hf_cache and not self.cache_support.supported:
+        if "cache" in core_params or "past_key_values" in core_params:
             self.cache_note = (
-                "This model decodes on its own key/value cache: every step reuses the "
-                "keys and values already computed."
+                "The model's own key/value cache is off: on this base it repeats "
+                "one token after the first. Every decode step re-reads the "
+                "prefix, which always matches a plain forward."
             )
-            if self.kv_cache == "fp8":
-                # There is no fp8 store on the model's own cache; say the truth
-                # rather than halving a number the server cannot reach.
-                self.kv_cache = "bf16"
-                self.cache_note = (
-                    "The fp8 store only exists on our own cache, so this model uses the bf16 cache."
-                )
-        elif "cache" in core_params and not getattr(config, "use_cache", True):
-            # The checkpoint's own config turns the cache off. That flag, not a
-            # missing layout, is why every step re-reads the whole prompt.
-            self.cache_note = (
-                "config.json sets use_cache to false, so every decode step re-reads "
-                "the whole prompt. Set it to true for the usual speed; it is a "
-                "checkpoint default, not a trained setting."
-            )
+        if self.kv_cache == "fp8" and not self.kv_cache_enabled:
+            # There is no fp8 store in the safe path; say the truth rather than
+            # halving a number the server never reaches.
+            self.kv_cache = "bf16"
         # Filled on the first cached request: proves the wrapper and the core
         # return the same logits before any answer is streamed on a cache.
         self._cache_verified: bool | None = None
@@ -432,9 +433,9 @@ class TransformersBackend:
 
     @property
     def kv_cache_enabled(self) -> bool:
-        """True when one request may decode on a KV cache."""
+        """True only when this server was told to use a measured cache."""
 
-        return bool(self.cache_support.supported or getattr(self, "hf_cache", False))
+        return bool(getattr(self, "allow_cache", False) and self.cache_support.supported)
 
     def count_tokens(self, text: str) -> int:
         return len(self.tokenizer.encode(text, add_special_tokens=False))
@@ -517,6 +518,9 @@ class TransformersBackend:
         if on_cuda:
             peak = int(torch.cuda.max_memory_allocated(self.device))
         text = self.tokenizer.decode(generated, skip_special_tokens=True)
+        # A collapsed answer must not leave this method as a success. The rule
+        # is the trainer's (kvgen.collapse_reason), through safe_gen.
+        self._refuse_a_loop(generated, text)
         if stop_hit:
             text = text.split(stop_hit, 1)[0]
         return GenerationResult(
@@ -531,6 +535,11 @@ class TransformersBackend:
 
     def _visible(self, generated: list[int]) -> str:
         return self.tokenizer.decode(generated, skip_special_tokens=True)
+
+    def _refuse_a_loop(self, generated: list[int], text: str) -> None:
+        """Raise when the answer is one repeated token, not a sentence."""
+
+        safe_gen.refuse_a_loop(generated, text)
 
     def generate_stream(
         self,
@@ -620,6 +629,9 @@ class TransformersBackend:
         tail = visible[sent:]
         if tail:
             yield StreamEvent(kind="text", text=tail)
+        # Sent text cannot be taken back, so the stream ends with an error frame
+        # instead of a successful end event when the answer is a loop.
+        self._refuse_a_loop(generated, visible)
         peak = None
         if on_cuda:
             peak = int(torch.cuda.max_memory_allocated(self.device))
@@ -635,12 +647,16 @@ class TransformersBackend:
 
 
 class _Session:
-    """One answer's view of the model: a KV cache when exact, else the prefix.
+    """One answer's view of the model: the full prefix, with the cache opt-in.
 
     A session is built for one answer and closed in a ``finally``, so no cache
-    outlives the request that made it. If the cache cannot be built, or fails
-    mid-answer, the session rebuilds the prefix and finishes on the path that
-    always matches a full pass. The client never sees a cache fault.
+    outlives the request that made it. The cache is only built when the caller
+    passed ``allow_cache=True``; if it cannot be built, or fails mid-answer,
+    the session rebuilds the prefix and finishes on the path that always
+    matches a full pass. The client never sees a cache fault. Every forward
+    passes ``use_cache=False``, because the model code would otherwise build a
+    cache from ``config.use_cache`` and throw it away: exact, but slower and
+    more memory for nothing.
     """
 
     def __init__(self, backend: TransformersBackend, input_ids, *, max_tokens: int) -> None:
@@ -650,32 +666,13 @@ class _Session:
         self._max_tokens = int(max_tokens)
         self._generated: list[int] = []
         self._decoder: CachedDecoder | None = None
-        self._hf_cache = None
-
-    def _open_hf_cache(self) -> None:
-        """A standard key/value cache for a stock model that has no Bubba cache."""
-
-        from transformers import DynamicCache
-
-        self._hf_cache = DynamicCache(config=self._backend.model.config)
-
-    def _hf_step(self, ids):
-        """One forward on the model's own cache, for the last position only."""
-
-        out = self._backend.model(
-            input_ids=ids,
-            cache=self._hf_cache,
-            use_cache=True,
-            num_logits_to_keep=1,
-        )
-        return out.logits[:, -1, :]
 
     def prefill(self):
         """Encode the prompt once and return the logits of its last token."""
 
         backend = self._backend
         support = getattr(backend, "cache_support", None)
-        if support is not None and support.supported:
+        if getattr(backend, "allow_cache", False) and support is not None and support.supported:
             decoder: CachedDecoder | None = None
             try:
                 dtype = next(backend.model.parameters()).dtype
@@ -693,9 +690,9 @@ class _Session:
                 if backend._cache_verified is None:
                     # The cache is only exact if the model's own wrapper agrees
                     # with its core. Compare once, on a real prompt.
-                    reference = backend.model(input_ids=self._ids, num_logits_to_keep=1).logits[
-                        :, -1, :
-                    ]
+                    reference = backend.model(
+                        input_ids=self._ids, num_logits_to_keep=1, use_cache=False
+                    ).logits[:, -1, :]
                     agrees = bool(backend._torch.allclose(logits, reference, atol=0.5, rtol=0.1))
                     backend._cache_verified = agrees
                     if not agrees:
@@ -715,14 +712,13 @@ class _Session:
                 LOG.warning("kv cache setup failed (%s); decoding on the full prefix", exc)
                 if decoder is not None:
                     decoder.close()
-        elif getattr(backend, "hf_cache", False):
-            try:
-                self._open_hf_cache()
-                return self._hf_step(self._ids)
-            except Exception as exc:  # noqa: BLE001 - the answer must still come back
-                LOG.warning("model cache setup failed (%s); decoding on the full prefix", exc)
-                self._hf_cache = None
-        return backend.model(input_ids=self._ids, num_logits_to_keep=1).logits[:, -1, :]
+        # The safe path, and the only one unless a caller opted in: the whole
+        # prefix goes in each step, so the logits are the plain forward's.
+        # ``use_cache=False`` is explicit: a config default of true would build
+        # a cache for this one forward and throw it away.
+        return backend.model(
+            input_ids=self._ids, num_logits_to_keep=1, use_cache=False
+        ).logits[:, -1, :]
 
     def advance(self, token: int):
         """Feed one sampled token and return the logits for the next one."""
@@ -737,19 +733,13 @@ class _Session:
                 self._decoder.close()
                 self._decoder = None
                 self._ids = self._extend(self._generated)
-                return backend.model(input_ids=self._ids, num_logits_to_keep=1).logits[:, -1, :]
-        if self._hf_cache is not None:
-            torch = backend._torch
-            ids = torch.tensor([[int(token)]], device=backend.device, dtype=self._ids.dtype)
-            try:
-                return self._hf_step(ids)
-            except Exception as exc:  # noqa: BLE001 - finish the answer
-                LOG.warning("model cache step failed (%s); finishing on the full prefix", exc)
-                self._hf_cache = None
-                self._ids = self._extend(self._generated)
-                return backend.model(input_ids=self._ids, num_logits_to_keep=1).logits[:, -1, :]
+                return backend.model(
+                    input_ids=self._ids, num_logits_to_keep=1, use_cache=False
+                ).logits[:, -1, :]
         self._ids = self._extend([int(token)])
-        return backend.model(input_ids=self._ids, num_logits_to_keep=1).logits[:, -1, :]
+        return backend.model(
+            input_ids=self._ids, num_logits_to_keep=1, use_cache=False
+        ).logits[:, -1, :]
 
     def _extend(self, tokens: list[int]):
         # Same module, one owner: the session borrows the backend's torch handle.
@@ -761,7 +751,6 @@ class _Session:
         """Drop the cache; safe to call twice and safe after a failure."""
 
         decoder, self._decoder = self._decoder, None
-        self._hf_cache = None
         self._ids = None
         if decoder is not None:
             decoder.close()

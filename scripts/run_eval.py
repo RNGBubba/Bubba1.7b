@@ -39,6 +39,10 @@ from datetime import date
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
+# ``python scripts/run_eval.py`` puts scripts/ on the path, not the project;
+# the answer check below is imported from the project's serving package.
+if str(PROJECT) not in sys.path:
+    sys.path.insert(0, str(PROJECT))
 SERVER = PROJECT / "tools" / "llama-b13132-cuda12" / "llama-server.exe"
 EVAL = PROJECT / "data" / "eval" / "fixed_v2.jsonl"
 AREAS = ("coding", "reasoning", "memory", "tool", "agentic")
@@ -331,6 +335,8 @@ def _hf_answers(
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    from bubba.serving.safe_gen import RepeatLoop, answer_collapsed
+
     torch.manual_seed(seed)
     tokenizer = AutoTokenizer.from_pretrained(model_id)
     # Plain torch kernels: the auto-loaded Triton kernels are not installed here.
@@ -370,8 +376,17 @@ def _hf_answers(
                 top_p=0.95 if temperature > 0 else None,
                 pad_token_id=tokenizer.eos_token_id,
                 eos_token_id=stops,
+                # The base's own cache repeats one token after the first (the
+                # trainer's measured defect), so this path never enables it.
+                use_cache=False,
             )
-        new_tokens = out[0][inputs["input_ids"].shape[1] :]
+        new_tokens = out[0][inputs["input_ids"].shape[1] :].tolist()
+        reason = answer_collapsed(new_tokens)
+        if reason:
+            raise RepeatLoop(
+                f"item {item['id']}: the answer collapsed into a loop ({reason}); "
+                "refusing to score a broken answer"
+            )
         answers.append(tokenizer.decode(new_tokens, skip_special_tokens=True).strip())
     template = _template_record(
         getattr(tokenizer, "chat_template", "") or "",
