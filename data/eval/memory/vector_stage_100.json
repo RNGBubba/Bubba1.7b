@@ -1,0 +1,103 @@
+{
+  "ok": true,
+  "when": "2026-12-12T16:15:15",
+  "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12_100.json",
+  "frozen_sha256": "6f0d352edde080e0c8137e4639df3ca439f4ef1b13ae167063fa7f28ef14d469",
+  "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
+  "counts": {
+    "records": 6103,
+    "dimension": 384,
+    "questions": 100
+  },
+  "exact_shard": {
+    "latency_ms": {
+      "count": 100,
+      "median": 70.689,
+      "p95": 157.868
+    },
+    "recall_vs_itself": 1.0
+  },
+  "cached_matrix": {
+    "latency_ms": {
+      "count": 100,
+      "median": 3.508,
+      "p95": 12.947
+    },
+    "top20_recall_vs_shard": 1.0,
+    "questions_with_all_20": 100,
+    "matrix_bytes": 9374208
+  },
+  "ivf": {
+    "clusters": 64,
+    "build_ms": 122.988,
+    "probes": {
+      "1": {
+        "probes": 1,
+        "candidate_rows_median": 120,
+        "top20_recall": 0.41,
+        "questions_with_all_20": 2,
+        "latency_ms": {
+          "count": 100,
+          "median": 0.051,
+          "p95": 0.125
+        }
+      },
+      "2": {
+        "probes": 2,
+        "candidate_rows_median": 259,
+        "top20_recall": 0.5555,
+        "questions_with_all_20": 5,
+        "latency_ms": {
+          "count": 100,
+          "median": 0.069,
+          "p95": 0.09
+        }
+      },
+      "4": {
+        "probes": 4,
+        "candidate_rows_median": 498,
+        "top20_recall": 0.69,
+        "questions_with_all_20": 10,
+        "latency_ms": {
+          "count": 100,
+          "median": 0.093,
+          "p95": 0.112
+        }
+      },
+      "8": {
+        "probes": 8,
+        "candidate_rows_median": 932,
+        "top20_recall": 0.819,
+        "questions_with_all_20": 16,
+        "latency_ms": {
+          "count": 100,
+          "median": 0.553,
+          "p95": 2.123
+        }
+      },
+      "16": {
+        "probes": 16,
+        "candidate_rows_median": 1703,
+        "top20_recall": 0.918,
+        "questions_with_all_20": 38,
+        "latency_ms": {
+          "count": 100,
+          "median": 0.938,
+          "p95": 1.789
+        }
+      },
+      "32": {
+        "probes": 32,
+        "candidate_rows_median": 3243,
+        "top20_recall": 0.9825,
+        "questions_with_all_20": 74,
+        "latency_ms": {
+          "count": 100,
+          "median": 1.88,
+          "p95": 4.196
+        }
+      }
+    }
+  },
+  "choice": "cached exact matrix; IVF at 16 probes is faster in its own timer but loses 8.2% of exact top-20 neighbours, so it is rejected on recall, not speed"
+}

@@ -28,6 +28,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -59,6 +60,9 @@ _WORD_RE = re.compile(r"\w+", flags=re.UNICODE)
 _SHARD_LOCKS: dict[str, threading.Lock] = {}
 _SHARD_LOCKS_GUARD = threading.Lock()
 _BLOCK_BYTES = 4 * 1024 * 1024
+# A resident exact matrix is 9.4 MB at 6,103 rows. Cap it so a 262k-row shard
+# falls back to the bounded block reader instead of taking about 402 MB.
+MAX_MATRIX_BYTES = 64 * 1024 * 1024
 
 
 def _thread_lock(path: Path) -> threading.Lock:
@@ -97,6 +101,17 @@ def _os_unlock(handle) -> None:  # pragma: no cover - platform specific
         return
     handle.seek(0)
     msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+@dataclass
+class _MatrixCache:
+    """One contiguous copy of the live shard and its row metadata."""
+
+    signature: tuple[int, int, int]
+    record_ids: list[str]
+    project_codes: np.ndarray
+    project_names: tuple[str, ...]
+    matrix: np.ndarray
 
 
 @runtime_checkable
@@ -370,6 +385,11 @@ class VectorIndex:
         if not self.path.exists():
             atomic_write_bytes(self.path, b"")
         self.meta_path = self.directory / "meta.json"
+        self._matrix_cache: _MatrixCache | None = None
+        self._matrix_cache_lock = threading.Lock()
+        # The cached exact stage is the default. An explicit false keeps the
+        # old per-query shard path for a controlled before/after measurement.
+        self.matrix_cache_enabled = True
         self._write_meta_if_changed()
         self._warn_about_other_models()
 
@@ -474,6 +494,10 @@ class VectorIndex:
             )
         return size // (self.dim * 4)
 
+    def _invalidate_matrix_cache(self) -> None:
+        with self._matrix_cache_lock:
+            self._matrix_cache = None
+
     def upsert(self, record_id: str, vector: np.ndarray, content_hash: str) -> int:
         vector = np.asarray(vector, dtype=np.float32).reshape(-1)
         if vector.shape[0] != self.dim:
@@ -508,6 +532,7 @@ class VectorIndex:
                 "row = excluded.row, created_at = excluded.created_at",
                 (self.model, record_id, content_hash, self.dim, row, now_iso()),
             )
+        self._invalidate_matrix_cache()
         return row
 
     def upsert_many(
@@ -567,13 +592,15 @@ class VectorIndex:
                         timestamp,
                     ),
                 )
-            return len(prepared)
+        self._invalidate_matrix_cache()
+        return len(prepared)
 
     def delete(self, record_id: str) -> None:
         self.con.execute(
             "DELETE FROM vector_entry WHERE model = ? AND record_id = ?",
             (self.model, record_id),
         )
+        self._invalidate_matrix_cache()
 
     def truncate(self, rows: int) -> dict[str, int]:
         """Truncate the shard to ``rows`` and remove mappings beyond it.
@@ -602,6 +629,7 @@ class VectorIndex:
                 "DELETE FROM vector_entry WHERE model = ? AND row >= ?",
                 (self.model, rows),
             )
+            self._invalidate_matrix_cache()
             return {"before": before, "after": rows}
 
     def entry(self, record_id: str) -> dict | None:
@@ -612,6 +640,59 @@ class VectorIndex:
         return dict(row) if row is not None else None
 
     # -- search -------------------------------------------------------------
+
+    def _cache_signature(self) -> tuple[int, int, int]:
+        stat = self.path.stat()
+        version = int(self.con.execute("PRAGMA data_version").fetchone()[0])
+        return (stat.st_size, stat.st_mtime_ns, version)
+
+    def _matrix(self) -> _MatrixCache:
+        """Load the shard and row metadata once; reload if the store moves."""
+
+        signature = self._cache_signature()
+        with self._matrix_cache_lock:
+            cached = self._matrix_cache
+            if cached is not None and cached.signature == signature:
+                return cached
+            rows = self.con.execute(
+                "SELECT v.record_id, v.row, COALESCE(r.project_id, '') AS project_id "
+                "FROM vector_entry v LEFT JOIN memory_record r ON r.id = v.record_id "
+                "WHERE v.model = ? ORDER BY v.row",
+                (self.model,),
+            ).fetchall()
+            total = self._row_count()
+            record_ids = [str(row["record_id"]) for row in rows]
+            project_names = tuple(sorted({str(row["project_id"]) for row in rows}))
+            project_index = {name: index for index, name in enumerate(project_names)}
+            project_codes = np.asarray(
+                [project_index[str(row["project_id"])] for row in rows],
+                dtype=np.int16,
+            )
+            if rows:
+                row_numbers = np.asarray([int(row["row"]) for row in rows], dtype=np.int64)
+                if int(row_numbers.max()) >= total:
+                    raise RuntimeError("vector_entry points past the end of the shard")
+                shard = np.memmap(
+                    self.path,
+                    mode="r",
+                    dtype=np.float32,
+                    shape=(total, self.dim),
+                )
+                try:
+                    matrix = np.asarray(shard[row_numbers], dtype=np.float32).copy()
+                finally:
+                    del shard
+            else:
+                matrix = np.zeros((0, self.dim), dtype=np.float32)
+            cached = _MatrixCache(
+                signature=signature,
+                record_ids=record_ids,
+                project_codes=project_codes,
+                project_names=project_names,
+                matrix=matrix,
+            )
+            self._matrix_cache = cached
+            return cached
 
     def search(
         self,
@@ -627,6 +708,64 @@ class VectorIndex:
         if norm == 0:
             return []
         query = query / norm
+        if (
+            not self.matrix_cache_enabled
+            or self.path.stat().st_size > MAX_MATRIX_BYTES
+        ):
+            return self._search_shard(query, limit, allowed_ids, project_id)
+        return self._search_matrix(query, limit, allowed_ids, project_id)
+
+    def _search_matrix(
+        self,
+        query: np.ndarray,
+        limit: int,
+        allowed_ids: Iterable[str] | None,
+        project_id: str | None,
+    ) -> list[tuple[str, float]]:
+        """Exact search over the one contiguous copy of the shard."""
+
+        cache = self._matrix()
+        if not cache.record_ids:
+            return []
+        mask = np.ones(len(cache.record_ids), dtype=bool)
+        if project_id is not None:
+            first, second = visible_projects(project_id)
+            visible = [
+                cache.project_names.index(name)
+                for name in (first, second)
+                if name in cache.project_names
+            ]
+            if not visible:
+                return []
+            mask &= np.isin(cache.project_codes, visible)
+        if allowed_ids is not None:
+            allowed = set(allowed_ids)
+            mask &= np.fromiter(
+                (record_id in allowed for record_id in cache.record_ids),
+                dtype=bool,
+                count=len(cache.record_ids),
+            )
+        indices = np.flatnonzero(mask)
+        if not len(indices):
+            return []
+        scores = cache.matrix[indices] @ query
+        limit = max(1, min(int(limit), len(indices)))
+        if limit < len(scores):
+            top = np.argpartition(-scores, limit - 1)[:limit]
+        else:
+            top = np.arange(len(scores))
+        top = top[np.argsort(-scores[top])]
+        return [(cache.record_ids[indices[index]], float(scores[index])) for index in top]
+
+    def _search_shard(
+        self,
+        query: np.ndarray,
+        limit: int,
+        allowed_ids: Iterable[str] | None,
+        project_id: str | None,
+    ) -> list[tuple[str, float]]:
+        """The old per-query shard path, kept for the index comparison."""
+
         if project_id is None:
             rows = self.con.execute(
                 "SELECT record_id, row FROM vector_entry WHERE model = ? ORDER BY row",
@@ -730,6 +869,7 @@ class VectorIndex:
                     (self.model, record_id, content_hash, self.dim, row, now_iso()),
                 )
             atomic_write_bytes(self.path, bytes(body))
+        self._invalidate_matrix_cache()
         return {"rows": len(written)}
 
     def compact(self) -> dict[str, int]:
@@ -761,6 +901,7 @@ class VectorIndex:
             temporary = self.path.with_suffix(".tmp")
             temporary.write_bytes(vectors.astype(np.float32).tobytes())
             os.replace(temporary, self.path)
+            self._invalidate_matrix_cache()
             for index, row in enumerate(rows):
                 self.con.execute(
                     "UPDATE vector_entry SET row = ? WHERE model = ? AND record_id = ?",
@@ -796,6 +937,7 @@ class VectorIndex:
                 "DELETE FROM vector_entry WHERE model = ? AND row >= ?",
                 (self.model, complete),
             )
+            self._invalidate_matrix_cache()
             return {
                 "bytes_before": size,
                 "rows_after": complete,

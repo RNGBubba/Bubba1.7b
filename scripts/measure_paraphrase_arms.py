@@ -304,14 +304,20 @@ def _weighted_search(fabric: Any, query: str, limit: int = 20) -> list[str]:
 
 
 class CrossEncoder:
-    def __init__(self, model_dir: Path, model_path: Path | None = None) -> None:
+    def __init__(
+        self, model_dir: Path, model_path: Path | None = None, *, threads: int = 2
+    ) -> None:
         import onnxruntime as ort
         from tokenizers import Tokenizer
 
         self.tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
         self.tokenizer.enable_truncation(max_length=512)
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = max(1, int(threads))
+        options.inter_op_num_threads = 1
         self.session = ort.InferenceSession(
             str(model_path or (model_dir / "onnx" / "model.onnx")),
+            options,
             providers=["CPUExecutionProvider"],
         )
         self.input_names = {item.name for item in self.session.get_inputs()}
@@ -454,21 +460,40 @@ def _arm_ids(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arm", choices=ARMS, required=True)
+    parser.add_argument("--frozen", type=Path, default=FROZEN)
+    parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument(
+        "--exact-vector",
+        action="store_true",
+        help="use the old per-query shard path instead of the cached exact matrix",
+    )
+    parser.add_argument(
+        "--rerank-threads",
+        type=int,
+        default=2,
+        help="ONNX intra-op threads for a cross-encoder arm",
+    )
     args = parser.parse_args()
     if ROOT.name != "BubbaAIv2":
         raise SystemExit(f"refusing: {ROOT} is not the BubbaAIv2 project root")
-    frozen = json.loads(FROZEN.read_text(encoding="utf-8"))
+    frozen = json.loads(args.frozen.read_text(encoding="utf-8"))
     if frozen["store_sha256"] != _sha256(STORE):
         raise SystemExit("the store changed since the set was frozen")
     questions = frozen["questions"]
     before = _sha256(STORE)
     fabric, config = load_real_fabric(ROOT)
+    if args.exact_vector:
+        fabric.vector.matrix_cache_enabled = False
     if args.arm == "rerank":
-        reranker = CrossEncoder(RERANK_MODEL)
+        reranker = CrossEncoder(RERANK_MODEL, threads=args.rerank_threads)
     elif args.arm == "rerank10":
-        reranker = CrossEncoder(RERANK_MODEL, RERANK_QUANT_MODEL)
+        reranker = CrossEncoder(
+            RERANK_MODEL, RERANK_QUANT_MODEL, threads=args.rerank_threads
+        )
     elif args.arm in ("rerank-tiny", "rerank-tiny10"):
-        reranker = CrossEncoder(TINY_RERANK_DIR, TINY_RERANK_MODEL)
+        reranker = CrossEncoder(
+            TINY_RERANK_DIR, TINY_RERANK_MODEL, threads=args.rerank_threads
+        )
     else:
         reranker = None
     vocabulary = (
@@ -534,8 +559,8 @@ def main() -> int:
         "ok": True,
         "arm": args.arm,
         "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "frozen": str(FROZEN),
-        "frozen_sha256": _sha256(FROZEN),
+        "frozen": str(args.frozen),
+        "frozen_sha256": _sha256(args.frozen),
         "store": str(config.db_path),
         "store_sha256": before,
         "counts": counts,
@@ -551,7 +576,7 @@ def main() -> int:
         "different_words": _metrics(different),
         "questions": rows,
     }
-    payload = json.loads(OUT.read_text(encoding="utf-8")) if OUT.is_file() else {
+    payload = json.loads(args.out.read_text(encoding="utf-8")) if args.out.is_file() else {
         "ok": False,
         "arms": {},
         "budget_ms": {"median": LATENCY_MEDIAN_MS, "p95": LATENCY_P95_MS},
@@ -559,14 +584,14 @@ def main() -> int:
     payload["ok"] = True
     payload["when"] = result["when"]
     payload["frozen"] = {
-        "path": str(FROZEN),
+        "path": str(args.frozen),
         "sha256": result["frozen_sha256"],
         "store": str(STORE),
         "store_sha256": before,
         "questions": len(questions),
     }
     payload.setdefault("arms", {})[args.arm] = result
-    OUT.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    args.out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(
         json.dumps(
             {
@@ -576,7 +601,7 @@ def main() -> int:
                 "overall": result["overall"],
                 "same_words": result["same_words"],
                 "different_words": result["different_words"],
-                "out": str(OUT),
+                "out": str(args.out),
             },
             indent=2,
         )

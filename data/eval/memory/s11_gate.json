@@ -1,0 +1,36 @@
+{
+  "when": "2026-12-12T16:15:25",
+  "set": "data/eval/memory/real_questions_frozen_2026-12-12_100.json",
+  "set_sha256": "6f0d352edde080e0c8137e4639df3ca439f4ef1b13ae167063fa7f28ef14d469",
+  "set_size": 100,
+  "split": "50 same_words / 50 different_words",
+  "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
+  "latency_gate_ms": {
+    "median": 150.0,
+    "p95": 250.0
+  },
+  "quality_gate": "different-words R@5 must rise; same-words R@5 must not fall; both R@20 must not fall",
+  "candidate_stage": "cached exact matrix over 6,103 x 384 vectors",
+  "candidate_stage_reason": "the shard path retrieves the same exact top-20 but costs 70.689/157.868 ms for the vector stage; the cached matrix costs 3.508/12.947 ms and keeps 100/100 exact top-20 sets",
+  "index_recall": 1.0,
+  "ivf_16_probe_top20_recall": 0.918,
+  "control_exact": {
+    "same_r5": 0.88,
+    "same_r20": 0.96,
+    "different_r5": 0.52,
+    "different_r20": 0.64,
+    "median_ms": 122.137,
+    "p95_ms": 238.619
+  },
+  "control_fast_stage": {
+    "same_r5": 0.88,
+    "same_r20": 0.96,
+    "different_r5": 0.52,
+    "different_r20": 0.64,
+    "median_ms": 70.951,
+    "p95_ms": 153.611
+  },
+  "arm_to_test": "rerank-tiny10",
+  "why_kept": "the faster stage is still exact for the top-20; no measured reason exists to loosen the 150/250 ms gate before the arm",
+  "decision_rule": "adopt only if it raises different-words R@5, keeps same-words R@5 and both R@20, and passes 150/250 ms"
+}

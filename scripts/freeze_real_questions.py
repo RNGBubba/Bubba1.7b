@@ -12,6 +12,7 @@ different-words half is the paraphrase set; the same-words half runs beside it.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import sqlite3
@@ -52,22 +53,39 @@ def _gold_by_heading(
     return rows
 
 
+def _length_bucket(question: str) -> str:
+    words = len(question.split())
+    if words <= 8:
+        return "short"
+    if words >= 18:
+        return "long"
+    return "medium"
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=QUESTIONS)
+    parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--expected", type=int, default=40)
+    args = parser.parse_args()
     if ROOT.name != "BubbaAIv2":
         raise SystemExit(f"refusing: {ROOT} is not the BubbaAIv2 project root")
     if not STORE.is_file():
         raise SystemExit(f"missing real store: {STORE}")
-    source = json.loads(QUESTIONS.read_text(encoding="utf-8"))
+    source = json.loads(args.source.read_text(encoding="utf-8"))
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     questions = source["questions"]
-    if len(questions) != 40:
-        raise SystemExit(f"expected 40 questions, got {len(questions)}")
+    if len(questions) != args.expected:
+        raise SystemExit(f"expected {args.expected} questions, got {len(questions)}")
+    if len({row["id"] for row in questions}) != len(questions):
+        raise SystemExit("question ids are not unique")
     if {row["split"] for row in questions} != {"same_words", "different_words"}:
         raise SystemExit("the frozen set needs both splits")
-    if sum(row["split"] == "same_words" for row in questions) != 20:
-        raise SystemExit("expected 20 same-words questions")
-    if sum(row["split"] == "different_words" for row in questions) != 20:
-        raise SystemExit("expected 20 different-words questions")
+    half = args.expected // 2
+    if sum(row["split"] == "same_words" for row in questions) != half:
+        raise SystemExit(f"expected {half} same-words questions")
+    if sum(row["split"] == "different_words" for row in questions) != half:
+        raise SystemExit(f"expected {half} different-words questions")
     before = _sha256(STORE)
     connection = sqlite3.connect(f"file:{STORE.as_posix()}?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
@@ -89,6 +107,8 @@ def main() -> int:
                     "path": question["path"],
                     "heading": store_heading,
                     "source_heading": source_heading,
+                    "length": _length_bucket(str(question["question"])),
+                    "multi_gold": len(ids) > 1,
                     "gold_ids": sorted(ids),
                 }
             )
@@ -117,13 +137,14 @@ def main() -> int:
         raise SystemExit("the read-only open changed the database hash")
     payload = {
         "note": (
-            "Frozen before the S10 paraphrase arms. Gold is the set of records "
+            "Frozen before the S10/S11 paraphrase arms. Gold is the set of records "
             "for the named path and full heading. Same words is the control; "
-            "different words is the paraphrase set."
+            "different words is the paraphrase set. Length is computed from the "
+            "question; multi_gold means the heading has more than one record."
         ),
         "frozen_on": "2026-12-12",
-        "source": str(QUESTIONS),
-        "source_sha256": _sha256(QUESTIONS),
+        "source": str(args.source.resolve()),
+        "source_sha256": _sha256(args.source),
         "store": str(STORE),
         "store_sha256": before,
         "counts": counts,
@@ -132,16 +153,22 @@ def main() -> int:
         "embedder": BGE,
         "questions": frozen,
     }
-    OUT.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    args.out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    length_counts = {
+        bucket: sum(row["length"] == bucket for row in frozen)
+        for bucket in ("short", "medium", "long")
+    }
     print(
         json.dumps(
             {
-                "out": str(OUT),
+                "out": str(args.out),
                 "questions": len(frozen),
                 "same": sum(row["split"] == "same_words" for row in frozen),
                 "different": sum(
                     row["split"] == "different_words" for row in frozen
                 ),
+                "length": length_counts,
+                "multi_gold": sum(row["multi_gold"] for row in frozen),
                 "counts": counts,
                 "store_sha256": before,
             },

@@ -187,6 +187,63 @@ def _query() -> np.ndarray:
     return vector / np.linalg.norm(vector)
 
 
+def test_cached_matrix_respects_project_scope(tmp_path: Path) -> None:
+    connection = db.connect(tmp_path / "memory.sqlite3")
+    try:
+        _record(connection, "rec-default", "default text")
+        _record(connection, "rec-alpha", "alpha text")
+        connection.execute(
+            "UPDATE memory_record SET project_id = 'alpha' WHERE id = 'rec-alpha'"
+        )
+        index = _index(tmp_path, connection)
+        index.upsert("rec-default", _vector(0), "h-default")
+        index.upsert("rec-alpha", _vector(1), "h-alpha")
+
+        default = [
+            record_id
+            for record_id, _score in index.search(
+                _query(), limit=10, project_id="default"
+            )
+        ]
+        alpha = [
+            record_id
+            for record_id, _score in index.search(
+                _query(), limit=10, project_id="alpha"
+            )
+        ]
+        assert default == ["rec-default"]
+        assert alpha == ["rec-alpha"]
+    finally:
+        connection.close()
+
+
+def test_cached_matrix_matches_shard_and_sees_new_writes(tmp_path: Path) -> None:
+    connection = db.connect(tmp_path / "memory.sqlite3")
+    try:
+        index = _index(tmp_path, connection)
+        for step in range(10):
+            index.upsert(f"rec-{step}", _vector(step), f"h{step}")
+        cached = index.search(_query(), limit=10)
+        index.matrix_cache_enabled = False
+        shard = index.search(_query(), limit=10)
+        assert [record_id for record_id, _score in cached] == [
+            record_id for record_id, _score in shard
+        ]
+        assert [round(score, 6) for _record_id, score in cached] == [
+            round(score, 6) for _record_id, score in shard
+        ]
+
+        index.matrix_cache_enabled = True
+        index.upsert("rec-new", _vector(1), "h-new")
+        assert "rec-new" in [record_id for record_id, _score in index.search(_query(), limit=20)]
+        index.delete("rec-new")
+        assert "rec-new" not in [
+            record_id for record_id, _score in index.search(_query(), limit=20)
+        ]
+    finally:
+        connection.close()
+
+
 # -- GK-06: one name, two types ------------------------------------------------
 
 

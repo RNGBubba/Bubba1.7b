@@ -1,0 +1,1679 @@
+{
+  "note": "Frozen before the S10/S11 paraphrase arms. Gold is the set of records for the named path and full heading. Same words is the control; different words is the paraphrase set. Length is computed from the question; multi_gold means the heading has more than one record.",
+  "frozen_on": "2026-12-12",
+  "source": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_100.json",
+  "source_sha256": "2c617dabdc9fe45e447b52022ecc8aafb0e667b3c660851aea86fbd6788e0658",
+  "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
+  "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
+  "counts": {
+    "records": 6103,
+    "active": 6103,
+    "bge_rows": 6103
+  },
+  "chunk_chars": 256,
+  "chunk_overlap": 32,
+  "embedder": "bge-small-en-v1.5",
+  "questions": [
+    {
+      "id": "real-same-01",
+      "split": "same_words",
+      "question": "Where is the live memory store in v2?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 1. The store is in v2",
+      "source_heading": "S4 Live Writable Store > 1. The store is in v2",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_035da8dd9229d449",
+        "rec_real_5b98e4d4e6f687e3",
+        "rec_real_5df135d07c082d3a",
+        "rec_real_93a3c6bc8b7a0262",
+        "rec_real_95c4ad9d0cb4c2e6",
+        "rec_real_a834feb54d6239ad",
+        "rec_real_cf8559af53fe800c",
+        "rec_real_d639c59450b4c1c4",
+        "rec_real_f0941744c68804e8"
+      ]
+    },
+    {
+      "id": "real-same-02",
+      "split": "same_words",
+      "question": "What does the vector-first fusion arm do?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 2. BGE and vector-first",
+      "source_heading": "S4 Live Writable Store > 2. BGE and vector-first",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_1a13b03e46d89e8f",
+        "rec_real_1ba298bc66100436",
+        "rec_real_64aeb64a7ff591f9",
+        "rec_real_7735af44b931f68a",
+        "rec_real_8252df60c1fba2f6",
+        "rec_real_dde638e9c405b2a4",
+        "rec_real_e9cec513daf6aad2"
+      ]
+    },
+    {
+      "id": "real-same-03",
+      "split": "same_words",
+      "question": "What must exist before MemoryFabric.observe reports a successful write?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 3. The store is writable",
+      "source_heading": "S4 Live Writable Store > 3. The store is writable",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_250c617d005c0a66",
+        "rec_real_707b40d9230a966a",
+        "rec_real_97bc10cf722cd3f5",
+        "rec_real_c64d18519f843913",
+        "rec_real_d1827c15f03642dd",
+        "rec_real_e075c3a07ab116a3",
+        "rec_real_f8068d5bd5f0ec77"
+      ]
+    },
+    {
+      "id": "real-same-04",
+      "split": "same_words",
+      "question": "What is the duplicate rule from the data?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 4. Duplicate rule from the data",
+      "source_heading": "S4 Live Writable Store > 4. Duplicate rule from the data",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_1b2643caa8987f6f",
+        "rec_real_44c27cf1b848dec9",
+        "rec_real_e74575df4abcabfe"
+      ]
+    },
+    {
+      "id": "real-same-05",
+      "split": "same_words",
+      "question": "What confirmation does forget require?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 5. Forget requires confirmation",
+      "source_heading": "S4 Live Writable Store > 5. Forget requires confirmation",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_2e5d414dc37a62a8",
+        "rec_real_3775016c15a032bc",
+        "rec_real_a415d309f34dd0b1",
+        "rec_real_c7c6c4d02012da79"
+      ]
+    },
+    {
+      "id": "real-same-06",
+      "split": "same_words",
+      "question": "How was the S4 capacity table measured?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 6. Capacity, corrected 2026-12-12",
+      "source_heading": "S4 Live Writable Store > 6. Capacity, corrected 2026-12-12",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_07a91ca220e17342",
+        "rec_real_1ba7179f2af79b04",
+        "rec_real_1e49f8a7c2016b61",
+        "rec_real_204f2856a76b9f71",
+        "rec_real_33ed2ff8296c94e8",
+        "rec_real_65f85545377c955d",
+        "rec_real_6cc3a80641901274",
+        "rec_real_83bcd9f758087cea",
+        "rec_real_ee398bfed09bc9e5"
+      ]
+    },
+    {
+      "id": "real-same-07",
+      "split": "same_words",
+      "question": "What did /health report for the v2 store in the S4 serving proof?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 7. Serving proof",
+      "source_heading": "S4 Live Writable Store > 7. Serving proof",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_022dd558195ad4a9",
+        "rec_real_3f1b25df03b79abb",
+        "rec_real_4539d21f9934dc72",
+        "rec_real_50bbea88a9a9a249",
+        "rec_real_5f3dff530f307386",
+        "rec_real_b41727f9a843df49",
+        "rec_real_bf7bc9e619284cc0",
+        "rec_real_d1006bad13bb5670",
+        "rec_real_f6839fcd71f7a884"
+      ]
+    },
+    {
+      "id": "real-same-08",
+      "split": "same_words",
+      "question": "What did the S4 test section record?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 8. Tests",
+      "source_heading": "S4 Live Writable Store > 8. Tests",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_138128c347773a1f",
+        "rec_real_2da75d9b7f1adeae",
+        "rec_real_7ae479ee573c0ae4"
+      ]
+    },
+    {
+      "id": "real-same-09",
+      "split": "same_words",
+      "question": "What did the S4 review leave open?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 9. Review and S5 closure",
+      "source_heading": "S4 Live Writable Store > 9. Review and S5 closure",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_31b1338ebf8a20a3",
+        "rec_real_525071d8d529a09f",
+        "rec_real_53e3ee8be453b53a",
+        "rec_real_6891d8e08925706c",
+        "rec_real_6c3a10694b5689bb",
+        "rec_real_87d35ccca66217b1",
+        "rec_real_99a11d0cbc1200c6",
+        "rec_real_c433a009dd50d446"
+      ]
+    },
+    {
+      "id": "real-same-10",
+      "split": "same_words",
+      "question": "What decision is left for mrbubba about the old copy?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
+      "source_heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_2fe09fd052a5f35b",
+        "rec_real_b019c6a51098de3e",
+        "rec_real_ee2a0c69f6bcf303"
+      ]
+    },
+    {
+      "id": "real-same-11",
+      "split": "same_words",
+      "question": "Which files are listed at the end of the S4 note?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 11. Files",
+      "source_heading": "S4 Live Writable Store > 11. Files",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0557c41ba9e4e467",
+        "rec_real_4610739a26ddeed6",
+        "rec_real_5a32cb2d3667f665",
+        "rec_real_65ef5850ff531660",
+        "rec_real_69af823343265337",
+        "rec_real_c315fb25a98f6087",
+        "rec_real_f9b9fe105aedbf6c"
+      ]
+    },
+    {
+      "id": "real-same-12",
+      "split": "same_words",
+      "question": "What files are in the memory store directory?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The files",
+      "source_heading": "The files",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_008101c161980a8e",
+        "rec_real_03e802d56c72b62d",
+        "rec_real_15160495c9524b1a",
+        "rec_real_35409f367f4e13e9",
+        "rec_real_6075c98634018418",
+        "rec_real_70b30f672004009d",
+        "rec_real_e15792cbf7bcdfe1"
+      ]
+    },
+    {
+      "id": "real-same-13",
+      "split": "same_words",
+      "question": "What is the memory store guard?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The guard",
+      "source_heading": "The guard",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_5cd5fd1248755baf",
+        "rec_real_7140a25d4664fe74",
+        "rec_real_8ba7b42d253756cc"
+      ]
+    },
+    {
+      "id": "real-same-14",
+      "split": "same_words",
+      "question": "Why does the Internals viewer copy the store?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "Why the viewer copies the store",
+      "source_heading": "Why the viewer copies the store",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0dfdf351cd6a3648",
+        "rec_real_b630666627352840"
+      ]
+    },
+    {
+      "id": "real-same-15",
+      "split": "same_words",
+      "question": "What are the memory budgets?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The budgets",
+      "source_heading": "The budgets",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_4f82abed896e7d8f",
+        "rec_real_89724bfde552a82e"
+      ]
+    },
+    {
+      "id": "real-same-16",
+      "split": "same_words",
+      "question": "Why are sources not optional?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "Sources are not optional",
+      "source_heading": "Sources are not optional",
+      "length": "short",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_aa802338c6e88de4"
+      ]
+    },
+    {
+      "id": "real-same-17",
+      "split": "same_words",
+      "question": "What does the graph channel do?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The graph channel",
+      "source_heading": "The graph channel",
+      "length": "short",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_cb2d90f348065bcf"
+      ]
+    },
+    {
+      "id": "real-same-18",
+      "split": "same_words",
+      "question": "What are the measured memory targets?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "Measured targets",
+      "source_heading": "Measured targets",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_5fb44ab69fc655dd",
+        "rec_real_6cc1a79bf2fdeddc",
+        "rec_real_79e47e2a55e644c7",
+        "rec_real_9b263f1c04ee2ae1",
+        "rec_real_fb0fd23fef34cddb"
+      ]
+    },
+    {
+      "id": "real-same-19",
+      "split": "same_words",
+      "question": "What is the graph shape?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "The shape",
+      "source_heading": "The shape",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_3c8009dd46421d7c",
+        "rec_real_47fb052c8a90fe01"
+      ]
+    },
+    {
+      "id": "real-same-20",
+      "split": "same_words",
+      "question": "How does a fact become an edge?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "How a fact becomes an edge",
+      "source_heading": "How a fact becomes an edge",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_09dcf61a9b83456a",
+        "rec_real_7949e458fc601205"
+      ]
+    },
+    {
+      "id": "real-diff-21",
+      "split": "different_words",
+      "question": "Where does the serving path find the memory it reads?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 1. The store is in v2",
+      "source_heading": "S4 Live Writable Store > 1. The store is in v2",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_035da8dd9229d449",
+        "rec_real_5b98e4d4e6f687e3",
+        "rec_real_5df135d07c082d3a",
+        "rec_real_93a3c6bc8b7a0262",
+        "rec_real_95c4ad9d0cb4c2e6",
+        "rec_real_a834feb54d6239ad",
+        "rec_real_cf8559af53fe800c",
+        "rec_real_d639c59450b4c1c4",
+        "rec_real_f0941744c68804e8"
+      ]
+    },
+    {
+      "id": "real-diff-22",
+      "split": "different_words",
+      "question": "Which list leads the ranking now, and what follows it?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 2. BGE and vector-first",
+      "source_heading": "S4 Live Writable Store > 2. BGE and vector-first",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_1a13b03e46d89e8f",
+        "rec_real_1ba298bc66100436",
+        "rec_real_64aeb64a7ff591f9",
+        "rec_real_7735af44b931f68a",
+        "rec_real_8252df60c1fba2f6",
+        "rec_real_dde638e9c405b2a4",
+        "rec_real_e9cec513daf6aad2"
+      ]
+    },
+    {
+      "id": "real-diff-23",
+      "split": "different_words",
+      "question": "How does a new record show that both indexes accepted it?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 3. The store is writable",
+      "source_heading": "S4 Live Writable Store > 3. The store is writable",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_250c617d005c0a66",
+        "rec_real_707b40d9230a966a",
+        "rec_real_97bc10cf722cd3f5",
+        "rec_real_c64d18519f843913",
+        "rec_real_d1827c15f03642dd",
+        "rec_real_e075c3a07ab116a3",
+        "rec_real_f8068d5bd5f0ec77"
+      ]
+    },
+    {
+      "id": "real-diff-24",
+      "split": "different_words",
+      "question": "What happens when the same text is stored twice?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 4. Duplicate rule from the data",
+      "source_heading": "S4 Live Writable Store > 4. Duplicate rule from the data",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_1b2643caa8987f6f",
+        "rec_real_44c27cf1b848dec9",
+        "rec_real_e74575df4abcabfe"
+      ]
+    },
+    {
+      "id": "real-diff-25",
+      "split": "different_words",
+      "question": "How does the system prevent an accidental delete?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 5. Forget requires confirmation",
+      "source_heading": "S4 Live Writable Store > 5. Forget requires confirmation",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_2e5d414dc37a62a8",
+        "rec_real_3775016c15a032bc",
+        "rec_real_a415d309f34dd0b1",
+        "rec_real_c7c6c4d02012da79"
+      ]
+    },
+    {
+      "id": "real-diff-26",
+      "split": "different_words",
+      "question": "How was the size of the store tested at more than one record count?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 6. Capacity, corrected 2026-12-12",
+      "source_heading": "S4 Live Writable Store > 6. Capacity, corrected 2026-12-12",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_07a91ca220e17342",
+        "rec_real_1ba7179f2af79b04",
+        "rec_real_1e49f8a7c2016b61",
+        "rec_real_204f2856a76b9f71",
+        "rec_real_33ed2ff8296c94e8",
+        "rec_real_65f85545377c955d",
+        "rec_real_6cc3a80641901274",
+        "rec_real_83bcd9f758087cea",
+        "rec_real_ee398bfed09bc9e5"
+      ]
+    },
+    {
+      "id": "real-diff-27",
+      "split": "different_words",
+      "question": "How did the server report that its memory was usable?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 7. Serving proof",
+      "source_heading": "S4 Live Writable Store > 7. Serving proof",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_022dd558195ad4a9",
+        "rec_real_3f1b25df03b79abb",
+        "rec_real_4539d21f9934dc72",
+        "rec_real_50bbea88a9a9a249",
+        "rec_real_5f3dff530f307386",
+        "rec_real_b41727f9a843df49",
+        "rec_real_bf7bc9e619284cc0",
+        "rec_real_d1006bad13bb5670",
+        "rec_real_f6839fcd71f7a884"
+      ]
+    },
+    {
+      "id": "real-diff-28",
+      "split": "different_words",
+      "question": "What checks did the last pass run?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 8. Tests",
+      "source_heading": "S4 Live Writable Store > 8. Tests",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_138128c347773a1f",
+        "rec_real_2da75d9b7f1adeae",
+        "rec_real_7ae479ee573c0ae4"
+      ]
+    },
+    {
+      "id": "real-diff-29",
+      "split": "different_words",
+      "question": "Which problems remained after the last review?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 9. Review and S5 closure",
+      "source_heading": "S4 Live Writable Store > 9. Review and S5 closure",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_31b1338ebf8a20a3",
+        "rec_real_525071d8d529a09f",
+        "rec_real_53e3ee8be453b53a",
+        "rec_real_6891d8e08925706c",
+        "rec_real_6c3a10694b5689bb",
+        "rec_real_87d35ccca66217b1",
+        "rec_real_99a11d0cbc1200c6",
+        "rec_real_c433a009dd50d446"
+      ]
+    },
+    {
+      "id": "real-diff-30",
+      "split": "different_words",
+      "question": "What choice remains about the original memory copy?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
+      "source_heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_2fe09fd052a5f35b",
+        "rec_real_b019c6a51098de3e",
+        "rec_real_ee2a0c69f6bcf303"
+      ]
+    },
+    {
+      "id": "real-diff-31",
+      "split": "different_words",
+      "question": "Which paths are part of the last pass?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 11. Files",
+      "source_heading": "S4 Live Writable Store > 11. Files",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0557c41ba9e4e467",
+        "rec_real_4610739a26ddeed6",
+        "rec_real_5a32cb2d3667f665",
+        "rec_real_65ef5850ff531660",
+        "rec_real_69af823343265337",
+        "rec_real_c315fb25a98f6087",
+        "rec_real_f9b9fe105aedbf6c"
+      ]
+    },
+    {
+      "id": "real-diff-32",
+      "split": "different_words",
+      "question": "Where are the database, raw text and vectors kept?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The files",
+      "source_heading": "The files",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_008101c161980a8e",
+        "rec_real_03e802d56c72b62d",
+        "rec_real_15160495c9524b1a",
+        "rec_real_35409f367f4e13e9",
+        "rec_real_6075c98634018418",
+        "rec_real_70b30f672004009d",
+        "rec_real_e15792cbf7bcdfe1"
+      ]
+    },
+    {
+      "id": "real-diff-33",
+      "split": "different_words",
+      "question": "How is the owner's database protected from tests?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The guard",
+      "source_heading": "The guard",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_5cd5fd1248755baf",
+        "rec_real_7140a25d4664fe74",
+        "rec_real_8ba7b42d253756cc"
+      ]
+    },
+    {
+      "id": "real-diff-34",
+      "split": "different_words",
+      "question": "Why does the viewer work on a copy instead of opening the live database?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "Why the viewer copies the store",
+      "source_heading": "Why the viewer copies the store",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0dfdf351cd6a3648",
+        "rec_real_b630666627352840"
+      ]
+    },
+    {
+      "id": "real-diff-35",
+      "split": "different_words",
+      "question": "How many tokens may a normal memory turn use?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The budgets",
+      "source_heading": "The budgets",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_4f82abed896e7d8f",
+        "rec_real_89724bfde552a82e"
+      ]
+    },
+    {
+      "id": "real-diff-36",
+      "split": "different_words",
+      "question": "Why must every memory item name its source?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "Sources are not optional",
+      "source_heading": "Sources are not optional",
+      "length": "short",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_aa802338c6e88de4"
+      ]
+    },
+    {
+      "id": "real-diff-37",
+      "split": "different_words",
+      "question": "How far can the graph walk from a seed record?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The graph channel",
+      "source_heading": "The graph channel",
+      "length": "medium",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_cb2d90f348065bcf"
+      ]
+    },
+    {
+      "id": "real-diff-38",
+      "split": "different_words",
+      "question": "What recall target does the memory measure?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "Measured targets",
+      "source_heading": "Measured targets",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_5fb44ab69fc655dd",
+        "rec_real_6cc1a79bf2fdeddc",
+        "rec_real_79e47e2a55e644c7",
+        "rec_real_9b263f1c04ee2ae1",
+        "rec_real_fb0fd23fef34cddb"
+      ]
+    },
+    {
+      "id": "real-diff-39",
+      "split": "different_words",
+      "question": "Which node types and relations does the graph allow?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "The shape",
+      "source_heading": "The shape",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_3c8009dd46421d7c",
+        "rec_real_47fb052c8a90fe01"
+      ]
+    },
+    {
+      "id": "real-diff-40",
+      "split": "different_words",
+      "question": "What steps create a graph edge from a fact?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "How a fact becomes an edge",
+      "source_heading": "How a fact becomes an edge",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_09dcf61a9b83456a",
+        "rec_real_7949e458fc601205"
+      ]
+    },
+    {
+      "id": "real-same-21",
+      "split": "same_words",
+      "question": "Which open items did the S5 review leave for the owner, the site interpreter, the recall shape and the capacity snapshot?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 10. Review and open items",
+      "source_heading": "S5 Real Content Memory > 10. Review and open items",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_11c218f78a45008e",
+        "rec_real_1c41ed2f00933cd0",
+        "rec_real_2ef77e4cc46a4f2c",
+        "rec_real_70b70ce480acd1b0",
+        "rec_real_9c70736305837ee3",
+        "rec_real_b7635afb417b49a7",
+        "rec_real_c7b75581e5d95246",
+        "rec_real_c7c99eb485f35c07",
+        "rec_real_df616f0593ec39d1",
+        "rec_real_ef9a6c33bf18ce07",
+        "rec_real_f843e271670f31bf"
+      ]
+    },
+    {
+      "id": "real-same-22",
+      "split": "same_words",
+      "question": "What search and add times did the S5 capacity table measure on the 222, 2,000 and 10,000 record stores?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 4. Corrected capacity",
+      "source_heading": "S5 Real Content Memory > 4. Corrected capacity",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0bc24a9c204737eb",
+        "rec_real_1570237c7bbe3533",
+        "rec_real_afacb73f9d266aad",
+        "rec_real_ca893955ae94059a",
+        "rec_real_e68d0202002fe001",
+        "rec_real_e9a2c4864133961e",
+        "rec_real_eedae78033557bb0"
+      ]
+    },
+    {
+      "id": "real-same-23",
+      "split": "same_words",
+      "question": "What did the S5 serving answer name, which record did it use, and how many records were used?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 6. One real serving answer",
+      "source_heading": "S5 Real Content Memory > 6. One real serving answer",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_1c8bb61eed0b74ee",
+        "rec_real_587730193488cb9f",
+        "rec_real_6b465f8f06b6957a",
+        "rec_real_a7cb8e05482867b1",
+        "rec_real_b610447e83eada24",
+        "rec_real_bf76372fec9a6387",
+        "rec_real_c3ce50523a2d124f",
+        "rec_real_d6aa8772691b22c6"
+      ]
+    },
+    {
+      "id": "real-same-24",
+      "split": "same_words",
+      "question": "Which test groups passed in the S5 tests and boundaries, including real-store, readiness, writable, S3 and the scoped memory suite?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 9. Tests and boundaries",
+      "source_heading": "S5 Real Content Memory > 9. Tests and boundaries",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_1bbc4009eb065981",
+        "rec_real_544da469ea2a4c9c",
+        "rec_real_7490eb96130551bd",
+        "rec_real_80d554556dab2480",
+        "rec_real_a61ac4952855c1d5",
+        "rec_real_ac7a594a83efef8e"
+      ]
+    },
+    {
+      "id": "real-same-25",
+      "split": "same_words",
+      "question": "Which four chunk arms did S7 compare, what stayed the same, and which chunk size and overlap won?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 1. The four arms",
+      "source_heading": "S7 Chunk Rule > 1. The four arms",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_1fa360e6fdea58bd",
+        "rec_real_2a0f899565af0044",
+        "rec_real_59a95858e1752ea1",
+        "rec_real_8d26b7805d170bce",
+        "rec_real_d9dc1cc81f61753f",
+        "rec_real_ea39568751bcb266"
+      ]
+    },
+    {
+      "id": "real-same-26",
+      "split": "same_words",
+      "question": "Which chunk arm won the S7 measured result, and by how many recall points did it beat the 96/16 arm at five and twenty?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 2. The measured result",
+      "source_heading": "S7 Chunk Rule > 2. The measured result",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_12a5f37e58f87d74",
+        "rec_real_133afc898a8eb40e",
+        "rec_real_2090f549e6f6239e",
+        "rec_real_8b0b012798c8b00a",
+        "rec_real_9799b055d2f88f57",
+        "rec_real_e6fb407aa600fbcb",
+        "rec_real_fd8ffdca2f57add9"
+      ]
+    },
+    {
+      "id": "real-same-27",
+      "split": "same_words",
+      "question": "What are the source files, chunks, active records, BGE rows, bytes and ingest time in the rebuilt S7 store?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 3. Rebuilt real store",
+      "source_heading": "S7 Chunk Rule > 3. Rebuilt real store",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_3f2c9692fac3d2ed",
+        "rec_real_41e7ccd64bb73fd7",
+        "rec_real_4f7cbc9228d1223e",
+        "rec_real_618da3bafc696c46",
+        "rec_real_91d1218df12b180f",
+        "rec_real_ba9043721155731b",
+        "rec_real_e457021a242eb515",
+        "rec_real_fd4c638afb321693"
+      ]
+    },
+    {
+      "id": "real-same-28",
+      "split": "same_words",
+      "question": "What did the S7 restart and served answer prove about a fresh process, the BGE cache and a grounded reply?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 4. Restart and one served answer on the rebuilt store",
+      "source_heading": "S7 Chunk Rule > 4. Restart and one served answer on the rebuilt store",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_2f11558af776de3e",
+        "rec_real_5422bc7d7395a271",
+        "rec_real_cd04683ae9140dd0",
+        "rec_real_e5ffbdc76818ff63",
+        "rec_real_f8ccb1b3d4b3e54c"
+      ]
+    },
+    {
+      "id": "real-same-29",
+      "split": "same_words",
+      "question": "What does the 30 Memory state today say about the live store, the real store, the old hash rows and the BGE rows?",
+      "path": "vault/30 Memory/30 Memory.md",
+      "heading": "The state today",
+      "source_heading": "The state today",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0af199253c8f9ad2",
+        "rec_real_269e9ebc174bacca",
+        "rec_real_2aee2e541193cf0f",
+        "rec_real_3b8210ccc53d0bac",
+        "rec_real_46a46e2a120c12f9",
+        "rec_real_49c823e683ab4cb5",
+        "rec_real_4ae1cf4edb96ee6d",
+        "rec_real_4d02d7d5f59aae3d",
+        "rec_real_4d77c58b4107b6a8",
+        "rec_real_6533dc7d333ec125",
+        "rec_real_656e194550f217a9",
+        "rec_real_9ecf4f01d4efae27",
+        "rec_real_a22ad8bce97ccc99",
+        "rec_real_a4a6f3bb3211cfec",
+        "rec_real_a69c1ace504975df",
+        "rec_real_c67b5b24b14a7909",
+        "rec_real_cdf1295216138b9f"
+      ]
+    },
+    {
+      "id": "real-same-30",
+      "split": "same_words",
+      "question": "What is the one memory rule, and what must every stored fact have before the model may treat it as true?",
+      "path": "vault/30 Memory/30 Memory.md",
+      "heading": "The one rule",
+      "source_heading": "The one rule",
+      "length": "long",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_37e0de89a8033673"
+      ]
+    },
+    {
+      "id": "real-same-31",
+      "split": "same_words",
+      "question": "What are the six steps in the retrieval turn loop, from rewrite and search to pack and write back?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The turn loop",
+      "source_heading": "The turn loop",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_4745bc5611356bc0",
+        "rec_real_b7ea305e29cbf837",
+        "rec_real_f445c9c1901cd04a"
+      ]
+    },
+    {
+      "id": "real-same-32",
+      "split": "same_words",
+      "question": "How are procedures found before the three channels, and what text does a matched procedure prepend to the serving prompt?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "Procedures in the turn path",
+      "source_heading": "Procedures in the turn path",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_abcc3d6c1d498ffc",
+        "rec_real_ea24cd507591d63e"
+      ]
+    },
+    {
+      "id": "real-same-33",
+      "split": "same_words",
+      "question": "What is the graph channel?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The graph channel",
+      "source_heading": "The graph channel",
+      "length": "short",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_cb2d90f348065bcf"
+      ]
+    },
+    {
+      "id": "real-same-34",
+      "split": "same_words",
+      "question": "What are the three layers in the store guard, and which one stops a test from changing the owner's database?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The guard",
+      "source_heading": "The guard",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_5cd5fd1248755baf",
+        "rec_real_7140a25d4664fe74",
+        "rec_real_8ba7b42d253756cc"
+      ]
+    },
+    {
+      "id": "real-same-35",
+      "split": "same_words",
+      "question": "What is planned for the nightly pass?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The nightly pass",
+      "source_heading": "The nightly pass",
+      "length": "short",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_27541d4120ca9ae3"
+      ]
+    },
+    {
+      "id": "real-same-36",
+      "split": "same_words",
+      "question": "What node and relation counts does the graph shape allow, and why does the code refuse a type outside that closed list?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "The shape",
+      "source_heading": "The shape",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_3c8009dd46421d7c",
+        "rec_real_47fb052c8a90fe01"
+      ]
+    },
+    {
+      "id": "real-same-37",
+      "split": "same_words",
+      "question": "What are the three uses of the graph for retrieval, reading and contradictions, and what does each use show a reader?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "What the graph is for",
+      "source_heading": "What the graph is for",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_7458fc5d37ae7a74",
+        "rec_real_dc4a6a69c1cb1ac4"
+      ]
+    },
+    {
+      "id": "real-same-38",
+      "split": "same_words",
+      "question": "What is the site, trainer, wrapper and serving shape?",
+      "path": "vault/10 Architecture/10 Architecture.md",
+      "heading": "The shape",
+      "source_heading": "The shape",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_51d1422e675ce7d6",
+        "rec_real_9e3365fa350c15be"
+      ]
+    },
+    {
+      "id": "real-same-39",
+      "split": "same_words",
+      "question": "What does the new base change from the old custom decoder with a sidecar bus, and what stays the same?",
+      "path": "vault/10 Architecture/10 Architecture.md",
+      "heading": "What the new base changes",
+      "source_heading": "What the new base changes",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_9e8c189297551459",
+        "rec_real_eaf9c64567cda243"
+      ]
+    },
+    {
+      "id": "real-same-40",
+      "split": "same_words",
+      "question": "What are the identity and data config defaults for the run name, model, dataset, sequence length, packing, workers and pinned memory?",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Identity and data",
+      "source_heading": "Identity and data",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_27387af29e6732d6",
+        "rec_real_275ccf760f0094c7",
+        "rec_real_e3ae7ca1202f1ead"
+      ]
+    },
+    {
+      "id": "real-same-41",
+      "split": "same_words",
+      "question": "What are the optimisation config defaults?",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Optimisation",
+      "source_heading": "Optimisation",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0c2a776d49aa0d37",
+        "rec_real_396f407a774c981c",
+        "rec_real_3dbb3ec3db2937e0",
+        "rec_real_a53cb91bd8e5b119",
+        "rec_real_f71cecc87652c14c"
+      ]
+    },
+    {
+      "id": "real-same-42",
+      "split": "same_words",
+      "question": "What are the adapter defaults?",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Adapter",
+      "source_heading": "Adapter",
+      "length": "short",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_6e9f6d3b6f1368d2"
+      ]
+    },
+    {
+      "id": "real-same-43",
+      "split": "same_words",
+      "question": "What do the memory and speed keys control?",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Memory and speed",
+      "source_heading": "Memory and speed",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_162c9e88c7160899",
+        "rec_real_52bf5d8e66c8d11a",
+        "rec_real_5cc50178d65f71cf",
+        "rec_real_a8c857927dec0309",
+        "rec_real_c321e1700edaa29c",
+        "rec_real_dfb9da0079c9e175",
+        "rec_real_e9c7b1e97e9c3c09"
+      ]
+    },
+    {
+      "id": "real-same-44",
+      "split": "same_words",
+      "question": "What does the trainer night plan record?",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "The night plan",
+      "source_heading": "The night plan",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_06eefc4f0b1b878f",
+        "rec_real_3cc155cd02a0fd47",
+        "rec_real_5422293ac6d9164d",
+        "rec_real_a885314607990eb4",
+        "rec_real_bb22cb962e995d35",
+        "rec_real_f136eae5f27d3fd0"
+      ]
+    },
+    {
+      "id": "real-same-45",
+      "split": "same_words",
+      "question": "What are the mix target and built token numbers?",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "The numbers",
+      "source_heading": "The numbers",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_2f5454bed1348bcb",
+        "rec_real_781512df29bdc67b",
+        "rec_real_b797e13026f4f2b3"
+      ]
+    },
+    {
+      "id": "real-same-46",
+      "split": "same_words",
+      "question": "What are the seven areas, their target tokens and their shares of the mix, and which area is the largest?",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "The seven areas",
+      "source_heading": "The seven areas",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_4760f2ba906e4f7f",
+        "rec_real_c40f2ddbb4ba78bb",
+        "rec_real_ce4e8f69290975e2"
+      ]
+    },
+    {
+      "id": "real-same-47",
+      "split": "same_words",
+      "question": "What does the Chat page show for the saved list, engine, project, composer, used records and tools after a turn?",
+      "path": "vault/50 Website/Pages/Chat.md",
+      "heading": "Chat > What the page shows",
+      "source_heading": "Chat > What the page shows",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_1e6e63f5686b655a",
+        "rec_real_2329bfb7077c680b",
+        "rec_real_31bc8e2c5eefbd60",
+        "rec_real_810533c108f60bd1",
+        "rec_real_906db51ae0804eef",
+        "rec_real_a8e30e65b9585d5c",
+        "rec_real_ccd7b3d91bdd82eb"
+      ]
+    },
+    {
+      "id": "real-same-48",
+      "split": "same_words",
+      "question": "What did the Chat tests see for tools, Stop, memory markers, projects and a stale project value in the browser?",
+      "path": "vault/50 Website/Pages/Chat.md",
+      "heading": "Chat > Tested and seen",
+      "source_heading": "Chat > Tested and seen",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0d072cd3d4fac8a3",
+        "rec_real_1b2953753ac7a62e",
+        "rec_real_1e9cb53cb8fea66c",
+        "rec_real_200ab81eca4d133a",
+        "rec_real_32df0a523ffc2ee9",
+        "rec_real_4d794ede4be274c1",
+        "rec_real_4df8ac3028b111fa",
+        "rec_real_62370b4eda8e6016",
+        "rec_real_6eed685e8dc82ec9",
+        "rec_real_89343fee73b887c6",
+        "rec_real_8b4e47a9fa63bc7d",
+        "rec_real_93d8ded279d2e86f",
+        "rec_real_b5c2f4318f6b310f",
+        "rec_real_d23d446dc91a3e4e",
+        "rec_real_daa03e90f86b3574"
+      ]
+    },
+    {
+      "id": "real-same-49",
+      "split": "same_words",
+      "question": "What does the Train page show across its five tabs, and which form fields does the new run use?",
+      "path": "vault/50 Website/Pages/Train.md",
+      "heading": "Train > What the page shows",
+      "source_heading": "Train > What the page shows",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_2aedb80221b8b247",
+        "rec_real_3dcde1753f28027d",
+        "rec_real_4a66a36b09fcdcc5",
+        "rec_real_68242c10638653b8",
+        "rec_real_68d40fa78aa65b79",
+        "rec_real_bf308d0ad0f3b0d7"
+      ]
+    },
+    {
+      "id": "real-same-50",
+      "split": "same_words",
+      "question": "What did the Train tests see for the page, forms, datasets, runs, snapshots and not-built actions with no model?",
+      "path": "vault/50 Website/Pages/Train.md",
+      "heading": "Train > Tested and seen",
+      "source_heading": "Train > Tested and seen",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_08977eb0609c3db5",
+        "rec_real_109a7517f25fea12",
+        "rec_real_40b19ecdd4dc6606",
+        "rec_real_40f9c26048782b80",
+        "rec_real_4f94ee7d8759b73a",
+        "rec_real_8e56b4eb2c69a26e",
+        "rec_real_b823d88b49e45ca9",
+        "rec_real_d267450bf51fa763",
+        "rec_real_df3a1d382f40d3c4"
+      ]
+    },
+    {
+      "id": "real-diff-41",
+      "split": "different_words",
+      "question": "Which database holds only proof data, and which one holds the project's words?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 1. Two stores, two jobs",
+      "source_heading": "S5 Real Content Memory > 1. Two stores, two jobs",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_4fdfcbc1b85bfc99",
+        "rec_real_8ba815d39de19a2e",
+        "rec_real_f1fb8f72fc4b43a6"
+      ]
+    },
+    {
+      "id": "real-diff-42",
+      "split": "different_words",
+      "question": "Which folders and files supplied the text, and which folders, caches, binaries and tests were left out on purpose?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 2. What went in, and the rule",
+      "source_heading": "S5 Real Content Memory > 2. What went in, and the rule",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_225c3186a59b993d",
+        "rec_real_2a246ab8939b511e",
+        "rec_real_34d582a5cf9ba1d1",
+        "rec_real_573f808e02702e3c",
+        "rec_real_7b5d5504ea5e9373",
+        "rec_real_952fde7ae86a55bd",
+        "rec_real_e1698b3d58873b91",
+        "rec_real_f06651d1b1cd3854"
+      ]
+    },
+    {
+      "id": "real-diff-43",
+      "split": "different_words",
+      "question": "How many questions copy the note's wording, how many express the same need in another way, and how is gold assigned to a heading?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 3. Real questions and the honest split",
+      "source_heading": "S5 Real Content Memory > 3. Real questions and the honest split",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0e31792bf0ea60b0",
+        "rec_real_35c051cbe25672d7",
+        "rec_real_5f69622c8ba78192",
+        "rec_real_8b59e57ea88823d6",
+        "rec_real_90daa68ac73b40fd",
+        "rec_real_c73a2b479a6fe41f"
+      ]
+    },
+    {
+      "id": "real-diff-44",
+      "split": "different_words",
+      "question": "After a new process starts, can it search the saved store without making new vectors, and how long did the load take?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 5. Restart",
+      "source_heading": "S5 Real Content Memory > 5. Restart",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_54d336a6b5bb16c7",
+        "rec_real_75d0e18918c73279",
+        "rec_real_e7bf0e19a5c2c1e6"
+      ]
+    },
+    {
+      "id": "real-diff-45",
+      "split": "different_words",
+      "question": "How does the system prove the embedding model works, rather than only testing that the database file exists?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 7. Readiness, not file existence",
+      "source_heading": "S5 Real Content Memory > 7. Readiness, not file existence",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0a43d4ab26b95777",
+        "rec_real_1ee8ea9b262540b3",
+        "rec_real_28feefc2d4a7624f",
+        "rec_real_80f704ee0fdb86f2",
+        "rec_real_f9f519e2ba3f7cb5"
+      ]
+    },
+    {
+      "id": "real-diff-46",
+      "split": "different_words",
+      "question": "How was the duplicate embedding wrapper removed from the evaluation code, and which test proves the shared class is used?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 8. The three cleanups > Duplicate BGE class",
+      "source_heading": "S5 Real Content Memory > 8. The three cleanups > Duplicate BGE class",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0ac2e3f7ceade876",
+        "rec_real_ab5216b816c9e3eb"
+      ]
+    },
+    {
+      "id": "real-diff-47",
+      "split": "different_words",
+      "question": "Which test shows the end-to-end ranking rule, not a mocked one, and what does it assert about vector-first?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 8. The three cleanups > End-to-end vector-first in `evaluate_s3`",
+      "source_heading": "S5 Real Content Memory > 8. The three cleanups > End-to-end vector-first in `evaluate_s3`",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_046f52d57f134a36",
+        "rec_real_21fab9e23b831120",
+        "rec_real_d9a26d1bed35722b"
+      ]
+    },
+    {
+      "id": "real-diff-48",
+      "split": "different_words",
+      "question": "What happens to bytes if a write dies before its row is saved, and how does the next write clean them up?",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 8. The three cleanups > Orphan shard bytes after a failed write",
+      "source_heading": "S5 Real Content Memory > 8. The three cleanups > Orphan shard bytes after a failed write",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_6039207055052c77",
+        "rec_real_689e2823b8b5b15f",
+        "rec_real_7ec0393f1c65b462"
+      ]
+    },
+    {
+      "id": "real-diff-49",
+      "split": "different_words",
+      "question": "How many chunk settings were compared, what was held constant, and which setting did S7 adopt for the store?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 1. The four arms",
+      "source_heading": "S7 Chunk Rule > 1. The four arms",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_1fa360e6fdea58bd",
+        "rec_real_2a0f899565af0044",
+        "rec_real_59a95858e1752ea1",
+        "rec_real_8d26b7805d170bce",
+        "rec_real_d9dc1cc81f61753f",
+        "rec_real_ea39568751bcb266"
+      ]
+    },
+    {
+      "id": "real-diff-50",
+      "split": "different_words",
+      "question": "Which chunk setting gave the best balance of exact-word and meaning-only recall, and which two settings failed the gate?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 2. The measured result",
+      "source_heading": "S7 Chunk Rule > 2. The measured result",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_12a5f37e58f87d74",
+        "rec_real_133afc898a8eb40e",
+        "rec_real_2090f549e6f6239e",
+        "rec_real_8b0b012798c8b00a",
+        "rec_real_9799b055d2f88f57",
+        "rec_real_e6fb407aa600fbcb",
+        "rec_real_fd8ffdca2f57add9"
+      ]
+    },
+    {
+      "id": "real-diff-51",
+      "split": "different_words",
+      "question": "How was the chunk rule shown to fail on the old code first, and what error did the old code raise?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 2. The measured result",
+      "source_heading": "S7 Chunk Rule > 2. The measured result",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_12a5f37e58f87d74",
+        "rec_real_133afc898a8eb40e",
+        "rec_real_2090f549e6f6239e",
+        "rec_real_8b0b012798c8b00a",
+        "rec_real_9799b055d2f88f57",
+        "rec_real_e6fb407aa600fbcb",
+        "rec_real_fd8ffdca2f57add9"
+      ]
+    },
+    {
+      "id": "real-diff-52",
+      "split": "different_words",
+      "question": "What are the source files, chunks, active records, BGE rows, bytes and ingest time after the store was rebuilt with the chosen chunk size?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 3. Rebuilt real store",
+      "source_heading": "S7 Chunk Rule > 3. Rebuilt real store",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_3f2c9692fac3d2ed",
+        "rec_real_41e7ccd64bb73fd7",
+        "rec_real_4f7cbc9228d1223e",
+        "rec_real_618da3bafc696c46",
+        "rec_real_91d1218df12b180f",
+        "rec_real_ba9043721155731b",
+        "rec_real_e457021a242eb515",
+        "rec_real_fd4c638afb321693"
+      ]
+    },
+    {
+      "id": "real-diff-53",
+      "split": "different_words",
+      "question": "Did a fresh process and a server both answer from the rebuilt store, and what did each proof show?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 4. Restart and one served answer on the rebuilt store",
+      "source_heading": "S7 Chunk Rule > 4. Restart and one served answer on the rebuilt store",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_2f11558af776de3e",
+        "rec_real_5422bc7d7395a271",
+        "rec_real_cd04683ae9140dd0",
+        "rec_real_e5ffbdc76818ff63",
+        "rec_real_f8ccb1b3d4b3e54c"
+      ]
+    },
+    {
+      "id": "real-diff-54",
+      "split": "different_words",
+      "question": "Which test groups passed after the chunk change?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 5. Tests and boundaries",
+      "source_heading": "S7 Chunk Rule > 5. Tests and boundaries",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0f3886334c7f9c31",
+        "rec_real_234635256b7d0244",
+        "rec_real_8706fe719b40a4a4"
+      ]
+    },
+    {
+      "id": "real-diff-55",
+      "split": "different_words",
+      "question": "Which problems remained after the chunk rule was accepted, including the weak paraphrase half and the capacity rerun?",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 6. Open items",
+      "source_heading": "S7 Chunk Rule > 6. Open items",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_06d96491a897d43e",
+        "rec_real_2d2a28c425252679",
+        "rec_real_65a087c1f590d6e3",
+        "rec_real_65d1ad6b5940e142",
+        "rec_real_b618ee01d8ef6b78",
+        "rec_real_f6053c5674d6b55a"
+      ]
+    },
+    {
+      "id": "real-diff-56",
+      "split": "different_words",
+      "question": "Why can the viewer not open the live store?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "Why the viewer copies the store",
+      "source_heading": "Why the viewer copies the store",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_0dfdf351cd6a3648",
+        "rec_real_b630666627352840"
+      ]
+    },
+    {
+      "id": "real-diff-57",
+      "split": "different_words",
+      "question": "Which store issues are still open?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "Open issues",
+      "source_heading": "Open issues",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_2f9c4ab613cbe482",
+        "rec_real_9facd02aec7491cf"
+      ]
+    },
+    {
+      "id": "real-diff-58",
+      "split": "different_words",
+      "question": "What stops a guess from becoming a path?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "Rules",
+      "source_heading": "Rules",
+      "length": "short",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_597391d634c65be9"
+      ]
+    },
+    {
+      "id": "real-diff-59",
+      "split": "different_words",
+      "question": "Which graph view is still missing from the new site?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "What is not built",
+      "source_heading": "What is not built",
+      "length": "medium",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_7685fea44ca00364"
+      ]
+    },
+    {
+      "id": "real-diff-60",
+      "split": "different_words",
+      "question": "What are the graph node and edge counts?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "Counts",
+      "source_heading": "Counts",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_9a68fb4879abc780",
+        "rec_real_f2cf86900ba6a74f"
+      ]
+    },
+    {
+      "id": "real-diff-61",
+      "split": "different_words",
+      "question": "Which architecture questions are still open?",
+      "path": "vault/10 Architecture/10 Architecture.md",
+      "heading": "Open questions",
+      "source_heading": "Open questions",
+      "length": "short",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_c4a3a08f825a7fac"
+      ]
+    },
+    {
+      "id": "real-diff-62",
+      "split": "different_words",
+      "question": "Which run fields does the site fill in, not the user?",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Written by the site, not by you",
+      "source_heading": "Written by the site, not by you",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_7f8f19e6e2029773",
+        "rec_real_fc9671563845b611"
+      ]
+    },
+    {
+      "id": "real-diff-63",
+      "split": "different_words",
+      "question": "What two values does the schema refuse, and why?",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Rules the schema enforces",
+      "source_heading": "Rules the schema enforces",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_1263d8ee13cdfdce",
+        "rec_real_8ffb112c88a917d2"
+      ]
+    },
+    {
+      "id": "real-diff-64",
+      "split": "different_words",
+      "question": "What sample was used to estimate LFM3 tokens, how far is it from the documented count, and what is the error band?",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "The LFM3 count (measured 2026-12-12)",
+      "source_heading": "The LFM3 count (measured 2026-12-12)",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_3a52bc833b2dae84",
+        "rec_real_5ac8890bd9fb4f5e",
+        "rec_real_78aa77df7987a3c2",
+        "rec_real_8e624f8d431a0908",
+        "rec_real_cbbea9223118cc3c",
+        "rec_real_e44cf49e55128da1",
+        "rec_real_f4da7c2e90686b62"
+      ]
+    },
+    {
+      "id": "real-diff-65",
+      "split": "different_words",
+      "question": "Why must cached data areas be mixed instead of read in order?",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "The interleave rule",
+      "source_heading": "The interleave rule",
+      "length": "medium",
+      "multi_gold": false,
+      "gold_ids": [
+        "rec_real_e1b0d11e46eb6f55"
+      ]
+    },
+    {
+      "id": "real-diff-66",
+      "split": "different_words",
+      "question": "What part of the data count is still only a sample?",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "What is not done",
+      "source_heading": "What is not done",
+      "length": "medium",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_510110f5d2ca5400",
+        "rec_real_684851882ee7b6f6"
+      ]
+    },
+    {
+      "id": "real-diff-67",
+      "split": "different_words",
+      "question": "Why does the mix include general, code, reasoning, tools, agentic, memory and identity areas, and what does each area teach?",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "Why these areas",
+      "source_heading": "Why these areas",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_021f8a6a16e5150c",
+        "rec_real_8fb78a34a1ee9d9e",
+        "rec_real_c6be741f4508b13e"
+      ]
+    },
+    {
+      "id": "real-diff-68",
+      "split": "different_words",
+      "question": "Which chat behaviors remain unfinished?",
+      "path": "vault/50 Website/Pages/Chat.md",
+      "heading": "Chat > Open",
+      "source_heading": "Chat > Open",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_25b74c7810c36c81",
+        "rec_real_58514754acbf0838",
+        "rec_real_64744d8b05c1c138",
+        "rec_real_65e477f2f76a7649",
+        "rec_real_7c1f8bc9b4aaac30",
+        "rec_real_be1002e46a7504ee",
+        "rec_real_be5fc922cd6f5abf",
+        "rec_real_c05e6c6c69f0f54a"
+      ]
+    },
+    {
+      "id": "real-diff-69",
+      "split": "different_words",
+      "question": "Which train actions return not built?",
+      "path": "vault/50 Website/Pages/Train.md",
+      "heading": "Train > Open",
+      "source_heading": "Train > Open",
+      "length": "short",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_2ae3b18f6e4147e6",
+        "rec_real_42d819020f79e410",
+        "rec_real_a7e1b4c907cb3a1e"
+      ]
+    },
+    {
+      "id": "real-diff-70",
+      "split": "different_words",
+      "question": "What rule applies when a document and a test disagree, and which one is fixed the same day?",
+      "path": "vault/60 Testing/60 Testing.md",
+      "heading": "The rule",
+      "source_heading": "The rule",
+      "length": "long",
+      "multi_gold": true,
+      "gold_ids": [
+        "rec_real_49a4b21a548102b1",
+        "rec_real_a89b5fe53fc041c4"
+      ]
+    }
+  ]
+}

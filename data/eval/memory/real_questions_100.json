@@ -1,0 +1,747 @@
+{
+  "note": "100 real project questions: 50 reuse the note's words and 50 share only the meaning. Every row names the file and full heading that answers it. Gold is resolved to every record for that path and heading, so a heading with two chunks has two gold records. S10's first 40 rows are kept.",
+  "questions": [
+    {
+      "id": "real-same-01",
+      "split": "same_words",
+      "question": "Where is the live memory store in v2?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 1. The store is in v2",
+      "answer_hint": "E:/BubbaAIv2/store/memory.sqlite3, with the BGE shard under store/vectors/bge-small-en-v1.5."
+    },
+    {
+      "id": "real-same-02",
+      "split": "same_words",
+      "question": "What does the vector-first fusion arm do?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 2. BGE and vector-first",
+      "answer_hint": "It puts the vector top 20 first, then appends the keyword top 20 and the safe list without dropping a top-20 hit."
+    },
+    {
+      "id": "real-same-03",
+      "split": "same_words",
+      "question": "What must exist before MemoryFabric.observe reports a successful write?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 3. The store is writable",
+      "answer_hint": "The raw text, record row, keyword doc row and BGE vector_entry row; both doc and vector_entry must be present."
+    },
+    {
+      "id": "real-same-04",
+      "split": "same_words",
+      "question": "What is the duplicate rule from the data?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 4. Duplicate rule from the data",
+      "answer_hint": "Exact normalized text is reused; a one-word difference is a new record and is not silently merged."
+    },
+    {
+      "id": "real-same-05",
+      "split": "same_words",
+      "question": "What confirmation does forget require?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 5. Forget requires confirmation",
+      "answer_hint": "confirm=True; missing or false confirmation raises PermissionError and deletes nothing."
+    },
+    {
+      "id": "real-same-06",
+      "split": "same_words",
+      "question": "How was the S4 capacity table measured?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 6. Capacity, corrected 2026-12-12",
+      "answer_hint": "On a deleted copy of the v2 store with the live BGE embedder; store bytes, record counts, vector rows and add time were recorded."
+    },
+    {
+      "id": "real-same-07",
+      "split": "same_words",
+      "question": "What did /health report for the v2 store in the S4 serving proof?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 7. Serving proof",
+      "answer_hint": "status ok, memory true, memory_root E:/BubbaAIv2, memory_db the v2 database, memory_available true, model load 4.052 s."
+    },
+    {
+      "id": "real-same-08",
+      "split": "same_words",
+      "question": "What did the S4 test section record?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 8. Tests",
+      "answer_hint": "The scoped memory suite, the S1, S2 and S3 tests, the path guard and the focused writable tests."
+    },
+    {
+      "id": "real-same-09",
+      "split": "same_words",
+      "question": "What did the S4 review leave open?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 9. Review and S5 closure",
+      "answer_hint": "The site serving environment, the site delete control, the duplicate BGE class, the S3 evaluator test, orphan shard bytes and the full suite."
+    },
+    {
+      "id": "real-same-10",
+      "split": "same_words",
+      "question": "What decision is left for mrbubba about the old copy?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
+      "store_heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
+      "answer_hint": "The project owner must decide whether to keep or remove E:/BubbaAI/store; the v2 copy is verified and the pass did not delete the old tree."
+    },
+    {
+      "id": "real-same-11",
+      "split": "same_words",
+      "question": "Which files are listed at the end of the S4 note?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 11. Files",
+      "answer_hint": "The memory code, CLI and MCP files, the two configs, the write and capacity scripts, the tests and the result files."
+    },
+    {
+      "id": "real-same-12",
+      "split": "same_words",
+      "question": "What files are in the memory store directory?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The files",
+      "answer_hint": "memory.sqlite3, its WAL, raw/ hash-addressed blobs and vectors/."
+    },
+    {
+      "id": "real-same-13",
+      "split": "same_words",
+      "question": "What is the memory store guard?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The guard",
+      "answer_hint": "Three layers stop a test from changing the owner's live store; a read-write open of the live path raises."
+    },
+    {
+      "id": "real-same-14",
+      "split": "same_words",
+      "question": "Why does the Internals viewer copy the store?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "Why the viewer copies the store",
+      "answer_hint": "A read-only open of a WAL database still writes a -shm file, and that failed on Windows, so the viewer copies the database."
+    },
+    {
+      "id": "real-same-15",
+      "split": "same_words",
+      "question": "What are the memory budgets?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The budgets",
+      "answer_hint": "cheap 2,048 tokens, standard 8,192, deep 253,952 with a written reason."
+    },
+    {
+      "id": "real-same-16",
+      "split": "same_words",
+      "question": "Why are sources not optional?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "Sources are not optional",
+      "answer_hint": "Every item carries source ids and channels; a pack with no source is a bug, not an answer."
+    },
+    {
+      "id": "real-same-17",
+      "split": "same_words",
+      "question": "What does the graph channel do?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The graph channel",
+      "answer_hint": "Up to 12 records seed a two-hop walk; the walk reads at most 60 nodes and 100 edges and emits at most 6 graph items."
+    },
+    {
+      "id": "real-same-18",
+      "split": "same_words",
+      "question": "What are the measured memory targets?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "Measured targets",
+      "answer_hint": "Recall at 20 of 85% or better on the 141 retrieval questions; the live BGE vector-first path passes at 100%."
+    },
+    {
+      "id": "real-same-19",
+      "split": "same_words",
+      "question": "What is the graph shape?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "The shape",
+      "answer_hint": "Nine node types and fourteen relations, a closed list enforced in graph.py."
+    },
+    {
+      "id": "real-same-20",
+      "split": "same_words",
+      "question": "How does a fact become an edge?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "How a fact becomes an edge",
+      "answer_hint": "The fact is written with a source and confidence; subject and object become nodes; the verb becomes the edge relation."
+    },
+    {
+      "id": "real-diff-21",
+      "split": "different_words",
+      "question": "Where does the serving path find the memory it reads?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 1. The store is in v2",
+      "answer_hint": "The v2 database at E:/BubbaAIv2/store/memory.sqlite3."
+    },
+    {
+      "id": "real-diff-22",
+      "split": "different_words",
+      "question": "Which list leads the ranking now, and what follows it?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 2. BGE and vector-first",
+      "answer_hint": "The vector list leads; the keyword list and the safe list follow, with no top-20 hit dropped."
+    },
+    {
+      "id": "real-diff-23",
+      "split": "different_words",
+      "question": "How does a new record show that both indexes accepted it?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 3. The store is writable",
+      "answer_hint": "The write checks a doc row and a vector_entry row before it returns created:true."
+    },
+    {
+      "id": "real-diff-24",
+      "split": "different_words",
+      "question": "What happens when the same text is stored twice?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 4. Duplicate rule from the data",
+      "answer_hint": "The existing id is returned with created:false and duplicate:true; no second record is made."
+    },
+    {
+      "id": "real-diff-25",
+      "split": "different_words",
+      "question": "How does the system prevent an accidental delete?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 5. Forget requires confirmation",
+      "answer_hint": "Forget needs explicit confirmation; a missing or false value raises an error and removes nothing."
+    },
+    {
+      "id": "real-diff-26",
+      "split": "different_words",
+      "question": "How was the size of the store tested at more than one record count?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 6. Capacity, corrected 2026-12-12",
+      "answer_hint": "A copy of the v2 store was measured with the live BGE embedder and then deleted."
+    },
+    {
+      "id": "real-diff-27",
+      "split": "different_words",
+      "question": "How did the server report that its memory was usable?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 7. Serving proof",
+      "answer_hint": "The health reply said memory_available true, with the v2 memory root and database."
+    },
+    {
+      "id": "real-diff-28",
+      "split": "different_words",
+      "question": "What checks did the last pass run?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 8. Tests",
+      "answer_hint": "The scoped memory suite, S1, S2, S3, the path guard and the focused writable tests."
+    },
+    {
+      "id": "real-diff-29",
+      "split": "different_words",
+      "question": "Which problems remained after the last review?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 9. Review and S5 closure",
+      "answer_hint": "The site serving environment, the missing site delete control, duplicate BGE code, the S3 arm test, orphan shard bytes and the full suite."
+    },
+    {
+      "id": "real-diff-30",
+      "split": "different_words",
+      "question": "What choice remains about the original memory copy?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
+      "store_heading": "S4 Live Writable Store > 10. Decisions for mrbubba",
+      "answer_hint": "The project owner must decide whether to keep or remove E:/BubbaAI/store."
+    },
+    {
+      "id": "real-diff-31",
+      "split": "different_words",
+      "question": "Which paths are part of the last pass?",
+      "path": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "heading": "S4 Live Writable Store > 11. Files",
+      "answer_hint": "The memory code, CLI/MCP, configs, scripts, tests and result files in the S4 list."
+    },
+    {
+      "id": "real-diff-32",
+      "split": "different_words",
+      "question": "Where are the database, raw text and vectors kept?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The files",
+      "answer_hint": "The store directory holds memory.sqlite3, its WAL, raw/ and vectors/."
+    },
+    {
+      "id": "real-diff-33",
+      "split": "different_words",
+      "question": "How is the owner's database protected from tests?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The guard",
+      "answer_hint": "The guard refuses a read-write open of the live path; tests use temporary stores."
+    },
+    {
+      "id": "real-diff-34",
+      "split": "different_words",
+      "question": "Why does the viewer work on a copy instead of opening the live database?",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "Why the viewer copies the store",
+      "answer_hint": "Opening a WAL database read-only still writes a -shm file, which failed on Windows."
+    },
+    {
+      "id": "real-diff-35",
+      "split": "different_words",
+      "question": "How many tokens may a normal memory turn use?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The budgets",
+      "answer_hint": "8,192 tokens for the standard budget; cheap is 2,048."
+    },
+    {
+      "id": "real-diff-36",
+      "split": "different_words",
+      "question": "Why must every memory item name its source?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "Sources are not optional",
+      "answer_hint": "A pack without a source is a bug; the source and channel let a reader check the answer."
+    },
+    {
+      "id": "real-diff-37",
+      "split": "different_words",
+      "question": "How far can the graph walk from a seed record?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The graph channel",
+      "answer_hint": "Two hops, at most 60 nodes and 100 edges, with at most 6 graph items."
+    },
+    {
+      "id": "real-diff-38",
+      "split": "different_words",
+      "question": "What recall target does the memory measure?",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "Measured targets",
+      "answer_hint": "Recall at 20 of 85% or better on the 141 retrieval questions."
+    },
+    {
+      "id": "real-diff-39",
+      "split": "different_words",
+      "question": "Which node types and relations does the graph allow?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "The shape",
+      "answer_hint": "Nine node types and fourteen relations, a closed list."
+    },
+    {
+      "id": "real-diff-40",
+      "split": "different_words",
+      "question": "What steps create a graph edge from a fact?",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "How a fact becomes an edge",
+      "answer_hint": "Write the fact with a source and confidence, make or reuse the subject and object nodes, then add the verb as the edge relation."
+    },
+    {
+      "id": "real-same-21",
+      "split": "same_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 10. Review and open items",
+      "question": "Which open items did the S5 review leave for the owner, the site interpreter, the recall shape and the capacity snapshot?"
+    },
+    {
+      "id": "real-same-22",
+      "split": "same_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 4. Corrected capacity",
+      "question": "What search and add times did the S5 capacity table measure on the 222, 2,000 and 10,000 record stores?"
+    },
+    {
+      "id": "real-same-23",
+      "split": "same_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 6. One real serving answer",
+      "question": "What did the S5 serving answer name, which record did it use, and how many records were used?"
+    },
+    {
+      "id": "real-same-24",
+      "split": "same_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 9. Tests and boundaries",
+      "question": "Which test groups passed in the S5 tests and boundaries, including real-store, readiness, writable, S3 and the scoped memory suite?"
+    },
+    {
+      "id": "real-same-25",
+      "split": "same_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 1. The four arms",
+      "question": "Which four chunk arms did S7 compare, what stayed the same, and which chunk size and overlap won?"
+    },
+    {
+      "id": "real-same-26",
+      "split": "same_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 2. The measured result",
+      "question": "Which chunk arm won the S7 measured result, and by how many recall points did it beat the 96/16 arm at five and twenty?"
+    },
+    {
+      "id": "real-same-27",
+      "split": "same_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 3. Rebuilt real store",
+      "question": "What are the source files, chunks, active records, BGE rows, bytes and ingest time in the rebuilt S7 store?"
+    },
+    {
+      "id": "real-same-28",
+      "split": "same_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 4. Restart and one served answer on the rebuilt store",
+      "question": "What did the S7 restart and served answer prove about a fresh process, the BGE cache and a grounded reply?"
+    },
+    {
+      "id": "real-same-29",
+      "split": "same_words",
+      "path": "vault/30 Memory/30 Memory.md",
+      "heading": "The state today",
+      "question": "What does the 30 Memory state today say about the live store, the real store, the old hash rows and the BGE rows?"
+    },
+    {
+      "id": "real-same-30",
+      "split": "same_words",
+      "path": "vault/30 Memory/30 Memory.md",
+      "heading": "The one rule",
+      "question": "What is the one memory rule, and what must every stored fact have before the model may treat it as true?"
+    },
+    {
+      "id": "real-same-31",
+      "split": "same_words",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The turn loop",
+      "question": "What are the six steps in the retrieval turn loop, from rewrite and search to pack and write back?"
+    },
+    {
+      "id": "real-same-32",
+      "split": "same_words",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "Procedures in the turn path",
+      "question": "How are procedures found before the three channels, and what text does a matched procedure prepend to the serving prompt?"
+    },
+    {
+      "id": "real-same-33",
+      "split": "same_words",
+      "path": "vault/30 Memory/Retrieval.md",
+      "heading": "The graph channel",
+      "question": "What is the graph channel?"
+    },
+    {
+      "id": "real-same-34",
+      "split": "same_words",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The guard",
+      "question": "What are the three layers in the store guard, and which one stops a test from changing the owner's database?"
+    },
+    {
+      "id": "real-same-35",
+      "split": "same_words",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "The nightly pass",
+      "question": "What is planned for the nightly pass?"
+    },
+    {
+      "id": "real-same-36",
+      "split": "same_words",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "The shape",
+      "question": "What node and relation counts does the graph shape allow, and why does the code refuse a type outside that closed list?"
+    },
+    {
+      "id": "real-same-37",
+      "split": "same_words",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "What the graph is for",
+      "question": "What are the three uses of the graph for retrieval, reading and contradictions, and what does each use show a reader?"
+    },
+    {
+      "id": "real-same-38",
+      "split": "same_words",
+      "path": "vault/10 Architecture/10 Architecture.md",
+      "heading": "The shape",
+      "question": "What is the site, trainer, wrapper and serving shape?"
+    },
+    {
+      "id": "real-same-39",
+      "split": "same_words",
+      "path": "vault/10 Architecture/10 Architecture.md",
+      "heading": "What the new base changes",
+      "question": "What does the new base change from the old custom decoder with a sidecar bus, and what stays the same?"
+    },
+    {
+      "id": "real-same-40",
+      "split": "same_words",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Identity and data",
+      "question": "What are the identity and data config defaults for the run name, model, dataset, sequence length, packing, workers and pinned memory?"
+    },
+    {
+      "id": "real-same-41",
+      "split": "same_words",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Optimisation",
+      "question": "What are the optimisation config defaults?"
+    },
+    {
+      "id": "real-same-42",
+      "split": "same_words",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Adapter",
+      "question": "What are the adapter defaults?"
+    },
+    {
+      "id": "real-same-43",
+      "split": "same_words",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Memory and speed",
+      "question": "What do the memory and speed keys control?"
+    },
+    {
+      "id": "real-same-44",
+      "split": "same_words",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "The night plan",
+      "question": "What does the trainer night plan record?"
+    },
+    {
+      "id": "real-same-45",
+      "split": "same_words",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "The numbers",
+      "question": "What are the mix target and built token numbers?"
+    },
+    {
+      "id": "real-same-46",
+      "split": "same_words",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "The seven areas",
+      "question": "What are the seven areas, their target tokens and their shares of the mix, and which area is the largest?"
+    },
+    {
+      "id": "real-same-47",
+      "split": "same_words",
+      "path": "vault/50 Website/Pages/Chat.md",
+      "heading": "Chat > What the page shows",
+      "question": "What does the Chat page show for the saved list, engine, project, composer, used records and tools after a turn?"
+    },
+    {
+      "id": "real-same-48",
+      "split": "same_words",
+      "path": "vault/50 Website/Pages/Chat.md",
+      "heading": "Chat > Tested and seen",
+      "question": "What did the Chat tests see for tools, Stop, memory markers, projects and a stale project value in the browser?"
+    },
+    {
+      "id": "real-same-49",
+      "split": "same_words",
+      "path": "vault/50 Website/Pages/Train.md",
+      "heading": "Train > What the page shows",
+      "question": "What does the Train page show across its five tabs, and which form fields does the new run use?"
+    },
+    {
+      "id": "real-same-50",
+      "split": "same_words",
+      "path": "vault/50 Website/Pages/Train.md",
+      "heading": "Train > Tested and seen",
+      "question": "What did the Train tests see for the page, forms, datasets, runs, snapshots and not-built actions with no model?"
+    },
+    {
+      "id": "real-diff-41",
+      "split": "different_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 1. Two stores, two jobs",
+      "question": "Which database holds only proof data, and which one holds the project's words?"
+    },
+    {
+      "id": "real-diff-42",
+      "split": "different_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 2. What went in, and the rule",
+      "question": "Which folders and files supplied the text, and which folders, caches, binaries and tests were left out on purpose?"
+    },
+    {
+      "id": "real-diff-43",
+      "split": "different_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 3. Real questions and the honest split",
+      "question": "How many questions copy the note's wording, how many express the same need in another way, and how is gold assigned to a heading?"
+    },
+    {
+      "id": "real-diff-44",
+      "split": "different_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 5. Restart",
+      "question": "After a new process starts, can it search the saved store without making new vectors, and how long did the load take?"
+    },
+    {
+      "id": "real-diff-45",
+      "split": "different_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 7. Readiness, not file existence",
+      "question": "How does the system prove the embedding model works, rather than only testing that the database file exists?"
+    },
+    {
+      "id": "real-diff-46",
+      "split": "different_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 8. The three cleanups > Duplicate BGE class",
+      "question": "How was the duplicate embedding wrapper removed from the evaluation code, and which test proves the shared class is used?"
+    },
+    {
+      "id": "real-diff-47",
+      "split": "different_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 8. The three cleanups > End-to-end vector-first in `evaluate_s3`",
+      "question": "Which test shows the end-to-end ranking rule, not a mocked one, and what does it assert about vector-first?"
+    },
+    {
+      "id": "real-diff-48",
+      "split": "different_words",
+      "path": "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "heading": "S5 Real Content Memory > 8. The three cleanups > Orphan shard bytes after a failed write",
+      "question": "What happens to bytes if a write dies before its row is saved, and how does the next write clean them up?"
+    },
+    {
+      "id": "real-diff-49",
+      "split": "different_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 1. The four arms",
+      "question": "How many chunk settings were compared, what was held constant, and which setting did S7 adopt for the store?"
+    },
+    {
+      "id": "real-diff-50",
+      "split": "different_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 2. The measured result",
+      "question": "Which chunk setting gave the best balance of exact-word and meaning-only recall, and which two settings failed the gate?"
+    },
+    {
+      "id": "real-diff-51",
+      "split": "different_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 2. The measured result",
+      "question": "How was the chunk rule shown to fail on the old code first, and what error did the old code raise?"
+    },
+    {
+      "id": "real-diff-52",
+      "split": "different_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 3. Rebuilt real store",
+      "question": "What are the source files, chunks, active records, BGE rows, bytes and ingest time after the store was rebuilt with the chosen chunk size?"
+    },
+    {
+      "id": "real-diff-53",
+      "split": "different_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 4. Restart and one served answer on the rebuilt store",
+      "question": "Did a fresh process and a server both answer from the rebuilt store, and what did each proof show?"
+    },
+    {
+      "id": "real-diff-54",
+      "split": "different_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 5. Tests and boundaries",
+      "question": "Which test groups passed after the chunk change?"
+    },
+    {
+      "id": "real-diff-55",
+      "split": "different_words",
+      "path": "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "heading": "S7 Chunk Rule > 6. Open items",
+      "question": "Which problems remained after the chunk rule was accepted, including the weak paraphrase half and the capacity rerun?"
+    },
+    {
+      "id": "real-diff-56",
+      "split": "different_words",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "Why the viewer copies the store",
+      "question": "Why can the viewer not open the live store?"
+    },
+    {
+      "id": "real-diff-57",
+      "split": "different_words",
+      "path": "vault/30 Memory/Store Layout and Honesty.md",
+      "heading": "Open issues",
+      "question": "Which store issues are still open?"
+    },
+    {
+      "id": "real-diff-58",
+      "split": "different_words",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "Rules",
+      "question": "What stops a guess from becoming a path?"
+    },
+    {
+      "id": "real-diff-59",
+      "split": "different_words",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "What is not built",
+      "question": "Which graph view is still missing from the new site?"
+    },
+    {
+      "id": "real-diff-60",
+      "split": "different_words",
+      "path": "vault/30 Memory/The Graph.md",
+      "heading": "Counts",
+      "question": "What are the graph node and edge counts?"
+    },
+    {
+      "id": "real-diff-61",
+      "split": "different_words",
+      "path": "vault/10 Architecture/10 Architecture.md",
+      "heading": "Open questions",
+      "question": "Which architecture questions are still open?"
+    },
+    {
+      "id": "real-diff-62",
+      "split": "different_words",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Written by the site, not by you",
+      "question": "Which run fields does the site fill in, not the user?"
+    },
+    {
+      "id": "real-diff-63",
+      "split": "different_words",
+      "path": "vault/20 Trainer/Config Keys.md",
+      "heading": "Rules the schema enforces",
+      "question": "What two values does the schema refuse, and why?"
+    },
+    {
+      "id": "real-diff-64",
+      "split": "different_words",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "The LFM3 count (measured 2026-12-12)",
+      "question": "What sample was used to estimate LFM3 tokens, how far is it from the documented count, and what is the error band?"
+    },
+    {
+      "id": "real-diff-65",
+      "split": "different_words",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "The interleave rule",
+      "question": "Why must cached data areas be mixed instead of read in order?"
+    },
+    {
+      "id": "real-diff-66",
+      "split": "different_words",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "What is not done",
+      "question": "What part of the data count is still only a sample?"
+    },
+    {
+      "id": "real-diff-67",
+      "split": "different_words",
+      "path": "vault/40 Data/The Mix.md",
+      "heading": "Why these areas",
+      "question": "Why does the mix include general, code, reasoning, tools, agentic, memory and identity areas, and what does each area teach?"
+    },
+    {
+      "id": "real-diff-68",
+      "split": "different_words",
+      "path": "vault/50 Website/Pages/Chat.md",
+      "heading": "Chat > Open",
+      "question": "Which chat behaviors remain unfinished?"
+    },
+    {
+      "id": "real-diff-69",
+      "split": "different_words",
+      "path": "vault/50 Website/Pages/Train.md",
+      "heading": "Train > Open",
+      "question": "Which train actions return not built?"
+    },
+    {
+      "id": "real-diff-70",
+      "split": "different_words",
+      "path": "vault/60 Testing/60 Testing.md",
+      "heading": "The rule",
+      "question": "What rule applies when a document and a test disagree, and which one is fixed the same day?"
+    }
+  ]
+}

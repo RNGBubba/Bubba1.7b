@@ -7,6 +7,8 @@ updated: 2026-12-12
 
 # S10 Paraphrase Retrieval
 
+> **Historical after S11 (2026-12-12).** S11 replaced the 40-question judgment set with **100** questions and measured the cached exact stage. S10's 40-question numbers remain valid for that smaller set, but they are not the current decision set; the current result is [[S11 100-Question Paraphrase and Index 2026-12-12]].
+
 S10 asks one question: can a CPU-only arm lift the different-words half of the real 256/32 store without lowering the same-words half? The answer on this pass is **no**. No arm cleared both recall and the fixed latency gate. The live `vector_first` path stays unchanged.
 
 ## 1. Frozen test set
