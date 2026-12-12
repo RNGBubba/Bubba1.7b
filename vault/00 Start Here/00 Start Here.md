@@ -35,5 +35,5 @@ Start with [[What This Is]], then follow [[How to Run It]]. If a word stops you,
 
 - The new home exists at `E:\BubbaAIv2`. Measured: 237 files moved from `E:\BubbaAI`, each with a written reason ([[The Move]]).
 - The kept code imports cleanly and the kept suite runs. See [[Test Run 2026-12-12]].
-- Git is local only. There is no GitHub remote and no licence file yet. Both wait for mrbubba's yes ([[Decisions Log]]).
-- The trainer still targets the old export layout. The LFM3 pass is next; [[20 Trainer]] says exactly what is not built.
+- Git has one public remote, https://github.com/RNGBubba/Bubba-1.7B. The code is MIT (`LICENSE`); the weights are not covered.
+- The base is LFM3-1.7B at `F:/bubba-cache/lfm3`; the site, the trainer and the memory wrapper run. No adapter is trained for release yet; [[20 Trainer]] says what is left.

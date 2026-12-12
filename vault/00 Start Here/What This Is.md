@@ -6,19 +6,19 @@ updated: 2026-12-12
 path: README.md
 ---
 
-Bubba is one product in one folder: a frozen 1.7B base model, a trained adapter, a memory and graph wrapper, and a local website that can train, serve, chat, code and evaluate.
+Bubba is one product in one folder: a frozen 1.7B base model, a LoRA adapter path, a memory and graph wrapper, and a local website that can train, serve, chat, code and evaluate.
 
-The base is LFM3-1.7B from Liquid AI. Liquid AI states 24 layers: 13 convolution, 5 sliding-window attention and 6 global attention. Source: the project plan, `bubba-ai-the-end-goal-and-the-plan-to-it.md`. That layer split is not measured on this machine yet; Phase 1 measures it.
+The base is LFM3-1.7B from Liquid AI. It has 24 layers: 13 convolution, 5 sliding-window attention and 6 global attention. The adapter path measured that split on 2026-12-12: it reaches 153 linear modules in all 24 layers. Source: [[The Adapter Path]].
 
 ## The parts
 
 | Part | What it does | State |
 |---|---|---|
-| The base | LFM3-1.7B, frozen, published as GGUF | Planned. Nothing downloaded in this pass. |
-| The adapter | A small trained add-on, loaded with a flag, never merged into the base file | Planned. The trainer exists; convolution-layer support is not built. |
-| The wrapper | One Python process that adds memory, a graph, J-Space and retrieval. No video memory. | In progress. The code is here; the store is empty. |
-| The site | A local website on `127.0.0.1:8765` that drives training, serving, chat and eval | In progress. The skeleton is here; the rebuild is a later pass. |
-| The vault | This Obsidian vault in the repo | Done for this pass. |
+| The base | LFM3-1.7B, frozen, served as a GGUF | In use. `F:/bubba-cache/lfm3`, served as Q4_K_M through llama.cpp on 2026-12-12. |
+| The adapter | A small trained add-on, loaded with a flag, never merged into the base file | Built. 153 linear modules in all 24 layers; no adapter is trained for release yet. |
+| The wrapper | One Python process that adds memory, a graph, J-Space and retrieval. No video memory. | Memory is live; J-Space capture is not built. |
+| The site | A local website on `127.0.0.1:8765` that drives training, serving, chat and eval | Live. Eight rebuilt pages; Train, Serve, Chat and Eval ran on 2026-12-12. |
+| The vault | This Obsidian vault in the repo | Done. |
 
 ## What it is not
 
@@ -35,4 +35,4 @@ The base is LFM3-1.7B from Liquid AI. Liquid AI states 24 layers: 13 convolution
 
 - To run it: [[How to Run It]].
 - To see the architecture: [[10 Architecture]].
-- To know what is missing: [[Test Run 2026-12-12]] and [[20 Trainer]].
+- To know what is missing: [[20 Trainer]] and [[80 Release]].

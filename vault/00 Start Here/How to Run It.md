@@ -58,7 +58,7 @@ The release path is llama.cpp, started by the site's Serve page. The page starts
 .\.venv\Scripts\python.exe -m bubba.serving --engine llamacpp --port 8090
 ```
 
-It reads `configs/serving-llamacpp.json` (the `llama-server.exe` under `E:\BubbaAI\tools\llama-b13132-cuda12` and `F:\bubba-cache\lfm3\LFM3-1.7B-F16.gguf`), waits for `/health`, and proxies `/v1/*` on loopback. This needs no torch. The exact command, the free model port and the context are on the page when the server is up.
+It reads `configs/serving-llamacpp.json` (the `llama-server.exe` under `E:\BubbaAI\tools\llama-b13132-cuda12` and `F:\bubba-cache\gguf-speed\LFM3-1.7B-Q4_K_M.gguf` at 8,192 context), waits for `/health`, and proxies `/v1/*` on loopback. This needs no torch. The exact command, the free model port and the context are on the page when the server is up.
 
 The PyTorch engine remains a second choice for a local folder that holds `config.json` and the weights:
 
@@ -72,7 +72,11 @@ Measured 2026-12-12: the LFM3 GGUF served at 8,192 tokens with q8_0 key and valu
 
 ## 5. Train your own
 
-Not built yet for the new base. The trainer that is here reads an export folder and a dataset of parquet shards ([[Trainer Overview]]). The LFM3 gate run is Phase 1.
+The trainer is built. The site's Train page writes `TrainWebsite/runs/<run_id>/config.json` (model, dataset, sequence length, batch, accumulation, steps, learning rate and adapter rank) and starts `train.py --config <path>` under the interpreter named by `trainer_python` in `configs/paths.json` (here `E:/BubbaAI/.venv/Scripts/python.exe`, which has torch). A missing value falls back to the site's Python, and the log says why the run stops at `import torch`.
+
+The model is LFM3-1.7B at `F:/bubba-cache/lfm3`; `configs/paths.json` names it `base_model`. The site's model scan lists `F:/bubba-models/lfm3`, a junction to that folder, so no 3.4 GB copy is made. The dataset is parquet shards with `text` or `messages` columns.
+
+Measured 2026-12-12: a 2-step run through the Train page finished, and the 400-step gate run peaked at 3.854 GiB and ran at 939.0 training tokens/s. The limits and the command: [[The Adapter Path]] and [[Trainer Overview]]; the measured plan is [[2026-12-12 Night Plan Proof]].
 
 ## Where the settings live
 
