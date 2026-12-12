@@ -22,7 +22,7 @@ import psutil
 from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from . import config, metrics, site_datasets, site_jobs, site_llamacpp, site_models
+from . import config, metrics, site_datasets, site_jobs, site_llamacpp, site_models, site_tools
 from .site_store import (
     SiteError,
     append_jsonl,
@@ -787,10 +787,7 @@ def serve_engines() -> dict[str, Any]:
         },
         "tool_calls": {
             "proved": site_llamacpp.TOOL_CALLS_PROVED,
-            "text": (
-                "Tool calls are not proved. The site keeps them off and shows no control "
-                "that can turn them on."
-            ),
+            "text": site_llamacpp.TOOL_CALLS_TEXT,
         },
     }
 
@@ -825,6 +822,7 @@ def serve_status() -> dict[str, Any]:
         "health": None,
         "health_url": None,
         "health_error": None,
+        "vram": None,
         "last_error": None,
         "warning": record.get("warning"),
         "started_at": None,
@@ -852,6 +850,7 @@ def serve_status() -> dict[str, Any]:
         base["health"] = raw
         base["health_url"] = site_llamacpp.health_url(int(port))
         base["health_error"] = error
+        base["vram"] = site_llamacpp.vram(raw if isinstance(raw, dict) else None)
         if engine == "llamacpp" and isinstance(raw, dict):
             server = raw.get("result")
             if isinstance(server, dict):
@@ -1392,68 +1391,124 @@ def _running_server() -> dict[str, Any]:
     return status
 
 
-def _chat_reply(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
-    content = str(body.get("content") or "").strip()
-    if not content:
-        raise SiteError(400, "empty_message", "Type a message.", field="content")
-    if "tools" in body:
-        raise SiteError(
-            400, "unsupported",
-            "The tools toggle is not supported. The real tool loop is an open feature, not built in this pass.",
-            field="tools",
-        )
-    messages = list(record.get("messages") or [])
-    messages.append({"role": "user", "content": content})
+def _max_tokens(body: dict[str, Any]) -> int:
     try:
-        max_tokens = int(body.get("max_tokens") or 1024)
+        return int(body.get("max_tokens") or 1024)
     except (TypeError, ValueError):
         raise SiteError(400, "invalid_max_tokens", "Max tokens must be a number.", field="max_tokens") from None
-    context = _context_check(messages, max_tokens)
-    server = _running_server()
+
+
+def _temperature(body: dict[str, Any]) -> float:
+    value = body.get("temperature")
+    try:
+        return 0.7 if value is None or value == "" else float(value)
+    except (TypeError, ValueError):
+        return 0.7
+
+
+def _model_choice(server: dict[str, Any], record: dict[str, Any], body: dict[str, Any]) -> None:
     requested = str(body.get("model_id") or record.get("model_id") or server.get("model_id") or "")
     if requested and server.get("model_id") and requested != server.get("model_id"):
         raise SiteError(
-            409, "model_not_running",
+            409,
+            "model_not_running",
             f"The running model is {server.get('model_id')}, not {requested}.",
             action="Start the model you want, or choose the running one.",
             field="model_id",
         )
-    port = int(server.get("port") or 8000)
-    try:
-        response = httpx.post(
-            f"http://127.0.0.1:{port}/v1/chat/completions",
-            json={
-                "model": server.get("model_id"),
-                "messages": messages,
-                "temperature": float(body.get("temperature") or 0.7),
-                "max_tokens": max_tokens,
-            },
-            timeout=120,
-        )
-    except httpx.HTTPError as exc:
+
+
+def _chat_prepare(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    """Check one turn before it is saved, streamed or sent."""
+
+    content = str(body.get("content") or "").strip()
+    if not content:
+        raise SiteError(400, "empty_message", "Type a message.", field="content")
+    messages = list(record.get("messages") or [])
+    messages.append({"role": "user", "content": content})
+    max_tokens = _max_tokens(body)
+    temperature = _temperature(body)
+    context = _context_check(messages, max_tokens)
+    server = _running_server()
+    _model_choice(server, record, body)
+    tools = bool(body.get("tools"))
+    if tools and server.get("engine") != "llamacpp":
         raise SiteError(
-            503, "server_unreachable", f"The model server did not answer: {type(exc).__name__}: {exc}",
-            action="Check the Serve page's log.",
-        ) from None
-    if response.status_code >= 400:
-        raise SiteError(
-            503, "server_error",
-            f"The model server returned {response.status_code}.",
-            action="Check the Serve log.",
-            details={"body": response.text[:1000]},
+            409,
+            "tools_off",
+            "Tools are off for the PyTorch engine. Switch to llama.cpp to use them.",
+            field="tools",
+            action="Start the llama.cpp engine on Serve.",
         )
-    try:
-        payload = response.json()
-        text = payload["choices"][0]["message"]["content"]
-        usage = payload.get("usage") or {}
-    except (ValueError, KeyError, IndexError, TypeError):
-        raise SiteError(503, "bad_reply", "The model server returned no assistant message.") from None
-    answer = {"role": "assistant", "content": str(text), "created_at": now_iso()}
+    return {
+        "content": content,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "context": context,
+        "server": server,
+        "tools": tools,
+    }
+
+
+def _chat_reply(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    prepared = _chat_prepare(record, body)
+    content = prepared["content"]
+    messages = prepared["messages"]
+    max_tokens = prepared["max_tokens"]
+    temperature = prepared["temperature"]
+    context = prepared["context"]
+    server = prepared["server"]
+    tools = prepared["tools"]
+    trail: list[dict[str, Any]] = []
+    usage: dict[str, Any] = {}
+    if tools:
+        answer_text, trail, _finish = site_tools.answer(
+            site_tools.question(messages[:-1], content),
+            server=server,
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
+        answer = {"role": "assistant", "content": answer_text, "created_at": now_iso()}
+        if trail:
+            answer["tool_steps"] = trail
+    else:
+        port = int(server.get("port") or 8000)
+        try:
+            response = httpx.post(
+                f"http://127.0.0.1:{port}/v1/chat/completions",
+                json={
+                    "model": server.get("model_id"),
+                    "messages": messages,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                },
+                timeout=120,
+            )
+        except httpx.HTTPError as exc:
+            raise SiteError(
+                503, "server_unreachable", f"The model server did not answer: {type(exc).__name__}: {exc}",
+                action="Check the Serve page's log.",
+            ) from None
+        if response.status_code >= 400:
+            raise SiteError(
+                503, "server_error",
+                f"The model server returned {response.status_code}.",
+                action="Check the Serve log.",
+                details={"body": response.text[:1000]},
+            )
+        try:
+            payload = response.json()
+            text = payload["choices"][0]["message"]["content"]
+            usage = payload.get("usage") or {}
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise SiteError(503, "bad_reply", "The model server returned no assistant message.") from None
+        answer = {"role": "assistant", "content": str(text), "created_at": now_iso()}
     record["messages"] = messages + [answer]
     record["model_id"] = server.get("model_id")
     record["updated_at"] = now_iso()
     write_json(_chat_path(str(record["id"])), record)
-    return {"message": answer, "context": context, "usage": usage}
+    return {"message": answer, "context": context, "usage": usage, "tool_steps": trail}
 
 
 @router.post("/chat/sessions/{session_id}/messages")
@@ -1467,10 +1522,61 @@ def chat_message(session_id: str, request: Request, payload: dict[str, Any] | No
 def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
     _mutation(request)
     record = _chat_load(session_id)
+    body = _body(payload)
+    prepared = _chat_prepare(record, body)
+    if prepared["tools"]:
+        site_tools.ready(prepared["server"])
+    content = prepared["content"]
+    messages = prepared["messages"]
+    max_tokens = prepared["max_tokens"]
+    temperature = prepared["temperature"]
+    context = prepared["context"]
+    server = prepared["server"]
+    tools = prepared["tools"]
 
     def events() -> Iterable[str]:
         try:
-            result = _chat_reply(record, _body(payload))
+            if tools:
+                # The user's turn is kept even if the loop fails after this point.
+                record["messages"] = messages
+                record["model_id"] = server.get("model_id")
+                record["updated_at"] = now_iso()
+                write_json(_chat_path(str(record["id"])), record)
+                trail: list[dict[str, Any]] = []
+                for kind, value in site_tools.stream_events(
+                    site_tools.question(messages[:-1], content),
+                    server=server,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                ):
+                    if kind == "token":
+                        yield f"event: token\ndata: {json.dumps({'text': value})}\n\n"
+                    elif kind == "tools":
+                        trail = value
+                        yield f"event: tools\ndata: {json.dumps({'steps': value})}\n\n"
+                    elif kind == "done":
+                        trail = value.get("steps") or trail
+                        answer = {
+                            "role": "assistant",
+                            "content": str(value.get("answer") or ""),
+                            "created_at": now_iso(),
+                        }
+                        if trail:
+                            answer["tool_steps"] = trail
+                        record["messages"] = messages + [answer]
+                        record["updated_at"] = now_iso()
+                        write_json(_chat_path(str(record["id"])), record)
+                        yield (
+                            "event: done\ndata: "
+                            + json.dumps(
+                                {"message": answer, "tool_steps": trail, "context": context}
+                            )
+                            + "\n\n"
+                        )
+                    elif kind == "error":
+                        raise SiteError(502, "tool_loop_failed", str(value))
+                return
+            result = _chat_reply(record, body)
             text = str(result["message"]["content"])
             for index in range(0, len(text), 80):
                 yield f"event: token\ndata: {json.dumps({'text': text[index:index + 80]})}\n\n"
@@ -1490,6 +1596,21 @@ def chat_stop(session_id: str, request: Request, payload: dict[str, Any] | None 
     _mutation(request)
     _chat_load(session_id)
     raise SiteError(404, "unknown_stream", "That stream is not running.")
+
+
+@router.get("/chat/tools")
+def chat_tools_state() -> dict[str, Any]:
+    """The tool switch, the one folder and the engine's rule."""
+
+    return site_tools.state(serve_status())
+
+
+@router.put("/chat/tools")
+def chat_tools_save(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    """Save the switch or the folder; a missing folder is refused with its path."""
+
+    _mutation(request)
+    return site_tools.save(_body(payload), serve_status())
 
 
 # -------------------------------------------------------------------- memory

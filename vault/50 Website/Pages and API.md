@@ -25,7 +25,7 @@ The rebuilt site has eight pages and one API prefix, `/api/v2`. The old `/api` p
 
 ## The API groups, measured
 
-The app registers **207 routes** in total. The rebuilt `site_api.py` registers **90** routes under `/api/v2`; the old group keeps **100** routes under `/api`; the rest are page and asset routes. The count was measured from the FastAPI route table on 2026-12-12, after `/serve/engines` and `/serve/health` were added.
+The app registers **209 routes** in total. The rebuilt `site_api.py` registers **92** routes under `/api/v2`; the old group keeps **100** routes under `/api`; the rest are page and asset routes. The count was measured from the FastAPI route table on 2026-12-12, after `/chat/tools` (GET and PUT) were added.
 
 | `/api/v2` group | Examples |
 | --- | --- |
@@ -35,7 +35,7 @@ The app registers **207 routes** in total. The rebuilt `site_api.py` registers *
 | Train | defaults, create, list, detail, status, metrics, logs, stop, delete, export |
 | Snapshots | list, rollback, delete, backup budget |
 | Serve | engines, status, health, estimate, start, stop, GGUF path, fixed eval reports |
-| Chat | sessions, messages, stream, stop |
+| Chat | sessions, messages, stream, stop, tools (switch and folder) |
 | Memory | status, graph, node, contradictions, history, snapshot, capture, RAG |
 | Code | tree, file, save, changes, revert, tasks |
 | Eval | defaults, preview, jobs, stop, dashboard |
@@ -58,5 +58,7 @@ Measured 2026-12-12 from the FastAPI route table. The count is a fact about this
 
 - The doctor, export/merge, snapshot rollback/delete, GGUF, fixed eval, dashboard, J-Space, Graph RAG and code-task workers return a plain `not_built` error.
 - The llama.cpp release path is live: a real start, a real health, one real chat answer and a real stop ran on 2026-12-12. A second start is refused, and the page shows the server's own state and command. PyTorch is selectable and untested against a real folder on this pass.
-- Tool calls, J-Space, the GGUF export and the VRAM line stay open; the page shows them as off or not built.
+- Chat tools are live: one switch, one folder, the serving owner's one loop and the steps on the page; a real turn read `toolbox/docs/q7-notes.txt` (31-F) on 2026-12-12. PyTorch says tools are off in one line.
+- Chat tools are built: the llama.cpp path runs the serving owner's one loop, the switch and folder are saved, and the page shows the steps. PyTorch says tools are off in one line.
+- J-Space, the GGUF export and the server-side chat Stop stay open; the page shows them as off or not built. The VRAM line is live and sourced.
 - The memory store is missing; the memory routes report that path and invent no rows.

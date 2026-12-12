@@ -70,6 +70,7 @@ B.pages.serve = async function servePage() {
         <dt>Model port</dt><dd class="mono">${B.esc(server.port || 'not reported')}</dd>
         <dt>Site port</dt><dd class="mono">${B.esc(status.port || 'not reported')}</dd>
         <dt>Loaded</dt><dd>${server.load_seconds !== null && server.load_seconds !== undefined ? B.esc(server.load_seconds) + ' s at ' + B.esc(server.started_at || 'not reported') : 'not reported'}</dd>
+        <dt>VRAM</dt><dd>${B.esc((status.vram || {}).text || 'not reported')}${(status.vram || {}).source ? `<span class="small faint"> - ${B.esc(status.vram.source)}, read ${B.esc(status.vram.read_at || 'not recorded')}${status.vram.detail ? '; ' + B.esc(status.vram.detail) : ''}</span>` : ''}</dd>
       </div>`
     : '';
   const commandBlock = up && command
@@ -89,7 +90,7 @@ B.pages.serve = async function servePage() {
 
   root.innerHTML = `
     <div class="spread" style="margin-bottom:18px">
-      <div class="badge-row"><span class="pill ${up ? 'good' : running ? 'warn' : ''}">${up ? 'server up' : running ? 'server ' + B.esc(state) : 'server stopped'}</span><span class="pill">${B.esc(facts.label || engine)}</span><span class="pill">${servable.length} PyTorch model${servable.length === 1 ? '' : 's'} ready</span><span class="pill">tool calls off</span></div>
+      <div class="badge-row"><span class="pill ${up ? 'good' : running ? 'warn' : ''}">${up ? 'server up' : running ? 'server ' + B.esc(state) : 'server stopped'}</span><span class="pill">${B.esc(facts.label || engine)}</span><span class="pill">${servable.length} PyTorch model${servable.length === 1 ? '' : 's'} ready</span><span class="pill">${(engines.tool_calls || {}).proved ? 'tools on in Chat' : 'tools off'}</span></div>
       <button class="btn small" type="button" data-serve-refresh>Refresh</button>
     </div>
     <div class="grid two">
@@ -105,7 +106,7 @@ B.pages.serve = async function servePage() {
           </div>
           <div id="serve-context-note">${longNote ? `<div class="note warn">${B.esc(longNote)}</div>` : ''}${status.warning ? `<div class="note warn">${B.esc(status.warning)}</div>` : ''}</div>
           ${isLlama ? '' : '<div id="serve-estimate"><div class="note plain">Choose a model and press Estimate. The fit uses the model own weights and key/value shape.</div></div>'}
-          <label class="row small"><input type="checkbox" disabled> Tool calls <span class="faint">${B.esc((engines.tool_calls || {}).text || 'Not proved; kept off.')}</span></label>
+          <p class="small">${B.esc((engines.tool_calls || {}).text || '')}</p>
           <p class="small faint">One model on the card at a time. The lease is checked before any start. J-Space is not offered here: it needs the PyTorch engine and a memory store.</p>
           <div class="row"><button class="btn primary" type="submit" ${running || !facts.ready ? 'disabled' : ''}>Start server</button>${isLlama ? '' : '<button class="btn" type="button" data-estimate>Estimate</button>'}${running ? '<button class="btn danger" type="button" data-serve-stop>Stop server</button>' : ''}</div>
         </form>
@@ -126,7 +127,7 @@ B.pages.serve = async function servePage() {
         <form id="gguf-form" class="inline-form"><div class="field"><label for="gguf-path">Folder</label><input class="input" id="gguf-path" value="${B.esc((settings.paths || {}).gguf_root || '')}"></div><button class="btn small" type="submit">Save</button></form>
         <p class="small faint" style="margin-top:8px">GGUF export is not built in this pass. The path is a setting; no C: string is assumed.</p>
         <hr class="subtle-hr">
-        <p class="small">Features 50 and 51 are open, not built: the separate EvalScope form and the real chat tool loop. This page keeps one form and a plain line, never a fake toggle.</p>
+        <p class="small">Feature 50 is open: the separate EvalScope form. Feature 51 is built: Chat runs the serving owner's one tool loop and shows each call, its arguments and its result. Tools are set on Chat, not here.</p>
       </article>
     </div>`;
 
@@ -192,24 +193,40 @@ B.pages.serve = async function servePage() {
 };
 
 // ---------------------------------------------------------------------- Chat
+B.renderToolSteps = function renderToolSteps(steps) {
+  if (!Array.isArray(steps) || !steps.length) return '';
+  return `<div class="tool-steps"><h4>Tool steps</h4>${steps.map((step) => `<div class="tool-step"><div class="spread"><strong class="mono">${B.esc(step.name || 'tool')}</strong><span class="pill">round ${B.esc(step.round || 1)}</span></div><div class="tiny faint">call ${B.esc(step.call_id || 'no id')}</div><pre>arguments: ${B.esc(JSON.stringify(step.arguments || {}, null, 2))}\nresult:\n${B.esc(step.output || '(no result)')}</pre></div>`).join('')}</div>`;
+};
+
 B.pages.chat = async function chatPage() {
-  const [sessions, models, server, memory] = await Promise.all([
+  const [sessions, models, server, memory, toolsState] = await Promise.all([
     B.api('/chat/sessions?limit=80'),
     B.api('/models'),
     B.safe(() => B.api('/serve/status'), { running: false }),
     B.safe(() => B.api('/memory/status'), { available: false }),
+    B.safe(() => B.api('/chat/tools'), { enabled: false, folder: '', folder_exists: false, engine: null, note: 'Tools are not available.', proved: false }),
   ]);
+  B.chatTools = !!toolsState.enabled;
   const list = sessions.items || [];
   if (!B.chatSession || !list.some((item) => item.id === B.chatSession)) B.chatSession = list[0] ? list[0].id : null;
   const modelList = models.items || [];
-  B.chatState = { list, modelList, server, memory };
+  B.chatState = { list, modelList, server, memory, tools: toolsState };
+  const engineLine = server.running
+    ? `Talking to <strong>${B.esc(server.model_id || 'the model')}</strong> on port ${B.esc(server.port)}.${server.engine === 'llamacpp' ? ` llama.cpp pid ${B.esc(server.server_pid || 'not reported')}, context ${server.context ? Number(server.context).toLocaleString('en-US') : 'not reported'}.` : ' PyTorch.'}`
+    : 'No model server is running. Chat is read-only until Serve starts one.';
+  const toolsBox = `<div class="tools-box" style="margin-top:10px;border-top:1px solid var(--line-soft);padding-top:10px">
+    <div class="spread"><label class="row small"><input type="checkbox" id="chat-tools" ${toolsState.enabled ? 'checked' : ''} ${toolsState.engine === 'pytorch' ? 'disabled' : ''}> Tools</label><span class="pill ${toolsState.enabled ? 'good' : ''}">${toolsState.proved ? (toolsState.enabled ? 'on' : 'off') : 'off'}</span></div>
+    <p class="small" id="chat-tools-note" style="margin:6px 0">${B.esc(toolsState.note || '')}</p>
+    <div class="row"><input class="input" id="chat-tool-folder" style="flex:1" value="${B.esc(toolsState.folder || '')}" aria-label="Tool folder"><button class="btn small" type="button" data-save-tool-folder>Save folder</button></div>
+    <p class="tiny faint" style="margin:6px 0 0">The model may read only this folder. The tools are list_files and read_file.</p>
+  </div>`;
   const root = B.$('#app');
   root.innerHTML = `<div class="split">
     <aside class="card flat" style="padding:12px">
       <div class="spread" style="padding:4px 4px 10px"><h3>Conversations</h3><button class="btn primary small" type="button" data-new-chat ${!modelList.length ? 'disabled' : ''}>New</button></div>
       <div id="session-list" class="list">${list.length ? list.map((item) => `<div class="list-item ${item.id === B.chatSession ? 'active' : ''}" data-session="${B.esc(item.id)}"><div><strong>${B.esc(item.title || 'Untitled')}</strong><small>${item.message_count || 0} messages - ${B.ago(item.updated_at)}</small></div><span class="pill">${B.esc(item.model_id || 'no model')}</span></div>`).join('') : '<div class="empty"><strong>No conversation.</strong><p>Make one after a model is served.</p></div>'}</div>
-      ${!server.running ? '<div class="note warn" style="margin-top:12px">No model server is running. Chat is read-only until Serve starts one.</div>' : `<div class="note" style="margin-top:12px">Talking to <strong>${B.esc(server.model_id)}</strong> on port ${B.esc(server.port)}.</div>`}
-      <hr class="subtle-hr"><p class="small faint">Feature 51 is open: there is no tools toggle and no tool loop. The page does not offer a demo that cannot run.</p>
+      <div class="note ${server.running ? '' : 'warn'}" style="margin-top:12px">${engineLine}</div>
+      <hr class="subtle-hr"><p class="small faint">One tool loop, imported from the serving owner. A plain answer shows no tool panel. The model reads only the tool folder set below.</p>
     </aside>
     <section class="card" style="padding:0; overflow:hidden">
       <div id="chat-head" class="spread" style="padding:14px 16px; border-bottom:1px solid var(--line-soft)">
@@ -230,6 +247,7 @@ B.pages.chat = async function chatPage() {
             <div class="row"><button class="btn small" type="button" data-chat-stop disabled>Stop</button><button class="btn primary" type="button" data-chat-send ${!server.running || !B.chatSession ? 'disabled' : ''}>Send</button></div>
           </div>
           <p class="tiny faint" id="chat-context">The request may be up to 256,000 tokens with a warning. Above that the site refuses with the limit.</p>
+          ${toolsBox}
         </div>
       </div>
     </section>
@@ -255,7 +273,7 @@ B.pages.chat = async function chatPage() {
   const session = await B.api('/chat/sessions/' + encodeURIComponent(B.chatSession));
   B.chatState.session = session;
   const messages = session.messages || [];
-  B.$('#messages').innerHTML = messages.length ? messages.map((message) => `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span><div class="body">${B.esc(message.content || '')}</div></div>`).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
+  B.$('#messages').innerHTML = messages.length ? messages.map((message) => `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span><div class="body">${B.esc(message.content || '')}</div>${message.role === 'assistant' ? B.renderToolSteps(message.tool_steps) : ''}</div>`).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
   const box = B.$('#messages');
   box.scrollTop = box.scrollHeight;
   const text = B.$('#chat-text');
@@ -263,7 +281,7 @@ B.pages.chat = async function chatPage() {
     const content = text.value.trim();
     if (!content) return;
     text.value = '';
-    B.$('#messages').insertAdjacentHTML('beforeend', `<div class="msg user"><span class="who">you</span><div class="body">${B.esc(content)}</div></div><div class="msg assistant" id="pending-reply"><span class="who">model</span><div class="body"><span class="spinner" style="width:13px;height:13px"></span></div></div>`);
+    B.$('#messages').insertAdjacentHTML('beforeend', `<div class="msg user"><span class="who">you</span><div class="body">${B.esc(content)}</div></div><div class="msg assistant" id="pending-reply"><span class="who">model</span><div class="body"><span class="spinner" style="width:13px;height:13px"></span></div><div id="pending-tools"></div></div>`);
     B.$('#messages').scrollTop = B.$('#messages').scrollHeight;
     B.chatState.abort = new AbortController();
     B.$$('[data-chat-stop]', root).forEach((button) => { button.disabled = false; });
@@ -272,7 +290,7 @@ B.pages.chat = async function chatPage() {
       const response = await fetch(`/api/v2/chat/sessions/${encodeURIComponent(B.chatSession)}/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-TrainWebsite': '1' },
-        body: JSON.stringify({ content, model_id: (B.chatState.server || {}).model_id || null, temperature: Number(B.$('#chat-temp').value), max_tokens: Number(B.$('#chat-max').value), memory: false }),
+        body: JSON.stringify({ content, model_id: (B.chatState.server || {}).model_id || null, temperature: Number(B.$('#chat-temp').value), max_tokens: Number(B.$('#chat-max').value), memory: false, tools: !!B.chatTools }),
         signal: B.chatState.abort.signal,
       });
       if (!response.ok) {
@@ -283,6 +301,8 @@ B.pages.chat = async function chatPage() {
       const decoder = new TextDecoder();
       let buffer = '';
       let answer = '';
+      let steps = [];
+      let saved = false;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -299,19 +319,29 @@ B.pages.chat = async function chatPage() {
             answer += payload.text;
             const pending = B.$('#pending-reply .body');
             if (pending) pending.textContent = answer;
+          } else if (kind === 'tools' && payload) {
+            steps = payload.steps || [];
+            const box = B.$('#pending-tools');
+            if (box) box.innerHTML = B.renderToolSteps(steps);
           } else if (kind === 'done' && payload && payload.message) {
             answer = payload.message.content || answer;
+            steps = payload.tool_steps || steps;
+            saved = true;
           } else if (kind === 'error') {
             throw new Error((payload && payload.error && payload.error.message) || 'The model did not answer.');
           }
         }
       }
+      if (!saved) throw new Error('The reply did not finish. Check the Serve page.');
       const pending = B.$('#pending-reply');
       if (pending) {
         pending.removeAttribute('id');
         pending.querySelector('.body').textContent = answer || '(empty reply)';
+        const box = B.$('#pending-tools');
+        if (box) { box.innerHTML = B.renderToolSteps(steps); box.removeAttribute('id'); }
       }
       B.toast('Reply saved in this chat.');
+      await B.safe(() => B.pages.chat(), null);
     } catch (error) {
       const pending = B.$('#pending-reply');
       if (pending) pending.remove();
@@ -325,6 +355,31 @@ B.pages.chat = async function chatPage() {
   B.$$('[data-chat-send]', root).forEach((button) => button.addEventListener('click', send));
   text?.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } });
   B.$$('[data-chat-stop]', root).forEach((button) => button.addEventListener('click', () => { if (B.chatState.abort) B.chatState.abort.abort(); }));
+  B.$('#chat-tools')?.addEventListener('change', async (event) => {
+    try {
+      const state = await B.put('/chat/tools', { enabled: event.target.checked });
+      B.chatTools = !!state.enabled;
+      event.target.checked = B.chatTools;
+      const note = B.$('#chat-tools-note');
+      if (note) note.textContent = state.note || '';
+    } catch (error) {
+      event.target.checked = !event.target.checked;
+      B.toast(error.message, true);
+    }
+  });
+  B.$('[data-save-tool-folder]')?.addEventListener('click', async () => {
+    try {
+      const state = await B.put('/chat/tools', { folder: B.$('#chat-tool-folder').value });
+      B.toast('Tool folder saved.');
+      const input = B.$('#chat-tool-folder');
+      if (input) input.value = state.folder || input.value;
+      const note = B.$('#chat-tools-note');
+      if (note) note.textContent = state.note || '';
+      B.chatTools = !!state.enabled;
+      const box = B.$('#chat-tools');
+      if (box) { box.checked = B.chatTools; box.disabled = state.engine === 'pytorch'; }
+    } catch (error) { B.toast(error.message, true); }
+  });
 };
 
 // ---------------------------------------------------------------------- Code

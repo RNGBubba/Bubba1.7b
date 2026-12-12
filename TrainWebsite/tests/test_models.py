@@ -43,10 +43,10 @@ class VerifyExportTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        config._HASH_CACHE.clear()
+        config._SHA_CACHE.clear()
 
     def tearDown(self) -> None:
-        config._HASH_CACHE.clear()
+        config._SHA_CACHE.clear()
         self.tmp.cleanup()
 
     def test_matching_hash_is_verified(self) -> None:
@@ -106,7 +106,7 @@ class ModelRegistryTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        config._HASH_CACHE.clear()
+        config._SHA_CACHE.clear()
         self.patches = [
             mock.patch.object(config, "MODEL_ROOTS", [self.root / "exports"]),
             mock.patch.object(config, "PROJECT", self.root),
@@ -117,7 +117,7 @@ class ModelRegistryTests(unittest.TestCase):
     def tearDown(self) -> None:
         for patch in reversed(self.patches):
             patch.stop()
-        config._HASH_CACHE.clear()
+        config._SHA_CACHE.clear()
         self.tmp.cleanup()
 
     def test_unverifiable_folder_is_listed_but_not_loadable(self) -> None:

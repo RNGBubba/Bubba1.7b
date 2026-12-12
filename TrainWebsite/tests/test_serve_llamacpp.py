@@ -298,6 +298,8 @@ def test_health_is_the_servers_body_unchanged(serve_env, monkeypatch):
 @pytest.mark.slow
 @pytest.mark.skipif(_SKIP_REASON != "", reason=_SKIP_REASON or "engine present")
 def test_a_failed_start_shows_the_last_error(serve_env, tmp_path):
+    if site_llamacpp._state_file():
+        pytest.skip("a llama-server from an earlier start is still recorded; stop it first")
     raw = json.loads(site_llamacpp.config_path().read_text(encoding="utf-8"))
     # A real executable that is not llama-server: it exits before /health.
     raw["exe"] = site_llamacpp.python_exe()
@@ -393,7 +395,7 @@ def test_context_bounds_are_the_engine_configs(serve_env):
         assert engines["llamacpp"]["min_context"] == 4096
         assert engines["llamacpp"]["max_context"] == 262144
         assert engines["llamacpp"]["warn_above"] == 32768
-        assert engines["tool_calls"]["proved"] is False
+        assert engines["tool_calls"]["proved"] is True
 
 
 def test_the_serve_page_reads_the_server_and_builds_no_flags():
@@ -408,7 +410,9 @@ def test_the_serve_page_reads_the_server_and_builds_no_flags():
     assert "running && status.engine === 'pytorch'" in serve
     assert "(running && status.context)" in serve
     assert "status.cache_setting" in serve
-    assert "Tool calls" in serve and 'type="checkbox" disabled' in serve
+    assert "engines.tool_calls" in serve and "Tool calls" not in serve
+    assert 'type="checkbox" disabled' not in serve
+    assert "status.vram" in serve and "not reported" in serve
     assert '"tools"' not in serve and "enable_thinking" not in serve
     for flag in ("-ctk", "-ctv", "--jinja", "-ngl", "llama-server.exe"):
         assert flag not in serve, flag

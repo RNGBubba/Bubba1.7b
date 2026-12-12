@@ -22,13 +22,13 @@ Measured with `TrainWebsite/start.ps1 -Port 8799` from `TrainWebsite/` (the scri
 
 ## Test counts
 
-`TEMP=E:/BubbaAIv2-test-tmp/temp python -m pytest TrainWebsite/tests/test_site_rebuild.py TrainWebsite/tests/test_serve_llamacpp.py TrainWebsite/tests/test_contract.py -q`:
+`TEMP=E:/BubbaAIv2-test-tmp/temp python -m pytest TrainWebsite/tests/test_site_rebuild.py TrainWebsite/tests/test_serve_llamacpp.py TrainWebsite/tests/test_contract.py TrainWebsite/tests/test_chat_tools.py -q`:
 
-**55 passed, 6 skipped, 0 failed** in the three site files, including a real 40,960-token start.
+**72 passed, 7 skipped, 0 failed** in the site files, including a real 40,960-token start and the 17 no-card Chat tool tests (`test_chat_tools.py`).
 
-The skips are the six defects that need a model, a server, the export worker, the dashboard worker or the eval runner: D05, D12, D17, D24, D29, D34. They are not counted as passes.
+The six defects that need a model, a server, the export worker, the dashboard worker or the eval runner are D05, D12, D17, D24, D29 and D34. The seventh site-file skip is the real failed-start test: another workstream's `llama-server` was recorded during this run, so the test skipped instead of starting a second model. The browser proof of the failed start used a clean site. None of the skips is counted as a pass.
 
-The whole `TrainWebsite/tests` directory was **690 passed, 14 skipped, 1 failed** in 197 s. The failure is `test_paths_guard.py::test_no_fixed_drive_path_in_the_site`, which catches fixed drive paths in other workstreams' `scripts/chain_release.py` and `TrainWebsite/trainer/export.py`; it is listed open, not hidden. The last full carried run, before this serve pass, was **1,108 passed, 4 failed, 21 skipped** in 532 s; the four failures were two memory-eval tests, the serving guard's module-identity test, and the site's D03 adoption check. D03's exit-code read was fixed in this pass. A new full run was started and stopped at 37% when another workstream's tests hung.
+The whole `TrainWebsite/tests` directory was **707 passed, 16 skipped, 0 failed** in 214.30 s, after the 17 tool tests. The carried path guard passed (**2 passed**). The 16 skips are the six site defects, the real failed-start test (another workstream's `llama-server` was recorded) and nine carried skips. The earlier guard failures were all fixed by their owners: `scripts/reembed_live_bge.py:95`, `scripts/measure_memory_capacity.py`, `scripts/verify_memory_write.py`, the trainer's `recordbase.py` and the overnight proof. The sequence is recorded on [[Path Guard Known Issues]], not hidden. The last full carried run, before this serve pass, was **1,108 passed, 4 failed, 21 skipped** in 532 s; the four failures were two memory-eval tests, the serving guard's module-identity test, and the site's D03 adoption check. D03's exit-code read was fixed in this pass. A new full run was started and stopped at 37% when another workstream's tests hung.
 
 ## The 38 defects
 
@@ -88,7 +88,7 @@ Measured 2026-12-12 on the RTX 3060, from the live site on port 8799:
 | Start from the page | job `serve-20261212-033536-93a4`; `llama-server` pid 8248; model port 51722; site port 8090; context 8,192; key and value cache q8_0; loaded in 9.333 s |
 | The server's `/health` | `{"status":"ok"}` passed through unchanged; the page showed the whole body |
 | The exact command | shown as the server ran it, including `-m F:\bubba-cache\lfm3\LFM3-1.7B-F16.gguf --alias lfm3 -ngl 999 -c 8192 -ctk q8_0 -ctv q8_0 ...` |
-| One chat turn | the answer named Paris through the same port |
+| One chat turn | the answer named Paris through the same port; a later tool turn listed `docs` and read `q7-notes.txt` (31-F), with the steps on the page |
 | Stop from the page | status returned empty; no `llama-server` process; model port 51722 closed; `serve.json` removed |
 | Second start | site 409 naming the running pid and port; the backend alone exits 3 |
 | Failed start | the backend's exit code and the plain last error are on the page |
@@ -98,6 +98,26 @@ Measured 2026-12-12 on the RTX 3060, from the live site on port 8799:
 | No model | the test skips with the missing path in the reason |
 
 `TrainWebsite/tests/test_serve_llamacpp.py` holds these checks. The page test holds no flag list: it looks for the fields the server reports and refuses a page that hard-codes `-ctk`, `--jinja`, `-ngl` or `llama-server.exe`.
+
+## Chat tools: the real loop
+
+Chat was changed from a plain answer to the serving owner's `ToolLoop`, imported by `TrainWebsite/app/site_tools.py`; there is no second loop. The page has one switch (default on for llama.cpp), the state note, and the one folder as an editable path. The stream sends live `token` events, one `tools` event with the trail, and `done` with the answer and steps; a plain answer sends no `tools` event and shows no panel.
+
+Measured 2026-12-12 from the live page on port 8799, server pid 4832, context 8,192:
+
+| Step | Result |
+| --- | --- |
+| The question | "List the files in the docs folder with the list_files tool, then read the file that starts with q and tell me the project code." |
+| `list_files` | `{\"folder\": \"docs\"}` returned `docs/q7-notes.txt` and `docs/zz-other.txt` |
+| `read_file` | `{\"path\": \"docs/q7-notes.txt\"}` returned `Project code: 31-F.` and the file's text |
+| The answer | "The file `docs/q7-notes.txt` contains: **Project code: 31-F.**" |
+| The page | showed both steps with their call ids, arguments and results under "Tool steps"; the switch, the folder and the same pid/context |
+| The switch | turned off in the page, reloaded, stayed off; turned back on |
+| The proof | `proofs/chat-tool-call-20261212b.png`; the failed start is `proofs/failed-start-20261212.png` |
+
+The no-card tests are **17 passed** in `TrainWebsite/tests/test_chat_tools.py`: the default and persistence, the missing-folder and `C:` refusals (including a `C:` folder written through the settings route), the failed-record note, the PyTorch line, a plain answer with no steps, a tool turn saved with its steps, the stream order, a no-model stream refused before the stream, the page request shape, a Node render of the steps with escaping, and the three VRAM sources. The one real card run is the table above.
+
+The failed start was loaded in the browser on port 8798 with the broken config; the last-error block read "The last start failed. llama-server exited with 1 before it was ready. Log tail:" and no server stayed. It is not a source-only claim.
 
 ## The break pass
 
@@ -129,21 +149,22 @@ Fixed after the review:
 
 Still open:
 
-- Feature parity is **16 built, 20 partial, 13 open, 2 dropped**; [[Parity 2026-12-12]].
+- Feature parity is **17 built, 20 partial, 13 open, 1 dropped**; [[Parity 2026-12-12]].
 - D05, D08, D10, D12, D17, D18, D24, D29, D34 are not fully closed.
 - The doctor, export/merge, eval runner, dashboard, J-Space, Graph RAG and code-agent workers are not built.
-- Tool calls stay off until mrbubba says they are proved. The page shows no control for them. The serving owner's own commit now says the full tool loop is proved; the page still waits for mrbubba's word.
+- Tool calls are built: Chat runs the serving owner's one loop and shows each call, its arguments and its result. The switch is on by default for llama.cpp, the folder is editable, and the steps are saved. See the Chat tools section.
 - The full carried suite was started for this pass and stopped at 37% when another workstream's tests hung; the site directory is measured here instead. No new full-suite count is claimed.
-- The llama.cpp child has no VRAM figure on the page.
+- The VRAM line is live and sourced: the server's `/health` first, then `nvidia-smi` with the read time, then "not reported". The page showed 1.7 GB at 10:22:48 and 5.4 GB at 10:23:04, both from `nvidia-smi`.
 - The memory store is missing; the page lists `E:\BubbaAIv2\store\memory.sqlite3`.
 
 ## What needs mrbubba
 
-1. Decide whether the llama.cpp server is the release default and whether PyTorch stays visible as a development choice.
-2. Decide when tool calls are proved; until then the page keeps them off.
-3. Decide when the trainer workstream can supply the export/merge seam.
+1. Route the serving note's stale lines: "The site does not import it yet: `TrainWebsite/app` still parses `tool_calls` itself and has no `ToolLoop`; this pass does not touch the site, so that migration is the site owner's." and "What the site does" items 1-3. The site now imports the loop; the note is the serving owner's and was not edited.
+2. The path guard is green on the final run (**2 passed**). Its earlier failures were all fixed by their owners: `scripts/reembed_live_bge.py:95`, `scripts/measure_memory_capacity.py`, `scripts/verify_memory_write.py`, the trainer's `recordbase.py` and the overnight proof. The site's own files are clean. The record is [[Path Guard Known Issues]].
+3. Decide whether the trainer workstream can supply the export/merge seam.
 4. Decide whether the memory store is copied, rebuilt or left empty for the memory workstream.
 5. Confirm the old 133 run folders stay hidden in the old folder; this home hides its own 13.
+6. The 40-step run `20261212-034121-4d40` is kept with `checkpoints/step_000040`; `STOP_NOTE.txt` says the site's stop at 09:43:10 (exit 15) came after the trainer finished at 09:43:05, not a crash.
 
 ## Links
 

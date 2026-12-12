@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -24,13 +26,19 @@ from typing import Any
 import psutil
 
 from . import config
-from .site_store import SiteError
+from .site_store import SiteError, human_bytes, now_iso
 
 PROJECT = config.PROJECT
 DEFAULT_CONFIG = PROJECT / "configs" / "serving-llamacpp.json"
 LABEL = "llama.cpp"
-TOOL_CALLS_PROVED = False
+TOOL_CALLS_PROVED = True
+TOOL_CALLS_TEXT = (
+    "Tool calls are on in Chat for the llama.cpp engine. The model may read only "
+    "the tool folder set on Chat."
+)
 _PYTHON: str | None = None
+_VRAM_KEYS = {"vram_bytes", "vram_used_bytes", "gpu_memory_used_bytes"}
+_VRAM_CACHE: tuple[float, tuple[int | None, str | None]] | None = None
 
 
 def config_path() -> Path:
@@ -260,6 +268,93 @@ def port_free(port: int) -> bool:
 
 def health_url(port: int) -> str:
     return f"http://127.0.0.1:{int(port)}/health"
+
+
+def _number_in(payload: Any, keys: set[str]) -> int | None:
+    """A named byte count anywhere in the backend's health body."""
+
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if (
+                key in keys
+                and isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and value >= 0
+            ):
+                return int(value)
+        for value in payload.values():
+            found = _number_in(value, keys)
+            if found is not None:
+                return found
+    elif isinstance(payload, list):
+        for value in payload:
+            found = _number_in(value, keys)
+            if found is not None:
+                return found
+    return None
+
+
+def nvidia_vram() -> tuple[int | None, str | None]:
+    """The card's used memory from nvidia-smi, or ``(None, None)``.
+
+    The number covers the whole card and can include another program; the page
+    says so. A five-second cache keeps a polling page from starting a process
+    on every request; the moment is the real read time.
+    """
+
+    global _VRAM_CACHE
+    if _VRAM_CACHE is not None and time.monotonic() - _VRAM_CACHE[0] < 5.0:
+        return _VRAM_CACHE[1]
+    result: tuple[int | None, str | None] = (None, None)
+    exe = shutil.which("nvidia-smi")
+    if exe:
+        try:
+            done = subprocess.run(
+                [exe, "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            rows = (done.stdout or "").strip().splitlines()
+            if done.returncode == 0 and rows:
+                mib = int(rows[0].strip().split()[0])
+                result = (mib * 1024 * 1024, now_iso())
+        except (OSError, ValueError, subprocess.SubprocessError, IndexError):
+            result = (None, None)
+    _VRAM_CACHE = (time.monotonic(), result)
+    return result
+
+
+def vram(health: dict[str, Any] | None) -> dict[str, Any]:
+    """VRAM with its source and read time; never a bare number and never zero unread."""
+
+    read_at = now_iso()
+    value = _number_in(health, _VRAM_KEYS)
+    if value is not None:
+        return {
+            "bytes": value,
+            "text": human_bytes(value),
+            "source": "the server's /health",
+            "read_at": read_at,
+            "detail": "",
+        }
+    used, at = nvidia_vram()
+    if used is not None:
+        return {
+            "bytes": used,
+            "text": human_bytes(used),
+            "source": "nvidia-smi",
+            "read_at": at,
+            "detail": "the card's used memory, includes other programs",
+        }
+    return {
+        "bytes": None,
+        "text": "not reported",
+        "source": None,
+        "read_at": None,
+        "detail": "",
+    }
 
 
 def proxy_health(port: object) -> tuple[dict[str, Any] | None, int | None, str | None]:

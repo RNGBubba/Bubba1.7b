@@ -607,11 +607,13 @@ def test_d36h_a_changed_base_is_refused_by_the_trust_record(client, monkeypatch,
         encoding="utf-8",
     )
     try:
+        config._SHA_CACHE.clear()
         ok, reason = config.verify_trusted_model(model["path"], json.loads(record.read_text())["model_sha256"])
         assert ok is True, reason
         tampered = bytearray(original)
         tampered[0] ^= 0x01
         weights.write_bytes(bytes(tampered))
+        config._SHA_CACHE.clear()
         refused = client.post(
             "/api/v2/train/runs",
             headers=HEADERS,

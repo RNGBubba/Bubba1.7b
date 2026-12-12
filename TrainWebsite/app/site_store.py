@@ -164,6 +164,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "merge_policy": "finished_only",
     },
     "code": {"max_edit_bytes": 200_000, "max_view_bytes": 2_000_000},
+    "chat": {"tools": True, "tool_folder": "toolbox"},
     "server": {"host": "127.0.0.1", "port": 8765, "model_port": 8000},
 }
 

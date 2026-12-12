@@ -46,6 +46,7 @@ The serve action puts the server in a Windows job object with `KILL_ON_JOB_CLOSE
 - Started with `TrainWebsite/start.ps1 -Port 8799` on 2026-12-12; the script skipped the local `.venv` (no fastapi) and used `E:/BubbaAI/.venv/Scripts/python.exe`.
 - `GET /api/v2/health` returned 200. `/`, `/train`, `/serve`, `/chat`, `/code`, `/memory`, `/eval` and `/settings` each returned 200.
 - From the live Serve page the real llama.cpp backend started (`llama-server` pid 8248), `/health` said ok, one chat turn answered, and a stop from the page ended it with no model port left open. The full result is in [[Site Rebuild Results 2026-12-12]].
+- A later run on 2026-12-12 started pid 4832, context 8,192; the Serve card showed the sourced VRAM line, and the Chat page streamed a real tool turn that listed `docs` and read `q7-notes.txt` (31-F). The Chat tools switch is on by default; the tool folder is `E:\BubbaAIv2\toolbox` and is editable on Chat. Screenshots: `proofs/chat-tool-call-20261212b.png` and `proofs/failed-start-20261212.png`.
 - A browser check on 2026-12-12 showed Start and Train. The Start card named the RTX 3060 and 12.9 GB total video memory. Train showed the no-model state and the 8,192-token warning.
 - The boot check used port 8799 with `BUBBA_SITE_DATA` pointing at `E:/BubbaAIv2-test-tmp/boot-site`; the real site still defaults to 8765.
 
