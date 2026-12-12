@@ -739,7 +739,8 @@ def train_recover(request: Request) -> dict[str, Any]:
     """Run trainer/recover.py for every live train job, then close dead ones.
 
     The script checks the recorded pid itself. A run whose process is alive is
-    never marked dead; it is only reported as still running.
+    never marked dead; it is only reported as still running. The states and
+    the page action are defined in ``vault/20 Trainer/Recovery States.md``.
     """
 
     _mutation(request)
@@ -760,7 +761,7 @@ def train_recover(request: Request) -> dict[str, Any]:
         except (OSError, ValueError):
             current = {}
         if str((current or {}).get("state") or "") not in {
-            "queued", "starting", "running", "stopping", "failed"
+            "queued", "starting", "running", "stopping", "failed", "interrupted"
         }:
             continue
         checked.append(str(job["id"]))
@@ -788,8 +789,10 @@ def train_recover(request: Request) -> dict[str, Any]:
             if step is not None and "step" not in message:
                 message = f"{message} at step {step}"
             checkpoint = info.get("checkpoint")
-            if job.get("state") == "failed":
-                site_jobs.record_recovery(str(job["id"]), message, str(checkpoint) if checkpoint else None)
+            if job.get("state") in {"failed", "interrupted"}:
+                site_jobs.record_recovery(
+                    str(job["id"]), message, str(checkpoint) if checkpoint else None
+                )
             dead.append(
                 {
                     "id": job["id"],
@@ -797,6 +800,18 @@ def train_recover(request: Request) -> dict[str, Any]:
                     "checkpoint": checkpoint,
                     "message": message,
                 }
+            )
+        elif info.get("state") == "interrupted" and job.get("state") == "failed":
+            # A prior close called this job failed, but the trainer's status
+            # now says interrupted. Reconcile the terminal vocabulary without
+            # pretending the process just died again.
+            message = str(info.get("message") or "the process is gone")
+            step = info.get("step")
+            if step is not None and "step" not in message:
+                message = f"{message} at step {step}"
+            checkpoint = info.get("checkpoint")
+            site_jobs.record_recovery(
+                str(job["id"]), message, str(checkpoint) if checkpoint else None
             )
         elif info.get("alive"):
             live.append(str(job["id"]))
@@ -820,7 +835,9 @@ def train_runs(
     limit: int = Query(50, ge=1, le=200),
     cursor: str = "",
 ) -> dict[str, Any]:
-    if state and state not in {"queued", "starting", "running", "stopping", "stopped", "failed", "finished", "adopted"}:
+    if state and state not in {
+        "queued", "starting", "running", "stopping", "stopped", "failed", "interrupted", "finished", "adopted"
+    }:
         raise SiteError(400, "invalid_state", f"Unknown state: {state}", field="state")
     rows = [site_jobs.job_view(row) for row in site_jobs.list_jobs("train", limit)]
     if state:
@@ -949,7 +966,7 @@ def train_delete(run_id: str, request: Request, confirm: bool = False) -> dict[s
     job = site_jobs.load(run_id)
     if job.get("kind") != "train":
         raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
-    if job.get("state") not in {"stopped", "failed", "finished"}:
+    if job.get("state") not in {"stopped", "failed", "interrupted", "finished"}:
         raise SiteError(409, "job_state", "Stop the run before deleting it.")
     folder = config.RUNS / run_id
     if not folder.is_dir():
@@ -1191,6 +1208,11 @@ def serve_status() -> dict[str, Any]:
             base["server_pid"] = job.get("pid")
             base["server_port"] = port
             base["context"] = raw.get("max_model_len") or base["context"]
+        if isinstance(raw, dict) and str(raw.get("status") or "") not in {"ok", "loading"}:
+            down = "The model server is down. Press Stop server, then Start server."
+            base["health_error"] = down
+            if base["last_error"] is None:
+                base["last_error"] = down
         if base["last_error"] is None and error and state in {"running", "adopted"}:
             base["last_error"] = error
     base["site_command"] = " ".join(job.get("command") or [])
@@ -1723,6 +1745,7 @@ def _plain_events(
                 target=read_lines, args=(response,), daemon=True, name="site-chat-reader"
             )
             reader.start()
+            next_health = time.monotonic() + 2.0
             # The marker arrives in the response header, before the first token.
             # Hand it to the route at once so a reload or Stop keeps the records
             # even when the browser disconnects mid-answer.
@@ -1734,17 +1757,25 @@ def _plain_events(
                 try:
                     kind, value = lines.get(timeout=0.2)
                 except queue.Empty:
+                    if time.monotonic() >= next_health:
+                        next_health = time.monotonic() + 2.0
+                        health, _code, _error = site_llamacpp.proxy_health(port)
+                        if health is None or str(health.get("status") or "") not in {"ok", "loading"}:
+                            raise SiteError(
+                                503,
+                                "model_down",
+                                "The model server stopped while it was answering. Start it again on Serve, then send the message again.",
+                                action="Open Serve and start the model.",
+                            )
                     continue
                 if kind == "end":
                     break
                 if kind == "error":
-                    if isinstance(value, httpx.HTTPError):
-                        raise value
                     raise SiteError(
                         503,
-                        "server_unreachable",
-                        f"The model stream failed: {type(value).__name__}: {value}",
-                        action="Check the Serve page's log.",
+                        "model_stream_failed",
+                        "The model server stopped while it was answering. Start it again on Serve, then send the message again.",
+                        action="Open Serve and start the model.",
                     ) from None
                 line = str(value).strip()
                 if not line.startswith("data: "):
@@ -1768,8 +1799,9 @@ def _plain_events(
         raise SiteError(
             503,
             "server_unreachable",
-            f"The model server did not answer: {type(exc).__name__}: {exc}",
-            action="Check the Serve page's log.",
+            "The model server stopped while it was answering. Start it again on Serve, then send the message again.",
+            action="Open Serve and start the model.",
+            details={"error": f"{type(exc).__name__}: {exc}"},
         ) from None
     yield "done", {
         "answer": "",

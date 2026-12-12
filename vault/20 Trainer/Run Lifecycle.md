@@ -17,8 +17,11 @@ A run moves through a fixed set of states, and every state has a reason written 
 | `running` | Steps are being written. |
 | `stopping` | A stop was asked for; the current step finishes. |
 | `stopped` | Stopped by a person, with the reason. |
+| `interrupted` | The process is gone and `recover.py` wrote this state. It is resumable, not a failure. |
 | `completed` | The step budget finished. A merge follows. |
 | `failed` | Something broke. The reason is in `status.json` and `train.log`. |
+
+The four recovery states and the page's action are in [[Recovery States]].
 
 Download jobs have their own set: `queued`, `starting`, `running`, `cancelling`, `cancelled`, `completed`, `failed`.
 
@@ -53,7 +56,7 @@ The trainer's exit is followed by a merge into `exports/<folder>`. The old folde
 
 ## After a crash
 
-The site reads the lock and the heartbeat, not a guess. A stored record still marked `running` with no live process reads as `interrupted` in the code task list, and the run status carries the last launch stage. [[Pages and API]] says which routes show it.
+The site reads the lock and the heartbeat, not a guess. A train run whose process is gone and whose `status.json` says `interrupted` becomes `interrupted` in the job record; it is resumable. The four states and the page action are in [[Recovery States]]. [[Pages and API]] says which routes show it.
 
 ## Rollback
 

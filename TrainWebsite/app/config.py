@@ -291,7 +291,7 @@ DOCTOR_PATH = ROOT / "doctor.json"
 DEFAULT_SEQ_LEN = 8192
 VERSION = "1.0.0"
 
-TERMINAL_STATES = {"completed", "failed", "stopped"}
+TERMINAL_STATES = {"completed", "failed", "stopped", "interrupted"}
 ACTIVE_STATES = {"queued", "starting", "running", "stopping"}
 
 # The five datasets named in TRAINING_RECOMMENDATION.md. `full` downloads the

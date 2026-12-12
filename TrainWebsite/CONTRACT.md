@@ -28,7 +28,7 @@ exports/<run_id>/...            merged HF and/or GGUF
 doctor.json                     last doctor report
 ```
 
-Run states: `queued | starting | running | stopping | stopped | completed | failed`.
+Run states: `queued | starting | running | stopping | stopped | completed | failed | interrupted`. The four recovery states and their page action are defined once in [Recovery States](../vault/20%20Trainer/Recovery%20States.md).
 Download states: `queued | starting | running | cancelling | cancelled | completed | failed`.
 Metrics `type`: `step | eval | status | note`.
 

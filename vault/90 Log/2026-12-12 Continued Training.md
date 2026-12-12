@@ -18,7 +18,7 @@ mrbubba asked for a merged checkpoint to be loadable and trainable again, so lea
 - `interrupted` is one of the states the resume path and the page accept (`stopped`, `failed`, `interrupted`, `finished`), so the checkpoint is offered, not hidden.
 - `inspect` returns `needs_recovery: true` for it and `--write` puts the checkpoint in `config.json`.
 
-The two recovery tests now pass. No site file was edited for the recover choice; the continuation path does change `TrainWebsite/app/jobs.py` and `TrainWebsite/app/snapshots.py` (section 4). The site's recovery scan and two site tests still expect `failed`; that is a site-owner handoff, named in Open.
+The two recovery tests now pass. No site file was edited for the recover choice in this piece; the continuation path does change `TrainWebsite/app/jobs.py` and `TrainWebsite/app/snapshots.py` (section 4). The site's recovery scan and two site tests now accept `interrupted`; that was a cross-owner change made on the review coordinator's instruction in the handoff pass. See [[Recovery States]] and Site handoff.
 
 ## 2. The continuation record
 
@@ -67,8 +67,17 @@ Only the card can prove:
 2. The full site chain: merge -> a run from the merged folder -> a second merge.
 3. A real rollback to a merged snapshot, then a resumed run.
 
+## Site handoff (cross-owner, 2026-12-12)
+
+This was a **cross-owner change, made on the review coordinator's instruction**. The site's recovery vocabulary was the only site change: the startup/train scan now accepts `interrupted` and treats it as resumable, matching `trainer/recover.py`.
+
+- Files: `TrainWebsite/app/site_store.py` (`STATES`, `TERMINAL`), `TrainWebsite/app/site_jobs.py` (`_finish`, `record_recovery`, `recover`), `TrainWebsite/app/site_api.py` (`train_recover` scan, state filter, delete), `TrainWebsite/app/config.py` (shared terminal set), `TrainWebsite/web/site/site.js` (state class, recovery text, Stop/Delete arrays) and the recovery tests in `TrainWebsite/tests/test_site_rebuild.py`.
+- `interrupted` is terminal and resumable. A stale pid is still `failed` (D07); a killed stand-in still fails because it never wrote `interrupted`.
+- No other site behavior changed.
+- Tests: **75 passed, 1 skipped** in `TrainWebsite/tests/test_site_rebuild.py`; **2 passed** in the root recover tests; **13 passed** in `test_jobs_app.py` (2026-12-12).
+- The shared definition is [[Recovery States]].
+
 ## Open
 
-- The site owner must include `interrupted` in the startup/train recovery scan and update the two site tests that still expect `failed`; the page already accepts `interrupted`.
-- The 0.03-of-a-pass question stays with mrbubba.
-- The card proof above.
+- The 0.03-of-a-pass question is **settled**: section 14 of `plans/bubba-mix-v2.md` locks the mix. Per the coordinator's instruction, there is no more data work; the mix runs as it stands and is revisited only if the pilot is flat. The night plan and the run length do not change.
+- The card proof above is not run: Chat 3's `bubba.serving` held the card again at pid 8816 (port 8090, child `llama-server` pid 12880) on the last check. It freed briefly, but another serving started before the proofs began; no GPU work was stacked. `scripts/continued_card_proof.py` is ready to run the three proofs when the card is free.

@@ -13,6 +13,7 @@ Read in this order:
 - [[Trainer Overview]]: the files and what each one owns.
 - [[The Training Loop]]: one step, from batch to loss to adapter update.
 - [[Run Lifecycle]]: queued, starting, running, stopped, and what happens after.
+- [[Recovery States]]: the four states a dead or stopped run can have, who writes each one, and what the page does.
 - [[Config Keys]]: every key in `RunConfig`, with its effect.
 - [[The Adapter Path]]: the three layer types, per-type rates, the base hash, the result file and the cache defect.
 - [[Hardware Budget]]: the numbers a 12 GB card allows.

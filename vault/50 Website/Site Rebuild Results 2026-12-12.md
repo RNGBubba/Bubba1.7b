@@ -40,7 +40,7 @@ Measured 2026-12-12, after the memory schema moved to v2. The store started the 
 | Memory delete | Needs the exact id typed; one raw SQLite transaction tombstones the record and removes its lexical and vector rows. Wrong id deletes nothing. |
 | Deleted line | `vault/50 Website/Pages/Memory.md` no longer says the graph is 503. |
 | Train resume | A complete checkpoint passes `RunConfig.resume_from` and `resume_step` through `train_create`; the page names the checkpoint and start step. |
-| Recovery on load | The page renders, then posts `/train/recover`; a run whose status still says running but whose pid is gone becomes failed with its reason, step and last good checkpoint, even when startup already closed the job. A live pid is never marked dead. |
+| Recovery on load | The page renders, then posts `/train/recover`; a run whose status still says running but whose pid is gone becomes `interrupted` with its reason, step and last good checkpoint, even when startup already closed the job. A live pid is never marked dead. [[Recovery States]] has the four states. |
 | Site launcher | `site_llamacpp.python_exe()` chooses `E:/BubbaAIv2-s1-venv/Scripts/python.exe` because it has the backend and FastEmbed. A site-started serving therefore reports true memory, not a false green. |
 | Reload while streaming + Stop | On the quiet card, the Chat page was reloaded while a reply streamed. The reloaded page showed `A reply is still generating on the server. Press Stop to keep its partial text.` and an enabled Stop. Stop saved the partial answer with `stopped:true` and `stop_reason: Stopped from the Chat page.` Screenshots: `proofs/chat-f5-reloaded-20261212b.png`, `proofs/chat-f5-stop-partial-20261212.png`. The browser tool exposes `location.reload()`, which is the browser's normal reload; it has no F5 key event. |
 | Stopped tool turn keeps memory | Repeated after the marker fix with tools on: the first token was still streaming when Stop was pressed. The saved turn kept `stopped:true`, serving's two used records (`rec_444f094e087b8ae8`, `rec_b67355c1dfafc838`) and their sources, and the plain **unsourced** note. Screenshot: `proofs/chat-stop-memory-20261212b.png`. The route now carries a `memory` event before the first token and passes it on a disconnect. |
@@ -61,7 +61,7 @@ The memory schema bug that blocked this proof was fixed in the memory package, n
 | D04 | Pass | Registry id is the chat and serve identity |
 | D05 | Pass | The budget trims old turns to the running model's `context`; it never trims the newest turn, and the request limit still covers the newest prompt plus `max_tokens`. `test_d05_the_budget_trims_every_request_to_the_model_window` |
 | D06 | Pass | Process list is registry-only; stop 999999 is 404 |
-| D07 | Pass | Stale pid becomes failed/stale_pid; the live process is not killed |
+| D07 | Pass | Stale pid becomes failed/stale_pid; the live process is not killed. A dead trainer that wrote `interrupted` stays resumable. |
 | D08 | Partial | Train/serve exclusion is tested; an eval consumer path is not built |
 | D09 | Pass | Capture refuses while serve holds the card |
 | D10 | Pass | The real llama.cpp backend started and stopped; the command came from the server's own state |
@@ -174,14 +174,16 @@ The four breaks and the card split are in [[Break Pass 2026-12-12]]. Measured 20
 
 | Break | Result |
 | --- | --- |
-| Kill a run mid-training | The site machine is proven with the stand-in: killed at step 1, after a restart the failed card names the step, keeps `step_000001` and offers Resume. The real trainer kill is **open**; it needs the card. |
-| Pull the model file mid-run | At rest, the model becomes `incomplete` and serve start returns 409. Mid-run, the trainer now checks the weight path before each step, writes `failed` with the file and step, and the site uses that message; tests pass. The real pull is **open**; the old second-run guard refused the CPU attempt before step 1, and that guard is now fixed and proven ([[Second Run Guard 2026-12-12]]). The real pull still needs the card. |
+| Kill a run mid-training | **Done on the real trainer.** Run `20261212-143423-5b89` was killed at step 2; after the site restart the page says `the process is gone at step 2; last status: training`, keeps `step_000002`, and offers Resume. Screenshot: `TrainWebsite/artifacts/break-final/01-kill-restart.png`. |
+| Pull the model file mid-run | **Done with a Windows limitation.** Run `20261212-144253-c685` stopped `failed` at step 2 with `the model file F:\bubba-models\lfm3-break-file\model.safetensors is gone at step 2; the run stopped`; the weight entry was restored with the same inode and bytes, and run `20261212-144352-722a` finished one step. Windows refuses a literal rename of the open memory-mapped file; the proof removed and restored its hard link. Screenshots: `02-pull-failed.png`, `03-next-run-starts.png`. |
+| Serve killed mid-answer | **Done.** The shipped Q4 server was killed during an open Chat answer; Chat showed the plain down error and Serve showed `The model server is down. Start it again on Serve.` Stop and Start recovered (`server up`, pid 5440), and a short Chat answer returned `Ready.` Screenshots: `06-stream-killed.png`, `07-serve-down.png`, `08-serve-recovered.png`, `09-chat-recovered.png`. |
+| Port already taken | **Done.** With 8090 held, the page showed `Port 8090 already has a listener. Nothing was started.`; after release, Start returned `server up` (pid 2372). Screenshots: `10-port-taken.png`, `11-port-recovered.png`. |
 | Fill the disk | A real preflight on F: with **1.60 GB free** showed its own refusal text; the run list stayed at **0**. The 44,010,487,296-byte scratch file was deleted; F: read 45.4 GB free at deletion (`df` showed 43 GB). No VHD or admin mount was needed. |
 | Feed a bad dataset | The Dataset tab shows `The data cannot be used: broken.jsonl: line 1 is not valid JSON: ...` inline; no run is created. |
 | Every page answers | All eight return 200 from the real server and from the test client. |
 | Old routes still used by carried tests | `/api` keeps the old shapes; `/api/v2` is separate. Targeted old tests pass. |
 
-No real training step ran. The real CPU attempt (`break-model-134200`) was refused by the old trainer's second-run guard because pids 7084 and 11092 were active; the attempt is `failed` with that reason, and the hard-linked live model was not touched. Both pids are gone now; the guard now needs a held run lock, a fresh heartbeat and the live owner for that run. A browser proof refused a fake live run, then passed a run after it died. The real kill and real pull still need the card. The serve breaks are not run. The pass is **not closed**.
+The real runs above did train: run `20261212-143423-5b89` wrote `step_000001` and `step_000002` before the kill, and run `20261212-144352-722a` wrote `step_000001` after the restore. The break pass is **closed**: 6 of 6 cases have a browser proof, with the model-path pull using the Windows-safe hard-link removal instead of a literal rename. No run or model server is left. The focused serve/chat suite was **63 passed in 24.25 s**. The full evidence and the exact limitation are in [[Break Pass 2026-12-12]].
 
 ## Review findings
 

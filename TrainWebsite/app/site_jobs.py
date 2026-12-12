@@ -2,8 +2,9 @@
 
 Every long job is a durable ``job.json`` plus a process fingerprint and a
 supervisor heartbeat.  A console restart adopts a live process; a dead process
-is reported as failed or stopped, never as running.  A terminal state is never
-reopened.
+is reported as interrupted, failed or stopped, never as running.  A terminal
+state is never reopened. The four recovery states and the page action are in
+``vault/20 Trainer/Recovery States.md``.
 """
 
 from __future__ import annotations
@@ -255,6 +256,11 @@ def _finish(job: dict[str, Any], exit_code: int | None, reason: str = "") -> dic
         if completed:
             state = "finished"
             why = "completed"
+        elif status_state == "interrupted":
+            # A dead process reached no verdict. This is the recover.py state,
+            # not a failure, and the page offers Resume for it.
+            state = "interrupted"
+            why = str(status.get("message") or "the process is gone").strip()
         elif stopped and status_state in {"stopped", "cancelled", "canceled"}:
             state = "stopped"
             why = "stop requested"
@@ -289,10 +295,12 @@ def _finish(job: dict[str, Any], exit_code: int | None, reason: str = "") -> dic
         current["state"] = state
         current["ended_at"] = now_iso()
         current["terminal"] = {"state": state, "exit_code": exit_code, "reason": why}
-        if state in {"failed", "stopped"}:
+        if state in {"failed", "stopped", "interrupted"}:
             # Keep the last complete checkpoint visible on the failure card.
             current["terminal"]["checkpoint"] = _last_checkpoint(current)
-        current["error"] = None if state == "finished" else {"code": state, "message": why}
+        current["error"] = (
+            None if state in {"finished", "interrupted"} else {"code": state, "message": why}
+        )
         if state == "finished":
             # This pass fixed the policy: only a clean finish may merge.  A
             # stopped or failed checkpoint stays for an explicit export.
@@ -473,26 +481,28 @@ def stop(job_id: str) -> dict[str, Any]:
 
 
 def record_recovery(job_id: str, reason: str, checkpoint: str | None = None) -> dict[str, Any]:
-    """Put the trainer's plain recovery reason on an already-failed job.
+    """Put the trainer's plain recovery reason on an already-closed job.
 
     Startup may have closed the job before a page load. The trainer script is
     still the authority on the step and last checkpoint; this keeps the page's
-    reason from being the supervisor's generic line.
+    reason from being the supervisor's generic line. A stale close becomes
+    ``interrupted``, the same state the trainer now writes.
     """
 
     with _LOCK:
         job = load(job_id)
-        if job.get("state") != "failed":
+        if job.get("state") not in {"failed", "interrupted"}:
             return job
         job["terminal"] = {
-            "state": "failed",
+            "state": "interrupted",
             "exit_code": (job.get("terminal") or {}).get("exit_code"),
             "reason": reason,
             "checkpoint": checkpoint,
         }
-        job["error"] = {"code": "process_gone", "message": reason}
+        job["error"] = None
+        job["state"] = "interrupted"
         _save(job)
-        _write_result(job, "failed", (job.get("terminal") or {}).get("exit_code"), reason)
+        _write_result(job, "interrupted", (job.get("terminal") or {}).get("exit_code"), reason)
         return job
 
 
@@ -543,6 +553,23 @@ def recover() -> dict[str, Any]:
             }
             _write_result(job, "finished", 0, "completed before restart")
             _save(job)
+            continue
+        # The trainer may have written interrupted before this scan. It is a
+        # terminal, resumable state, not a failure and not a stale pid.
+        if status_state == "interrupted":
+            reason = str(status.get("message") or "the process is gone").strip()
+            checkpoint = status.get("last_checkpoint") or status.get("resume_from")
+            job["state"] = "interrupted"
+            job["ended_at"] = now_iso()
+            job["terminal"] = {
+                "state": "interrupted",
+                "exit_code": None,
+                "reason": reason,
+                "checkpoint": checkpoint,
+            }
+            job["error"] = None
+            _save(job)
+            _write_result(job, "interrupted", None, reason)
             continue
         # A saved pid that does not match is a stale record, not a missing
         # process.  Never signal it and never call it running.

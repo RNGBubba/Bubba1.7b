@@ -34,10 +34,11 @@ STATES = (
     "stopping",
     "stopped",
     "failed",
+    "interrupted",
     "finished",
     "adopted",
 )
-TERMINAL = frozenset({"stopped", "failed", "finished"})
+TERMINAL = frozenset({"stopped", "failed", "interrupted", "finished"})
 LIVE = frozenset({"starting", "running", "stopping", "adopted"})
 JOB_KINDS = frozenset(
     {"train", "export", "download", "eval", "dashboard", "capture", "code_task", "doctor", "serve"}

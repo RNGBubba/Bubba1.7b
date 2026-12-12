@@ -416,6 +416,23 @@ def test_recover_marks_a_dead_run_interrupted_and_offers_resume(tmp_path: Path, 
     assert json.loads((run_dir / "status.json").read_text())["state"] == "running"
 
 
+def test_recover_keeps_a_failed_verdict_and_its_reason(tmp_path: Path, capsys) -> None:
+    run_dir = tmp_path / "run-failed"
+    checkpoint = run_dir / "checkpoints" / "step_000007"
+    _complete(checkpoint, 7)
+    (run_dir / "status.json").write_text(
+        json.dumps({"state": "failed", "pid": 2_000_000_000, "step": 7, "message": "CUDA out of memory"})
+    )
+    (run_dir / "config.json").write_text(json.dumps({"max_steps": 40}))
+    code, info = recover.recover(run_dir, write=True)
+    assert code == 0
+    status = json.loads((run_dir / "status.json").read_text())
+    assert status["state"] == "failed"
+    assert status["message"] == "CUDA out of memory"
+    assert json.loads((run_dir / "config.json").read_text())["resume_from"] == str(checkpoint)
+    assert "reason is kept" in capsys.readouterr().out
+
+
 # ------------------------------------------------------------------ recordbase
 def test_recordbase_refuses_without_confirmation_and_logs_old_and_new(tmp_path: Path, capsys) -> None:
     folder = _base_folder(tmp_path)

@@ -11,6 +11,9 @@ what happened, at which step, with which checkpoint, and how to resume. With
 
 Exit 0 when the run was recovered (or was already terminal), 1 when another
 process still owns it, 2 when there is nothing to read.
+
+The four recovery states, their writers and the page's action are defined once
+in ``vault/20 Trainer/Recovery States.md``.
 """
 
 from __future__ import annotations
@@ -145,6 +148,24 @@ def recover(run_dir: Path, write: bool = False) -> tuple[int, dict]:
         else:
             print(f"run {run_dir.name}: process {info['pid']} is alive; nothing to recover")
             return 1, info
+        return 0, info
+
+    if info["state"] == "failed":
+        # failed is the trainer's own verdict. Keep its reason; a dead process
+        # with a verdict is not the same as a process that reached no verdict.
+        checkpoint = info["checkpoint"]
+        if write and checkpoint:
+            config_path = run_dir / "config.json"
+            try:
+                config = json.loads(config_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                config = {}
+            config["resume_from"] = checkpoint
+            atomic_write_json(config_path, config)
+            print(f"run {run_dir.name}: state is failed; its reason is kept.")
+            print(f"resume from {checkpoint}")
+        else:
+            print(f"run {run_dir.name}: state is failed; its reason is kept.")
         return 0, info
 
     step = info["step"]

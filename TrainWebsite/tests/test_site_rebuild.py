@@ -1353,7 +1353,7 @@ def test_train_resume_passes_the_checkpoint_and_step_through_train_create(client
     assert refused.json()["error"]["code"] == "resume_outside_runs"
 
 
-def test_recover_marks_a_dead_run_failed_with_its_last_checkpoint_and_never_a_live_one(site_env):
+def test_recover_marks_a_dead_run_interrupted_with_its_last_checkpoint_and_never_a_live_one(site_env):
     script = config.ROOT / "trainer" / "recover.py"
     dead = site_env.root / "dead-run"
     checkpoint = dead / "checkpoints" / "step_0000025"
@@ -1368,7 +1368,7 @@ def test_recover_marks_a_dead_run_failed_with_its_last_checkpoint_and_never_a_li
     )
     assert done.returncode == 0, done.stderr
     status = json.loads((dead / "status.json").read_text(encoding="utf-8"))
-    assert status["state"] == "failed"
+    assert status["state"] == "interrupted"
     assert "step_0000025" in status["message"]
     assert status["resume_from"] == str(checkpoint)
     assert json.loads((dead / "config.json").read_text(encoding="utf-8"))["resume_from"] == str(checkpoint)
@@ -1386,7 +1386,7 @@ def test_recover_marks_a_dead_run_failed_with_its_last_checkpoint_and_never_a_li
     assert "alive" in stayed.stdout
 
 
-def test_the_page_recover_route_fixes_a_job_startup_already_marked_failed(client, site_env):
+def test_the_page_recover_route_marks_an_already_closed_job_interrupted(client, site_env):
     run_id = f"recover-{time.strftime('%H%M%S')}"
     run = config.RUNS / run_id
     checkpoint = run / "checkpoints" / "step_0000025"
@@ -1401,10 +1401,31 @@ def test_the_page_recover_route_fixes_a_job_startup_already_marked_failed(client
     body = response.json()
     assert any(item["id"] == run_id for item in body["dead"]), body
     after = client.get(f"/api/v2/train/runs/{run_id}").json()
-    assert after["state"] == "failed"
+    assert after["state"] == "interrupted"
     assert "step 31" in str((after.get("terminal") or {}).get("reason") or "")
     assert str((after.get("terminal") or {}).get("checkpoint") or "").endswith("step_0000025")
-    assert json.loads((run / "status.json").read_text(encoding="utf-8"))["state"] == "failed"
+    assert json.loads((run / "status.json").read_text(encoding="utf-8"))["state"] == "interrupted"
+
+
+def test_the_page_recover_route_reconciles_an_interrupted_status_on_a_failed_job(client, site_env):
+    run_id = f"recover-mixed-{time.strftime('%H%M%S')}"
+    run = config.RUNS / run_id
+    checkpoint = run / "checkpoints" / "step_0000025"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / "adapter.safetensors").write_bytes(b"adapter")
+    (checkpoint / "state.json").write_text('{"step": 25}', encoding="utf-8")
+    site_jobs.create("train", job_id=run_id, state="failed", config_payload={"run_id": run_id}, command=[])
+    (run / "status.json").write_text(
+        json.dumps({"state": "interrupted", "pid": 999999, "step": 31, "message": "the process is gone at step 31"}),
+        encoding="utf-8",
+    )
+    (run / "config.json").write_text(json.dumps({"run_id": run_id}), encoding="utf-8")
+    response = client.post("/api/v2/train/recover", headers=HEADERS)
+    assert response.status_code == 200, response.text
+    after = client.get(f"/api/v2/train/runs/{run_id}").json()
+    assert after["state"] == "interrupted"
+    assert "step 31" in str((after.get("terminal") or {}).get("reason") or "")
+    assert str((after.get("terminal") or {}).get("checkpoint") or "").endswith("step_0000025")
 
 
 def test_the_serving_interpreter_prefers_the_venv_that_has_fastembed(monkeypatch):
