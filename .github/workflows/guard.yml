@@ -1,0 +1,28 @@
+name: Public tree guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest only
+        run: python -m pip install --disable-pip-version-check pytest==9.2.0
+      # The two guard tests use only the standard library. --noconftest keeps
+      # the project's live-store fixture and its heavier imports out of CI.
+      - name: Run the public guards
+        run: python -m pytest --noconftest tests/test_public_tree.py tests/test_secrets_hygiene.py -q -p no:cacheprovider
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
