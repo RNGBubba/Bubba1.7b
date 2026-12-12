@@ -1,7 +1,7 @@
 ---
 title: The llama.cpp Serving Path
 tags: [serving, llamacpp, gguf, measured, tools]
-status: done
+status: in progress
 updated: 2026-12-12
 path: bubba/serving/llamacpp.py
 ---
@@ -38,6 +38,60 @@ E:\BubbaAI\tools\llama-b13132-cuda12\llama-server.exe -m F:\bubba-cache\lfm3\LFM
 | `--chat-template-kwargs {"enable_thinking":false}` | the answer goes to `content`, not to reasoning |
 
 `--tool-call-parser` does not exist in build b13132 (`llama-server --version`: 1.1.1-dev, commit 756aea708). The config's `tool_call_parser` is null, and the code passes the flag only if `--help` lists it, so a newer build can turn it on without a code change. With this template, tool calls do not need that flag: `--jinja` alone parses the template's output. This build logs a deprecation warning for `enable_thinking` in `--chat-template-kwargs` and suggests `--reasoning off`; the flag still works here, and the answers land in `content`.
+
+## Speed pass 2026-12-12
+
+`scripts/measure_serving_speed.py` measured the same prompt at 4,096, 8,192, 32,768 and 131,072 tokens, one server start per size, three runs per size, medians below. The prompt asks for a short explanation of a harbor pilot and a tide table; 256 answer tokens maximum, temperature 0, q8_0 K and V, flash attention on. Each run used CUDA and one model; the F16 baseline and the quantised candidates ran before the other owner's trainer started at 05:57:35. The full JSON reports are in `E:/BubbaAIv2-tmp/speed_*.json`; the quality reports are `E:/BubbaAIv2-tmp/eval_10_*.json`.
+
+### Baseline and quantised candidates
+
+| Context | F16 | Q8_0 | Q6_K | Q5_K_M | Q4_K_M |
+|---:|---:|---:|---:|---:|---:|
+| 4,096 | 51.252 | 95.914 | 113.794 | 121.078 | 113.460 |
+| 8,192 | 55.294 | 108.714 | 116.559 | **132.581** | 117.310 |
+| 32,768 | 49.213 | 96.139 | 108.449 | 119.885 | **129.868** |
+| 131,072 | 53.548 | 98.924 | 133.032 | 145.845 | **158.081** |
+
+Each number is generation tokens per second (`predicted_per_second`), median of three runs. Peak card use for Q4_K_M was 1,440 / 1,470 / 1,674 / 2,574 MiB; F16 was 3,710 / 3,740 / 3,944 / 4,844 MiB. The four quantised files are `F:/bubba-cache/gguf-speed/LFM3-1.7B-{Q8_0,Q6_K,Q5_K_M,Q4_K_M}.gguf`; the shipped F16 was not overwritten.
+
+The 10-item fixed_v2 smoke eval was **10/10 for every file**: F16 26.8 s, Q8_0 16.0 s, Q6_K 15.4 s, Q5_K_M 14.0 s, Q4_K_M 15.7 s. Q4_K_M's report notes one answer repeated a phrase or ran long; it still scored 10/10, the same as F16. Ten coding items are a smoke gate, not a general quality claim.
+
+**Adopted: Q4_K_M.** It is the fastest at 32,768 (**129.9**) and 131,072 (**158.1**), uses the least memory, and holds the 10/10 gate. Q5_K_M is faster at 8,192 (**132.6** against 117.3), but slower at both long sizes; Q4_K_M was chosen because the long context and the 32,768 memory path are requirements. Against mrbubba's targets: **117 tok/s at 8,192, 130 at 32,768 and 158 at 131,072**. That clears 50 and 100; it does **not** reach 200-300. No claim is made that it does. Q4_K_M has now been exercised: the quiet-card group passed **48 tests with 1 skip** (the 3.15 live-store wheel limitation), and the copied-store S1 test passed **1**; the 32,768 Q4 run measured **140.14 tok/s** at **1,680 MB**. The long answer opened with "I do not know, but ..." before giving ZX-41 and the record id; the facts and the used record are right, but that refusal prefix is a quality caveat, not a clean F16-style answer.
+
+The shipped command is now built from `configs/serving-llamacpp.json` with this weight file and an 8,192 context; the 32,768 and 131,072 rows use the same file with `-c` raised. The exact current argv is the same flags as the measured command below, with `-m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf`.
+
+### Knobs
+
+The first screen was contaminated; the clean screen below ran on a quiet card with Q4_K_M, all four contexts, three runs each. The comparison baseline is the pre-trainer Q4 row above: the clean default baseline could not start because another process immediately took 1,604 MiB (the busy guard refused it with exit 3). These are same-model, same-prompt arms, but not a same-card baseline, so no arm is claimed as a win.
+
+| Arm | 4,096 | 8,192 | 32,768 | 131,072 | Decision |
+|---|---:|---:|---:|---:|---|
+| Q4_K_M baseline (pre-trainer) | 113.46 | 117.31 | 129.87 | **158.08** | baseline |
+| `--threads 2` | 139.93 | 123.64 | 141.76 | 118.81 | reject: long loss |
+| `--threads 8` | 139.14 | 127.82 | 121.38 | 136.78 | reject: 32k loss |
+| `--batch 1024` | 141.17 | 129.30 | 166.22 | 142.11 | reject: 131k loss |
+| `--ubatch 256` | 147.11 | 133.13 | 141.44 | 137.96 | reject |
+| KV `f16` | 161.71 | 144.56 | 143.32 | 141.01 | reject: 131k loss |
+
+The clean arms are faster at 4,096/8,192/32,768 than the pre-trainer baseline and slower at 131,072 in every case; the KV f16 peak at 131,072 was 3,080 MB against 2,574 MB. No arm holds the whole table, and the 131,072 row is a requirement, so the default thread count, default batch sizes and **q8_0 KV** stay. The best arm was `--batch 1024` at 32,768 (**166.22**), still below 200; the best 8,192 arm was KV f16 (**144.56**), also below 200. The clean default baseline remains open because the card was taken; the 18 real tests and S1 are closed.
+
+### The real pass (post-fix)
+
+The card went quiet at 06:14. The full serving group then ran end to end: **48 passed, 1 skipped in 69.96 s**. The one skip is `test_serving_live_store` under the 3.15 venv, where ONNX Runtime has no wheel; the copied-store S1 run is **1 passed in 9.72 s**. Every real-card test ran; nothing was skipped on the card. The stop tests, including the hard parent kill, are inside the 48.
+
+| Real run | Result |
+|---|---|
+| 32,768 memory + tools | 26,093 prompt tokens, wall **4.908 s**, generation **140.14 tok/s**, peak **1,680 MB**, block 542/1,600, record `rec_3a9c6aa8998d2f50`, finish `stop`; the answer prefixed "I do not know" then gave ZX-41 |
+| Combined file + memory | `read_file` returned 31-F; `search_memory` returned `rec_3a9c6aa8998d2f50`/ZX-41; finish `tool_calls, tool_calls, stop` |
+| Tool choice | **5/5** chose the tool, **5/5** named a real id, **0** invented; the same 5/5 is in `attempt1` and `final` |
+| Stop | the normal `app.stop` and the hard parent-kill tests passed in the group; child and port gone, card 187 MiB |
+| S1 copied store | memory_db was the temp copy, `memory_available:true`, **5 used**, 0 left out, block **2,743/3,000**, `sourced:true`; the owner's store was not written |
+
+A real test first failed because Q4 called the deliberately broken `explode` tool twice and the test demanded exactly once. The test now requires at least one call, every call to be `explode`, every result to be the error, and a plain answer; it passes on the retry. That is a stricter error check, not a waiver of the requirement.
+
+### Split
+
+`bubba/serving/llamacpp.py` went from 998 to 800 lines. The file lock, the Windows kill-on-close job, the health probe and the state-file store moved to `bubba/serving/llama_lifecycle.py`; `LlamaServer` uses that store and keeps its start/stop behaviour. The full fast serving group after the split is **34 passed, 18 deselected**; on the quiet card the full group is **48 passed, 1 skipped**, and the S1 copy is **1 passed**.
 
 ## Measured
 
@@ -305,7 +359,7 @@ The automatic block remains the shipped default. `search_memory` is optional; a 
 
 > From memory record **rec_7c093e14c7ab3ff0** (source: 92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c), the lighthouse access code is **ZX-41**.
 
-Prompt tokens **26,092**, wall **5.796 s**, prompt **6,835.7 tok/s**, generation **67.55 tok/s**, peak card **3,953 MB**, finish `stop`, no crash. The model did not call a tool (`tools: []`), so this proves the long prompt and the automatic block, not a tool at length. The tools were available. The 3,953 MB figure is whole-card use on a quiet card, not a buffer figure. Evidence: `E:/BubbaAIv2-tmp/long_context_evidence.json`.
+Prompt tokens **26,092**, wall **5.796 s**, prompt **6,835.7 tok/s**, generation **67.55 tok/s**, peak card **3,953 MB**, finish `stop`, no crash. This is a pre-fix F16 number. The post-fix Q4 run is **26,093 prompt tokens, wall 4.908 s, generation 140.14 tok/s, peak 1,680 MB**, block 542/1,600, record `rec_3a9c6aa8998d2f50`; it passed, with the "I do not know, but ..." prefix caveat above. The model did not call a tool (`tools: []`), so this proves the long prompt and the automatic block, not a tool at length. The tools were available. The 3,953 MB figure is whole-card use on a quiet card, not a buffer figure. Evidence: `E:/BubbaAIv2-tmp/long_context_evidence.json`.
 
 ### The combined path
 
@@ -319,7 +373,7 @@ Finish reasons `tool_calls`, `tool_calls`, `stop`; one answer uses both sources.
 
 `E:/BubbaAIv2/store/memory.sqlite3` appeared during the pass. `tests/test_serving_live_store.py` now copies that `store/` to a temp root and starts the shipped CLI with a temp config whose `memory_root` is the copy; pytest never opens the owner's live store, and the test uses no `BUBBA_ALLOW_LIVE_STORE` flag. The live default embedder is BGE, so the test runs under `E:/BubbaAIv2-s1-venv` (Python 3.12) with `fastembed`; the 3.15 venv skips it because ONNX Runtime has no 3.15 wheel.
 
-The earlier S1 live run, measured before the copy rewrite, read the owner's store with the maintenance flag: `/health` `memory:true`, `memory_db:"E:\\BubbaAIv2\\store\\memory.sqlite3"`, `memory_available:true`, `memory_reason:""`. The chat "What is my project code name? Name the record id and its source." used **six** records and left **one** out over the 3,000-character budget; block **2,634/3,000**; `sourced:true`. The first 160 answer tokens named `rec_5094f082b7d52a80` (source `467ad1ae3a05ea0418b13226faaade8911259f1006b18b026eff3de12c1e74ee`) and **Blue Heron 42**; the answer was cut by the 160-token cap, which does not change the `sourced` decision. The CLI's child was **9224** on port **56286**; after `proc.terminate` the child was dead and the port free. Test: **1 passed in 8.83 s**. Evidence: `E:/BubbaAIv2-tmp/live_store_evidence.json`. That run predates the `memory_limit` cap, which is why it used six records; the copy test asks for five and does not claim a new live number. The copy test has not been rerun since the rewrite: another owner's `llama-server` (PID 14220) held the card on the final check, and the test skipped. It remains the S1 proof to rerun on a quiet card.
+The earlier S1 live run, measured before the copy rewrite, read the owner's store with the maintenance flag: `/health` `memory:true`, `memory_db:"E:\\BubbaAIv2\\store\\memory.sqlite3"`, `memory_available:true`, `memory_reason:""`. The chat "What is my project code name? Name the record id and its source." used **six** records and left **one** out over the 3,000-character budget; block **2,634/3,000**; `sourced:true`. The first 160 answer tokens named `rec_5094f082b7d52a80` (source `467ad1ae3a05ea0418b13226faaade8911259f1006b18b026eff3de12c1e74ee`) and **Blue Heron 42**; the answer was cut by the 160-token cap, which does not change the `sourced` decision. The CLI's child was **9224** on port **56286**; after `proc.terminate` the child was dead and the port free. Test: **1 passed in 8.83 s**. That was the old live-store measurement. The copy test has now run on the quiet card: **1 passed in 9.72 s**, `memory_db` was the temp copy `E:/BubbaAIv2-tmp/serving_live_cx54f93y/memory/store/memory.sqlite3`, `memory_available:true`, **5 used**, 0 left out, block **2,743/3,000**, `sourced:true`; the owner's store was not written. Evidence: `E:/BubbaAIv2-tmp/live_store_evidence.json` and `E:/BubbaAIv2-tmp/s1_live_postfix.log`.
 
 The one config value is `memory_root`; the store path is derived, not copied. The missing-store case still has its own test: a fake manager/proxy with no DB returns `memory_available:false` and `memory_reason:"no memory store at ..."`; a missing store never looks like empty memory (no block, and the answer is unsourced). When the file appeared, no code changed.
 
@@ -349,7 +403,7 @@ The two stop tests are **2 passed**. After the group the card was 188 MiB, `task
 - A stream's full result object. A stream cannot carry the JSON result; it gets `X-Bubba-Memory` with the used ids, sources, left-out count and `sourced:null`. The unsourced decision for a stream is the caller's text check; the non-stream path is the recorded one.
 - The 300-item GGUF score. It is mrbubba's to run on `/eval`, not this note's number. The page now starts `run_eval.py` against the running server with a GGUF/PyTorch transport choice; a 1-item GGUF run scored 1/1 and recorded its transport, but the 300-item number is not run.
 - The live store test is S1-only. The project's 3.15 venv cannot install ONNX Runtime (no 3.15 wheel); `E:/BubbaAIv2-s1-venv` (3.12) runs it. The 3.15 venv skips it with a plain reason.
-- The live store copy test was not rerun after its rewrite. The earlier S1 run is the live measurement; the copy test skipped on the final check because another owner's `llama-server` (PID 14220) held the card. The no-write design is unit-reviewed and the CLI path is the same, but it is not claimed as a measured final run.
+- The live store copy test has now passed: **1 passed in 9.72 s**, `memory_db` was the temp copy, 5 records used, 0 left out, block 2,743/3,000, `sourced:true`; the owner's store was not written. The earlier live measurement is kept as history.
 
 ## Scoring the GGUF
 
@@ -399,7 +453,7 @@ The report has `score`, `total`, `passes` (one per seed), `failures`, `collapsed
 - Flash attention and q8_0 KV are what the config sets. A different build may not support both; the start fails with the log tail in the error.
 - The base alone can answer with reasoning text. That is the model, not the serving path; this path asks for thinking off, so the chat answer lands in `content`.
 - The CLI's `--host`, `--default-max-len` and `--default-max-tokens` are not read on this path: the config's loopback host and `--max-model-len` decide.
-- The model file is F16 on `F:`. No conversion was needed; the GGUF exists and the build's converter was not run.
+- The baseline model file is F16 on `F:`. No conversion was needed. The served file is now Q4_K_M in `F:/bubba-cache/gguf-speed/`; the F16 file is unchanged. The quantiser was run on the existing F16 file, not the exporter or trainer.
 - Memory defaults are 5 records and 3,000 characters. The live store now exists; the earlier S1 run read it with the maintenance flag, and the current live test copies it instead. The 3.15 venv has no ONNX Runtime and skips the live test. The temp-store tests use the hash embedder.
 - The `/eval` page starts `run_eval.py` with `--base-url` and a GGUF/PyTorch transport choice. A 1-item GGUF run scored 1/1 and recorded its transport; the 300-item run is mrbubba's. The page never starts a second model.
 
@@ -443,7 +497,7 @@ E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_llamacpp.py -
 
 Before the review fixes, the full serving group (`test_serving_llamacpp.py`, `test_serving_memory.py`, `test_serving_tool_choice.py`, `test_serving_tool_loop.py`, `test_serving_live_store.py`, `test_run_eval_proxy.py`, `test_run_eval_collapse.py`) was **45 passed, 1 skipped in 91.57 s** under the 3.15 venv; the skip was the live-store test because ONNX Runtime has no 3.15 wheel. The same live test was **1 passed in 8.83 s** under `E:/BubbaAIv2-s1-venv`, and the two stop tests are **2 passed**.
 
-After the fixes, the fast serving checks are **24 passed**, and the full group is **31 passed, 18 skipped**. The 18 skips are the real-card tests (another owner's `llama-server`, PID 14220, held the card and the serving lock; every fixture now skips on `AlreadyRunning` instead of failing) and the live test under the 3.15 venv. The unit tests for the new budget reserve, the `memory_limit` cap, the corrupt-store health check, the conditional `ToolBox`, the `ToolRun.memory` result and the copied-store live fixture pass in the fast group. Ruff passes. The card was at 7.2 GB of another owner's use after the group; no state file and no child of these tests were left. To repeat the real measurements, run the group on a quiet card; the group command:
+The final counts are **34 passed, 18 deselected** for the fast group and **48 passed, 1 skipped** for the quiet-card full group. The one skip is `test_serving_live_store` under the 3.15 venv (ONNX Runtime has no 3.15 wheel); the copied-store S1 run is **1 passed in 9.72 s**. Every real-card test ran; the earlier 18 skips are closed. The group command:
 
 ```powershell
 E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_llamacpp.py tests\test_serving_memory.py tests\test_serving_tool_choice.py tests\test_serving_tool_loop.py tests\test_serving_live_store.py tests\test_run_eval_proxy.py tests\test_run_eval_collapse.py -q

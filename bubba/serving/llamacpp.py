@@ -34,6 +34,7 @@ from typing import Any, Self
 from urllib.parse import urlparse
 
 from ..log import get_logger
+from .llama_lifecycle import ServerState, _FileLock, _KillOnCloseJob, _health_alive
 from .memory import MemoryReader, PreparedChat, prepare_chat
 
 LOG = get_logger("serving.llamacpp")
@@ -309,184 +310,6 @@ class LlamaCppConfig:
         return args
 
 
-class _FileLock:
-    """One exclusive lock held for the life of the process that took it.
-
-    The operating system drops it when the process dies, so a crash never
-    leaves a lock that blocks the next start.
-    """
-
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self._handle = None
-
-    def acquire(self) -> bool:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        handle = open(self.path, "a+b")  # noqa: SIM115 - the lock lives in this handle
-        if self.path.stat().st_size == 0:
-            handle.write(b"\0")
-            handle.flush()
-        handle.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:  # pragma: no cover - this project runs on Windows
-                import fcntl
-
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            handle.close()
-            return False
-        self._handle = handle
-        return True
-
-    def release(self) -> None:
-        handle, self._handle = self._handle, None
-        if handle is None:
-            return
-        try:
-            handle.seek(0)
-            if os.name == "nt":
-                import msvcrt
-
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:  # pragma: no cover
-                import fcntl
-
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-        except OSError:
-            pass
-        finally:
-            handle.close()
-
-
-def _health_alive(host: str, port: object) -> bool:
-    """Whether an earlier llama-server still answers on its recorded port.
-
-    A killed parent releases the lock but leaves the child. The state file is
-    only cleared once nothing answers there, so a crash cannot hide a model.
-    """
-
-    if not isinstance(port, int) or port <= 0:
-        return False
-    try:
-        with urllib.request.urlopen(f"http://{host}:{port}/health", timeout=1.5) as reply:
-            body = json.loads(reply.read().decode("utf-8"))
-        return str(body.get("status", "")).startswith(("ok", "loading"))
-    except urllib.error.HTTPError as exc:
-        try:
-            body = json.loads(exc.read().decode("utf-8"))
-        except (OSError, ValueError):
-            return False
-        return str(body.get("status", "")).startswith("loading")
-    except (urllib.error.URLError, OSError, ValueError):
-        return False
-
-
-class _KillOnCloseJob:
-    """A Windows job that kills the child when this process dies.
-
-    ``Popen.terminate`` on Windows calls TerminateProcess on the Python parent.
-    No ``finally`` runs, so a plain child becomes an orphan. A job with
-    KILL_ON_JOB_CLOSE has the kernel kill the child when the parent's handle
-    closes, including a hard kill. On other systems this is a no-op.
-    """
-
-    KILL_ON_JOB_CLOSE = 0x2000
-
-    def __init__(self) -> None:
-        self._handle: Any = None
-
-    def assign(self, pid: int) -> None:
-        if os.name != "nt":
-            return
-        import ctypes
-        from ctypes import wintypes
-
-        class Basic(ctypes.Structure):
-            _fields_ = [
-                ("PerProcessUserTimeLimit", ctypes.c_longlong),
-                ("PerJobUserTimeLimit", ctypes.c_longlong),
-                ("LimitFlags", wintypes.DWORD),
-                ("MinimumWorkingSetSize", ctypes.c_size_t),
-                ("MaximumWorkingSetSize", ctypes.c_size_t),
-                ("ActiveProcessLimit", wintypes.DWORD),
-                ("Affinity", ctypes.c_size_t),
-                ("PriorityClass", wintypes.DWORD),
-                ("SchedulingClass", wintypes.DWORD),
-            ]
-
-        class Io(ctypes.Structure):
-            _fields_ = [
-                ("ReadOperationCount", ctypes.c_ulonglong),
-                ("WriteOperationCount", ctypes.c_ulonglong),
-                ("OtherOperationCount", ctypes.c_ulonglong),
-                ("ReadTransferCount", ctypes.c_ulonglong),
-                ("WriteTransferCount", ctypes.c_ulonglong),
-                ("OtherTransferCount", ctypes.c_ulonglong),
-            ]
-
-        class Extended(ctypes.Structure):
-            _fields_ = [
-                ("BasicLimitInformation", Basic),
-                ("IoInfo", Io),
-                ("ProcessMemoryLimit", ctypes.c_size_t),
-                ("JobMemoryLimit", ctypes.c_size_t),
-                ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                ("PeakJobMemoryUsed", ctypes.c_size_t),
-            ]
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-        kernel32.OpenProcess.restype = wintypes.HANDLE
-        kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-        kernel32.SetInformationJobObject.argtypes = [
-            wintypes.HANDLE,
-            ctypes.c_int,
-            ctypes.c_void_p,
-            wintypes.DWORD,
-        ]
-        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        handle = kernel32.CreateJobObjectW(None, None)
-        if not handle:
-            LOG.warning("could not create the kill-on-close job: %s", ctypes.get_last_error())
-            return
-        info = Extended()
-        info.BasicLimitInformation.LimitFlags = self.KILL_ON_JOB_CLOSE
-        if not kernel32.SetInformationJobObject(
-            handle, 9, ctypes.byref(info), ctypes.sizeof(info)
-        ):
-            LOG.warning("could not set the kill-on-close job: %s", ctypes.get_last_error())
-            kernel32.CloseHandle(handle)
-            return
-        process_handle = kernel32.OpenProcess(0x0101, False, int(pid))
-        if not process_handle:
-            LOG.warning("could not open the child for the job: %s", ctypes.get_last_error())
-            kernel32.CloseHandle(handle)
-            return
-        try:
-            if not kernel32.AssignProcessToJobObject(handle, process_handle):
-                LOG.warning("could not put the child in the job: %s", ctypes.get_last_error())
-                kernel32.CloseHandle(handle)
-                return
-        finally:
-            kernel32.CloseHandle(process_handle)
-        self._handle = handle
-
-    def close(self) -> None:
-        if self._handle is None:
-            return
-        import ctypes
-        from ctypes import wintypes
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        kernel32.CloseHandle(self._handle)
-        self._handle = None
-
-
 class LlamaServer:
     """One llama-server child, its health gate and its state file."""
 
@@ -502,9 +325,21 @@ class LlamaServer:
         self.load_seconds: float | None = None
         self._lock: _FileLock | None = None
         self._log = None
-        self.state_path = RUNTIME / "server.json"
-        self.lock_path = RUNTIME / "server.lock"
-        self.log_path = RUNTIME / "llama-server.log"
+        self.store = ServerState(RUNTIME)
+
+    # Compatibility for the older measurement harness, which reads these
+    # names. The store is the one owner of the paths.
+    @property
+    def state_path(self) -> Path:
+        return self.store.path
+
+    @property
+    def lock_path(self) -> Path:
+        return self.store.lock_path
+
+    @property
+    def log_path(self) -> Path:
+        return self.store.log_path
 
     # -- state --------------------------------------------------------------
 
@@ -512,12 +347,7 @@ class LlamaServer:
     def current() -> dict[str, Any] | None:
         """The state file of a running (or crashed) server, if one exists."""
 
-        path = RUNTIME / "server.json"
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return data if isinstance(data, dict) else None
+        return ServerState(RUNTIME).current()
 
     def state(self) -> dict[str, Any]:
         return {
@@ -535,7 +365,7 @@ class LlamaServer:
             "cache_type_k": self.config.cache_type_k,
             "cache_type_v": self.config.cache_type_v,
             "flash_attn": self.config.flash_attn,
-            "log": str(self.log_path),
+            "log": str(self.store.log_path),
         }
 
     def is_running(self) -> bool:
@@ -544,17 +374,10 @@ class LlamaServer:
     # -- start and stop -----------------------------------------------------
 
     def _write_state(self) -> None:
-        self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.state_path.with_suffix(".json.tmp")
-        temp.write_text(json.dumps(self.state(), indent=2) + "\n", encoding="utf-8")
-        temp.replace(self.state_path)
+        self.store.write(self.state())
 
     def _tail(self, lines: int = 25) -> str:
-        try:
-            rows = self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            return ""
-        return "\n".join(rows[-lines:])
+        return self.store.tail(lines)
 
     def start(self) -> dict[str, Any]:
         """Start the child and wait for /health. Raises on any refusal."""
@@ -565,7 +388,7 @@ class LlamaServer:
                 "stop it before a second start"
             )
         RUNTIME.mkdir(parents=True, exist_ok=True)
-        self._lock = _FileLock(self.lock_path)
+        self._lock = _FileLock(self.store.lock_path)
         if not self._lock.acquire():
             other = self.current() or {}
             raise AlreadyRunning(
@@ -585,15 +408,12 @@ class LlamaServer:
                 f"`taskkill /PID {previous.get('pid')}` and start again."
             )
         if previous:
-            try:
-                self.state_path.unlink()
-            except OSError:
-                pass
+            self.store.clear()
         try:
             self.port = self.requested_port or free_port(self.config.host)
             self.command = self.config.command(self.context, port=self.port)
             self.started_at = _now()
-            self._log = open(self.log_path, "ab")  # noqa: SIM115 - the child writes here
+            self._log = open(self.store.log_path, "ab")  # noqa: SIM115 - the child writes here
             header = f"\n# {self.started_at} command: {' '.join(self.command)}\n"
             self._log.write(header.encode("utf-8"))
             self._log.flush()
@@ -671,11 +491,7 @@ class LlamaServer:
         lock, self._lock = self._lock, None
         if lock is not None:
             lock.release()
-        try:
-            if self.state_path.is_file():
-                self.state_path.unlink()
-        except OSError:
-            pass
+        self.store.clear()
 
     def stop(self) -> None:
         """Stop the child and drop the lock. Safe to call twice."""
@@ -697,6 +513,67 @@ class LlamaServer:
                 return json.loads(reply.read().decode("utf-8"))
         except (urllib.error.URLError, OSError, ValueError) as exc:
             return {"status": "down", "reason": f"{type(exc).__name__}: {exc}"}
+
+
+def _pid_alive(pid: int) -> bool:
+    result = subprocess.run(
+        ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    return str(pid) in result.stdout and "No tasks" not in result.stdout
+
+
+def card_busy() -> tuple[bool, str]:
+    """Whether another model or a training run is using the card.
+
+    A second model must never be stacked, even when its process is not named
+    ``llama-server.exe``. The card-wide used figure catches another owner's
+    trainer, which has no state file and no serving pid.
+    """
+
+    pids: list[int] = []
+    state = LlamaServer.current() or {}
+    try:
+        state_pid = int(state.get("pid") or 0)
+    except (TypeError, ValueError):
+        state_pid = 0
+    if state_pid and _pid_alive(state_pid):
+        pids.append(state_pid)
+    result = subprocess.run(
+        ["tasklist", "/FI", "IMAGENAME eq llama-server.exe", "/FO", "CSV", "/NH"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    for row in result.stdout.splitlines():
+        cells = [cell.strip().strip('"') for cell in row.split('","')]
+        if cells and cells[0].strip('"') == "llama-server.exe" and len(cells) > 1:
+            try:
+                pid = int(cells[1])
+            except ValueError:
+                continue
+            if pid not in pids:
+                pids.append(pid)
+    if pids:
+        return True, "llama-server on the card: pid " + ", ".join(str(pid) for pid in pids)
+    try:
+        used = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        used_mb = int(used.stdout.strip().splitlines()[0])
+    except (OSError, ValueError, IndexError):
+        used_mb = 0
+    if used_mb > 600:
+        return True, f"GPU has {used_mb} MiB used by another process; wait for it"
+    return False, ""
 
 
 class LlamaCppProxy(ThreadingHTTPServer):

@@ -1,8 +1,8 @@
 {
-  "note": "The llama.cpp serving engine. bubba/serving/llamacpp.py builds the command from every flag and limit below; nothing in the code hard-codes one. The exe, the GGUF and the template are the only machine paths. Temp, logs and state go under E:/BubbaAIv2/.cache/llamacpp by code.",
+  "note": "The llama.cpp serving engine. bubba/serving/llamacpp.py builds the command from every flag and limit below; nothing in the code hard-codes one. The exe, the GGUF and the template are the only machine paths. Temp, logs and state go under E:/BubbaAIv2/.cache/llamacpp by code. The served GGUF is Q4_K_M: it scored 10/10 on the 10-item fixed_v2 smoke eval, equal to F16, at 117/130/158 generation tok/s for 8,192/32,768/131,072 context on 2026-12-12.",
   "engine": "llamacpp",
   "exe": "E:/BubbaAI/tools/llama-b13132-cuda12/llama-server.exe",
-  "gguf": "F:/bubba-cache/lfm3/LFM3-1.7B-F16.gguf",
+  "gguf": "F:/bubba-cache/gguf-speed/LFM3-1.7B-Q4_K_M.gguf",
   "chat_template_file": "F:/bubba-cache/lfm3/chat_template.jinja",
   "alias": "lfm3",
   "model_name": "LFM3 1.7B",

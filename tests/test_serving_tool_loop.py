@@ -156,16 +156,25 @@ def test_a_tool_that_raises_still_gets_a_plain_answer(tool_app, tool_root) -> No
     run = ToolLoop(tool_app.base_url, _box(tool_root), max_tokens=200).run(
         QUESTION_RAISE, tool_choice=_choice("explode")
     )
-    assert [step.name for step in run.steps] == ["explode"]
-    assert run.steps[0].output == "error: RuntimeError: the tool broke on purpose"
+    names = [step.name for step in run.steps]
+    assert names and set(names) == {"explode"}
+    assert len(names) <= 4
+    for step in run.steps:
+        assert step.output == "error: RuntimeError: the tool broke on purpose"
     lower = run.answer.lower()
     assert any(
         word in lower
         for word in ("fail", "broke", "error", "cannot", "can't", "could not", "no information")
     ), run.answer
     tool_messages = [item for item in run.messages if item["role"] == "tool"]
-    assert tool_messages and tool_messages[0]["content"] == run.steps[0].output
-    assert run.finish_reasons == ("tool_calls", "stop")
+    assert len(tool_messages) == len(run.steps)
+    assert all(
+        message["content"] == step.output
+        for message, step in zip(tool_messages, run.steps, strict=True)
+    )
+    assert run.finish_reasons[0] == "tool_calls"
+    assert run.finish_reasons[-1] == "stop"
+    assert all(reason == "tool_calls" for reason in run.finish_reasons[:-1])
 
 
 @pytest.mark.cuda

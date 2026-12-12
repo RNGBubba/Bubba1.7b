@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from bubba.serving.llamacpp import DEFAULT_CONFIG, LlamaCppConfig, LlamaServer
+from bubba.serving.llamacpp import DEFAULT_CONFIG, LlamaCppConfig, card_busy
 
 
 def engine_present() -> bool:
@@ -90,32 +90,19 @@ def port_free(host: str, port: int) -> bool:
 
 
 def serving_busy() -> bool:
-    """True when any llama-server is on the card, ours or another owner's.
+    """True when a model or a training run is using the card.
 
-    The tests must not kill another owner's process and must not start a second
-    model. A stale state file alone is not busy: the next start clears it.
+    One shared check sees another owner's llama-server, a live state pid and a
+    card that another process already fills. The tests must not kill another
+    owner's process and must not start a second model.
     """
 
-    state = LlamaServer.current() or {}
-    try:
-        pid = int(state.get("pid") or 0)
-    except (TypeError, ValueError):
-        pid = 0
-    if pid and pid_alive(pid):
-        return True
-    result = subprocess.run(
-        ["tasklist", "/FI", "IMAGENAME eq llama-server.exe", "/FO", "CSV", "/NH"],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    return "llama-server.exe" in result.stdout
+    return card_busy()[0]
 
 
 def require_free_card() -> None:
     if serving_busy():
-        pytest.skip("another llama-server is on the card; wait or use the fake server")
+        pytest.skip("another model or training run is on the card; wait or use the fake server")
 
 
 def fake_server(
