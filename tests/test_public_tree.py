@@ -12,14 +12,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# These two proof files carry a Windows home path in a temp path. They are at
-# HEAD in commits 420a8d4 and 4bdd454; removing them from history is mrbubba's
-# decision. A new file with a home path fails this test.
-KNOWN_OPEN = {
-    "data/eval/memory/live_capacity.json",
-    "data/eval/memory/live_turn_proof.json",
-}
-
 BANNED = {
     ".gguf",
     ".safetensors",
@@ -74,8 +66,6 @@ def test_no_env_file_is_tracked():
 def test_no_home_path_in_tracked_text():
     hits = []
     for path in tracked():
-        if path in KNOWN_OPEN:
-            continue
         try:
             text = (ROOT / path).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
