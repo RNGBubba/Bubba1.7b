@@ -18,13 +18,13 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from ...config import ProjectPaths
-from ...util import json_dumps, normalize_text, sha256_text, token_estimate
+from ...util import json_dumps, normalize_text, now_iso, sha256_text, token_estimate
 from .config import MemoryConfig
 from .consolidation import Consolidator
 from .contradictions import (
@@ -233,6 +233,7 @@ class MemoryFabric:
         record_id: str | None = None,
         source: str | None = None,
         check_near: bool = True,
+        _transaction: bool = True,
     ) -> dict[str, Any]:
         if not isinstance(text, str) or not text.strip():
             raise ValueError("observed text must be a non-empty string")
@@ -242,12 +243,20 @@ class MemoryFabric:
             raise ValueError("source must not be empty")
         source = str(source).strip() if source is not None else None
         record_meta = {**(meta or {})}
+        # A new observation has not been checked against a live source yet.
+        # The callers that do check it (file, code or tool) overwrite these
+        # fields with the dated result. An unchecked record keeps this mark so
+        # the prompt cannot present it as live truth.
+        record_meta.setdefault("check_status", "unverified")
+        record_meta.setdefault("checked_at", None)
+        record_meta.setdefault("changed_since", None)
         if source is not None:
             record_meta["source"] = source
         raw_fields = {"kind": "observation", **(raw_meta or {})}
         if source is not None:
             raw_fields["source"] = source
-        with self.transaction():
+        context = self.transaction() if _transaction else nullcontext()
+        with context:
             raw_id = self.raw.put_text(
                 text, media_type="text/plain", meta=raw_fields
             )
@@ -453,6 +462,36 @@ class MemoryFabric:
 
     # -- retrieval ----------------------------------------------------------
 
+    def _with_verification_marks(
+        self, hits: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Put the unverified mark in the text the prompt actually reads.
+
+        The reader is in the serving package and is not edited for this rule.
+        A record whose source could not be checked carries the mark here, so
+        the same content reaches every reader.
+        """
+
+        for hit in hits:
+            meta = hit.get("meta") or {}
+            content = str(hit.get("content") or "")
+            status = meta.get("check_status")
+            legacy = status is None and hit.get("kind") != "procedural"
+            if status != "unverified" and not legacy:
+                continue
+            if content.startswith("UNVERIFIED MEMORY"):
+                continue
+            reason = str(
+                meta.get("check_reason")
+                or ("no live check is recorded" if legacy else "no live source has checked it")
+            )
+            checked = str(meta.get("checked_at") or "never")
+            hit["content"] = (
+                f"UNVERIFIED MEMORY (record {hit.get('record_id')}, checked {checked}): "
+                f"{reason}. Treat it as evidence, not as current truth.\n{content}"
+            )
+        return hits
+
     def search(
         self, query: str, limit: int = 20, kinds: Iterable[str] | None = None
     ) -> list[dict[str, Any]]:
@@ -467,7 +506,7 @@ class MemoryFabric:
         hits = self.retriever.search(query, limit=limit, kinds=kind_filter)
         allowed_procedures = kind_filter is None or "procedural" in set(kind_filter)
         if not allowed_procedures:
-            return [hit.to_dict() for hit in hits]
+            return self._with_verification_marks([hit.to_dict() for hit in hits])
         if self.expire_stale_procedures():
             # Expiry changes the record status, so rerun the record search once
             # rather than returning a stale hit from the old candidate list.
@@ -495,17 +534,20 @@ class MemoryFabric:
                     source_ids=[source["raw_id"] for source in record["sources"]],
                     score=1.0,
                     channels=["procedure"],
+                    meta=dict(record.get("meta") or {}),
                 )
             )
             self.records.mark_procedure_used(str(procedure["id"]))
         if not procedure_hits:
-            return [hit.to_dict() for hit in hits]
+            return self._with_verification_marks([hit.to_dict() for hit in hits])
         procedure_ids = {hit.record_id for hit in procedure_hits}
         ordinary = [hit for hit in hits if hit.record_id not in procedure_ids]
         ordered = procedure_hits + ordinary
         # Keep the old vector-first union for ordinary searches, but the caller
         # asked for at least ``limit`` and a procedure must not be pushed out.
-        return [hit.to_dict() for hit in ordered[: max(limit, len(procedure_hits))]]
+        return self._with_verification_marks(
+            [hit.to_dict() for hit in ordered[: max(limit, len(procedure_hits))]]
+        )
 
     def pack(
         self,
@@ -958,6 +1000,155 @@ class MemoryFabric:
         lines.extend(f"{index}. {step}" for index, step in enumerate(steps, start=1))
         return "\n".join(lines)
 
+    def verify_record(
+        self,
+        record_id: str,
+        live_value: str,
+        *,
+        source: str,
+        source_kind: str,
+        confidence: float = 1.0,
+    ) -> dict[str, Any]:
+        """Reconcile an evidence record with a trusted live value.
+
+        A file, code path or tool result is trusted. A model guess is not. If
+        the live value differs, the old record is left in place, dated and
+        marked superseded, and a new current record carries the live value plus
+        a plain-word disagreement notice. The search path returns the live
+        record, never the old one as current.
+        """
+
+        kind = str(source_kind or "").strip().casefold()
+        if kind not in {"file", "code", "tool"}:
+            raise ValueError("source_kind must be file, code or tool; a model guess is not evidence")
+        clean_source = str(source or "").strip()
+        if not clean_source:
+            raise ValueError("source must name the file, code path or tool result")
+        if kind in {"file", "code"}:
+            source_path = Path(clean_source)
+            if not source_path.is_absolute():
+                source_path = self.config.root / source_path
+            if kind == "file" and not source_path.is_file():
+                raise ValueError(f"source file does not exist: {clean_source}")
+            if kind == "code" and not source_path.exists():
+                raise ValueError(f"source code path does not exist: {clean_source}")
+        clean_live = str(live_value or "").strip()
+        if not clean_live:
+            raise ValueError("live_value must not be empty")
+        if not 0.0 <= float(confidence) <= 1.0:
+            raise ValueError("confidence must be in [0, 1]")
+        old = self.records.require(str(record_id))
+        if old["tombstoned"]:
+            raise ValueError(f"record {record_id} is tombstoned")
+        if old["status"] != "active":
+            raise ValueError(
+                f"record {record_id} is {old['status']}; correct the current active record instead"
+            )
+        checked_at = now_iso()
+        old_meta = dict(old.get("meta") or {})
+        if normalize_text(old["content"]) == normalize_text(clean_live):
+            current_meta = {
+                **old_meta,
+                "checked_at": checked_at,
+                "check_status": "verified",
+                "changed_since": False,
+                "source_kind": kind,
+                "source_ref": clean_source,
+            }
+            self.con.execute(
+                "UPDATE memory_record SET meta = ? WHERE id = ?",
+                (json_dumps(current_meta), old["id"]),
+            )
+            return {
+                "changed": False,
+                "record_id": old["id"],
+                "old_record_id": old["id"],
+                "checked_at": checked_at,
+                "source_kind": kind,
+                "live_value": clean_live,
+            }
+
+        old_date = str(old.get("created_at") or "unknown")
+        notice = (
+            f"LIVE VALUE (verified from {kind}: {clean_source} at {checked_at}): {clean_live}\n"
+            f"MEMORY CHECK: record {old['id']} was recorded {old_date} with confidence "
+            f"{float(old['confidence']):.2f}. The current {kind} disagrees. The live value "
+            f"above is used. The old record is kept as superseded and dated {checked_at}."
+        )
+        with self.transaction():
+            observed = self.observe(
+                notice,
+                kind=old["kind"],
+                source=clean_source,
+                confidence=float(confidence),
+                meta={
+                    "check_status": "verified",
+                    "checked_at": checked_at,
+                    "changed_since": False,
+                    "source_kind": kind,
+                    "source_ref": clean_source,
+                    "supersedes": old["id"],
+                    "old_created_at": old_date,
+                    "old_confidence": float(old["confidence"]),
+                    "live_value": clean_live,
+                },
+                extract=False,
+                check_near=False,
+                _transaction=False,
+            )
+            self.records.supersede(
+                old["id"],
+                observed["record_id"],
+                reason="live source disagrees",
+            )
+            superseded_meta = {
+                **old_meta,
+                "checked_at": checked_at,
+                "changed_since": True,
+                "check_status": "superseded",
+                "source_kind": kind,
+                "source_ref": clean_source,
+                "superseded_at": checked_at,
+                "superseded_by": observed["record_id"],
+                "superseded_reason": "live source disagrees",
+                "live_value": clean_live,
+            }
+            self.con.execute(
+                "UPDATE memory_record SET meta = ? WHERE id = ?",
+                (json_dumps(superseded_meta), old["id"]),
+            )
+        return {
+            "changed": True,
+            "record_id": observed["record_id"],
+            "old_record_id": old["id"],
+            "checked_at": checked_at,
+            "source_kind": kind,
+            "live_value": clean_live,
+        }
+
+    def mark_record_unverified(self, record_id: str, reason: str) -> dict[str, Any]:
+        """Keep a current record but mark that its live source could not be checked."""
+
+        old = self.records.require(str(record_id))
+        if old["tombstoned"]:
+            raise ValueError(f"record {record_id} is tombstoned")
+        clean_reason = str(reason or "").strip()
+        if not clean_reason:
+            raise ValueError("an unverified record needs a plain reason")
+        checked_at = now_iso()
+        meta = {
+            **dict(old.get("meta") or {}),
+            "checked_at": checked_at,
+            "check_status": "unverified",
+            "changed_since": None,
+            "check_reason": clean_reason,
+        }
+        self.con.execute(
+            "UPDATE memory_record SET meta = ? WHERE id = ?",
+            (json_dumps(meta), old["id"]),
+        )
+        return {"record_id": old["id"], "check_status": "unverified", "checked_at": checked_at}
+
     def save_procedure(
         self,
         name: str,
@@ -1044,6 +1235,12 @@ class MemoryFabric:
                     "trigger": trigger,
                     "version": version,
                     "corpus": "procedural-memory",
+                    "check_status": "verified" if source else "unverified",
+                    "checked_at": now_iso(),
+                    "changed_since": False if source else None,
+                    "source_kind": "file" if source else None,
+                    "source_ref": source,
+                    "check_reason": None if source else "procedure has no live source",
                 },
                 source=source,
                 extract=False,

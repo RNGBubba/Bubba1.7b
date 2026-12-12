@@ -141,7 +141,7 @@ The used record is `rec_367e229dab420b31`, kind `procedural`, score **1.0**, 748
 
 1. **The reader is exact.** A trigger or name match finds a procedure; a paraphrase that names neither does not. A semantic matcher is not built.
 2. **Staleness runs on the read path.** `expire_stale_procedures` marks old rows when the reader or a caller asks; there is no background scheduler. The threshold is 90 days in `configs/memory.json` and `configs/memory-real.json`.
-3. **The live store now has 223 active records.** The old S5 note and some site text still say 222 because they describe the store before this write; this note records the current count.
+3. **At this S6 pass the live store had 223 active records.** The old S5 note and some site text still say 222 because they describe the store before this write. S8 later added the honesty correction pair and the live count is **224 active**; see [[S8 Memory Honesty 2026-12-12]].
 4. **No site delete control.** The memory side accepts `confirm=True`; the site confirm dialog remains the site owner's item.
 5. **The old `E:/BubbaAI/store` copy** still waits for mrbubba.
 

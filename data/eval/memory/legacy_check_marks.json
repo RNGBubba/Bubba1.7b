@@ -1,0 +1,39 @@
+{
+  "ok": true,
+  "date": "2026-12-12",
+  "backup": "E:\\BubbaAIv2\\.cache\\honesty-backup\\20261212-131336",
+  "verify": {
+    "database": "E:\\BubbaAIv2\\.cache\\honesty-backup\\20261212-131336\\memory.sqlite3",
+    "ok": true,
+    "result": "ok",
+    "tables": {
+      "assertion": 39,
+      "contradiction": 0,
+      "doc": 227,
+      "evidence_pack": 86,
+      "graph_alias": 0,
+      "graph_edge": 36,
+      "graph_edge_source": 0,
+      "graph_node": 41,
+      "lexical": 227,
+      "lexical_config": 1,
+      "lexical_data": 30,
+      "lexical_docsize": 227,
+      "lexical_idx": 28,
+      "memory_record": 228,
+      "meta": 1,
+      "pass_run": 10,
+      "procedure": 1,
+      "raw_blob": 220,
+      "record_revision": 233,
+      "record_signature": 227,
+      "record_source": 260,
+      "session": 1,
+      "vector_entry": 449,
+      "working_slot": 0
+    },
+    "problems": []
+  },
+  "unverified_marked": 222,
+  "procedures_verified": 1
+}

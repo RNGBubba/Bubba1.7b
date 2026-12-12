@@ -18,6 +18,8 @@ One record per turn, file read, tool result or decision. Append only. Each recor
 
 The record's detail is enough to answer "when did we decide this" and "which file did that come from".
 
+A record now also carries what it is worth: `source_kind` (file, code or tool), `checked_at`, the record's confidence, `check_status` and `changed_since`. A new observation is `unverified` until a trusted source checks it. `verify_record` accepts a file, code path or tool result; a model guess is refused. An unchanged check records the new date without a new version. A changed value creates a dated correction, keeps the old record as `superseded`, and puts `LIVE VALUE` and `MEMORY CHECK` in the current text. Search prefixes an unchecked record with `UNVERIFIED MEMORY`. See [[S8 Memory Honesty 2026-12-12]].
+
 ## Semantic memory
 
 Two tables:

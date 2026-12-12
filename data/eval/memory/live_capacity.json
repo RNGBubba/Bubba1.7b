@@ -1,0 +1,92 @@
+{
+  "ok": true,
+  "date": "2026-12-12",
+  "ran_at": "2026-12-12T19:01:16Z",
+  "store": "E:\\BubbaAIv2\\store",
+  "source": "live store snapshot; the live database was opened read-only",
+  "snapshot_counts": {
+    "active_records": 223,
+    "all_records": 224,
+    "bge_rows": 223,
+    "procedures": 1
+  },
+  "copy_counts": {
+    "active_records": 223,
+    "all_records": 224,
+    "bge_rows": 223,
+    "procedures": 1
+  },
+  "backup": {
+    "database": "<temp>\\bubba-live-capacity-9tcsikft\\live-snapshot\\memory.sqlite3",
+    "bytes": 3096576,
+    "verify": {
+      "database": "<temp>\\bubba-live-capacity-9tcsikft\\live-snapshot\\memory.sqlite3",
+      "ok": true,
+      "result": "ok",
+      "tables": {
+        "assertion": 39,
+        "contradiction": 0,
+        "doc": 223,
+        "evidence_pack": 86,
+        "graph_alias": 0,
+        "graph_edge": 36,
+        "graph_edge_source": 0,
+        "graph_node": 41,
+        "lexical": 223,
+        "lexical_config": 1,
+        "lexical_data": 26,
+        "lexical_docsize": 223,
+        "lexical_idx": 24,
+        "memory_record": 224,
+        "meta": 1,
+        "pass_run": 10,
+        "procedure": 1,
+        "raw_blob": 216,
+        "record_revision": 225,
+        "record_signature": 223,
+        "record_source": 256,
+        "session": 1,
+        "vector_entry": 445,
+        "working_slot": 0
+      },
+      "problems": []
+    }
+  },
+  "measurement": {
+    "target": 223,
+    "before_adds": {
+      "ok": true,
+      "store": "<temp>\\bubba-live-capacity-9tcsikft\\measured-store",
+      "db": "<temp>\\bubba-live-capacity-9tcsikft\\measured-store\\memory.sqlite3",
+      "serving_root": "<temp>\\bubba-live-capacity-9tcsikft",
+      "records": 223,
+      "store_bytes": 5554822,
+      "ingest_seconds": null,
+      "source": "copy of the built real store"
+    },
+    "search_ms": {
+      "count": 40,
+      "median": 9.9,
+      "p95": 11.816,
+      "total": 403.65
+    },
+    "add_ms": {
+      "count": 50,
+      "median": 23.877,
+      "p95": 43.643
+    },
+    "after_adds": {
+      "active_records": 273,
+      "all_records": 274,
+      "bge_rows": 273,
+      "all_vector_rows": 495
+    },
+    "adds": 50,
+    "held_out_scanned": 50,
+    "warmup": "three document encodes and three searches before timing"
+  },
+  "search_record_count": 223,
+  "add_record_count": 223,
+  "after_add_record_count": 273,
+  "embedder": "bge-small-en-v1.5 on CPU; CUDA_VISIBLE_DEVICES is empty"
+}

@@ -327,7 +327,8 @@ def measure_store(
         counts = {
             "active_records": int(
                 fabric.con.execute(
-                    "SELECT COUNT(*) FROM memory_record WHERE tombstoned = 0"
+                    "SELECT COUNT(*) FROM memory_record "
+                    "WHERE tombstoned = 0 AND status = 'active'"
                 ).fetchone()[0]
             ),
             "all_records": int(

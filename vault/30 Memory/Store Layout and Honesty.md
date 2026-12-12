@@ -27,9 +27,15 @@ inbox/                  files to ingest
 reports/                generated reports
 ```
 
-Measured 2026-12-12: `store/` exists in the new folder with the live **223-active-record BGE store** (224 `memory_record` rows including one tombstone, 223 BGE rows, one procedure); `inbox/` and `reports/` exist but hold no memory data. The old `E:/BubbaAI/store` copy still exists and is not written by v2. The one live path value is `memory_root` in `configs/serving-llamacpp.json`; `MemoryReader` appends `store/memory.sqlite3`.
+Measured 2026-12-12 after S8: `store/` exists in the new folder with the live **224-active-record BGE store** (228 `memory_record` rows: 224 active, three superseded, one tombstone; 227 BGE rows; one procedure); `inbox/` and `reports/` exist but hold no memory data. The old `E:/BubbaAI/store` copy still exists and is not written by v2. The one live path value is `memory_root` in `configs/serving-llamacpp.json`; `MemoryReader` appends `store/memory.sqlite3`.
 
 The separate real content store has the same layout under `E:/BubbaAIv2/real-store/store/`; its config is `configs/memory-real.json` (`store_dir: "real-store/store"`). S7 rebuilt it with the adopted **256/32** chunk rule from one frozen source snapshot: **6,103** records and 6,103 BGE rows (**34,933,325** bytes) with the same database, raw and vector layout. It is not the live 223 store and no serving config points at it. See [[S7 Chunk Rule 2026-12-12]].
+
+## Records are evidence, not truth
+
+The live value wins. `MemoryFabric.verify_record(record_id, live_value, source=..., source_kind=...)` accepts only a **file**, **code** path or **tool** result; `source_kind="model"` raises `ValueError` and writes nothing. If the live value matches, the record keeps its content and gets a new `checked_at`, `check_status="verified"` and `changed_since=false`. If it differs, the old record keeps its exact text, gets `status="superseded"` and a dated `superseded_at`, and a new current record carries the live value. The new text names the old record id and states in plain words that the current source disagrees. This is the text the serving reader already passes to the prompt; serving code was not edited. A record that cannot be checked keeps `check_status="unverified"` and is prefixed **UNVERIFIED MEMORY** by `MemoryFabric.search`.
+
+The live proof on 2026-12-12 wrote the S4 222 claim as a real record, used it as the old value, and used the current README 224 line as the fresh file; the first correction at 223 was kept and then corrected to 224 when the proof's own write changed the count. The old 222 claim record is `rec_4e311a196777c945` (written for the proof; superseded and kept); the 223 correction `rec_f68ad25bb2c918d5` and the long 224 correction `rec_466b43e2c0fea544` are also kept and superseded, and the current concise 224 record is `rec_351a96cd3f36a5f9`. The active count went 223 → 224. The answer prompt contained `LIVE VALUE`, `MEMORY CHECK` and the old id. See [[S8 Memory Honesty 2026-12-12]].
 
 ## The guard
 

@@ -1,0 +1,201 @@
+{
+  "ok": true,
+  "date": "2026-12-12",
+  "ran_at": "2026-12-12T19:08:15Z",
+  "store": "E:\\BubbaAIv2\\store\\memory.sqlite3",
+  "backup": {
+    "target": "E:\\BubbaAIv2\\.cache\\honesty-backup\\20261212-130813",
+    "database": "E:\\BubbaAIv2\\.cache\\honesty-backup\\20261212-130813\\memory.sqlite3",
+    "bytes": 3149824,
+    "verify": {
+      "database": "E:\\BubbaAIv2\\.cache\\honesty-backup\\20261212-130813\\memory.sqlite3",
+      "ok": true,
+      "result": "ok",
+      "tables": {
+        "assertion": 39,
+        "contradiction": 0,
+        "doc": 227,
+        "evidence_pack": 86,
+        "graph_alias": 0,
+        "graph_edge": 36,
+        "graph_edge_source": 0,
+        "graph_node": 41,
+        "lexical": 227,
+        "lexical_config": 1,
+        "lexical_data": 30,
+        "lexical_docsize": 227,
+        "lexical_idx": 28,
+        "memory_record": 228,
+        "meta": 1,
+        "pass_run": 10,
+        "procedure": 1,
+        "raw_blob": 220,
+        "record_revision": 233,
+        "record_signature": 227,
+        "record_source": 260,
+        "session": 1,
+        "vector_entry": 449,
+        "working_slot": 0
+      },
+      "problems": []
+    }
+  },
+  "old_source": "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+  "old_text": "The live store has 222 active records and 222 BGE rows.",
+  "fresh_source": "README.md",
+  "fresh_value": "The live store has 224 active records and one current procedure.",
+  "fresh_line": "The live store is **`E:/BubbaAIv2/store/memory.sqlite3`**; the BGE shard is beside it at `store/vectors/bge-small-en-v1.5/vectors.f32`. The one config value that names it is `memory_root` in `configs/serving-llamacpp.json`; the memory reader appends `store/memory.sqlite3`. BGE is the live embedder, set by `configs/memory.json`; `vector_first` is the live fusion rule. The live store has **224 active records, 227 BGE rows and one current procedure**; `memory_record` has **228 rows: 224 active, three superseded and one tombstone**, and the old hash arm still has 222 rows. A record is evidence, not truth: the file, code or tool result wins. The S4 222 record (`rec_4e311a196777c945`) was corrected to 223 and then to the current 224; the old records are kept and dated, and the current record (`rec_351a96cd3f36a5f9`) says in plain words that an older record disagrees. The capacity run on the 223-record live snapshot measured **50 adds: 23.877 ms median / 43.643 ms p95** and **40 searches: 9.900 ms median / 11.816 ms p95**; the S5 96/16 table is historical. Details: [S8](vault/30%20Memory/S8%20Memory%20Honesty%202026-12-12.md). The Memory page reads this split from `/api/v2/memory/status` and shows active records, tombstones and procedures; it does not type a count into the page. The count was 222 active / 0 procedures before the S6 writer. The old `E:/BubbaAI/store` copy remains only as a fallback and is not written by v2.",
+  "old_record_id": "rec_4e311a196777c945",
+  "new_record_id": "rec_351a96cd3f36a5f9",
+  "changed": true,
+  "old_status": "superseded",
+  "old_content_kept": true,
+  "old_superseded_at": "2026-12-12T19:06:58Z",
+  "old_changed_since": true,
+  "new_check_status": "verified",
+  "new_source_kind": "file",
+  "new_confidence": 1.0,
+  "new_content": "LIVE VALUE (verified from file: README.md at 2026-12-12T19:06:58Z): The live store has 224 active records and one current procedure.\nMEMORY CHECK: record rec_4e311a196777c945 was recorded 2026-12-12T19:03:23Z with confidence 0.90. The current file disagrees. The live value above is used. The old record is kept as superseded and dated 2026-12-12T19:06:58Z.",
+  "active_after_write": 224,
+  "procedure_after_write": 1,
+  "search": [
+    {
+      "id": "rec_351a96cd3f36a5f9",
+      "text": "LIVE VALUE (verified from file: README.md at 2026-12-12T19:06:58Z): The live store has 224 active records and one current procedure.\nMEMORY CHECK: record rec_4e311a196777c945 was recorded 2026-12-12T19:03:23Z with confidence 0.90. The current file disagrees. The live value above is used. The old record is kept as superseded and dated 2026-12-12T19:06:58Z."
+    },
+    {
+      "id": "rec_367e229dab420b31",
+      "text": "PROCEDURE: Correct the memory capacity measurement\nTASK: Correct the 222/2,000/10,000 capacity table after the one-add pair was withdrawn, then rebuild the real store and re-run recall, restart and serving.\nOUTCOME: success\nCONFIDENCE: 0.90\nTRIGGER: How do I correct the memory capacity measurement?\nSOURCE: vault/30 Memory/S5 Real Content Memory 2026-12-12.md\nSTEPS:\n1. Warm the encoder and discard three document encodes and three searches.\n2. Measure 50 real adds and 40 searches at 222, 2,000 and 10,000 records.\n3. Report median and p95 for add and search, and withdraw any single-add number.\n4. Rebuild the real-content store and re-run the 40-question recall split.\n5. Re-run the restart proof and one served answer, then record the results."
+    },
+    {
+      "id": "rec_d2a53d003e3313d7",
+      "text": "User: Fact 0: the memory store keeps records in a sqlite file and the graph keeps nodes and edges beside it, and both are read at the start of every turn. Fact 1: the memory store keeps records in a sqlite file and the graph keeps nodes and edges beside it, and both are read at the start of every turn. Fact 2: the memory store keeps records in a sqlite file and the graph keeps nodes and edges beside it, and both are read at the start of every turn. Fact 3: the memory store keeps records in a sqlite file and the graph keeps nodes and edges beside it, and both are read at the start of every turn. Fact 4: the memory store keeps records in a sqlite file and the graph keeps nodes and edges beside it, and both are read at the start of every turn. Fact 5: the memory store keeps records in a sqlite file and the graph keeps nodes and edges beside it, and both are read at the start of every turn. Fact 6: the memory store keeps records in a sqlite file and the graph keeps nodes and edges beside it, and both are read at the start of every turn. Fact 7: the memory store keeps records in a sqlite file and the graph keeps nodes and edges beside it, and both are read at the start of every turn. Fa"
+    },
+    {
+      "id": "rec_24e309bf091f459e",
+      "text": "User: My project code name is Blue Heron 42. Please remember it.\nAssistant: The code name \"Blue Heron 42\" has been recorded and will be remembered. This code name indicates a project related to an avian creature, specifically the blue heron. The record ID for this code name is rec_be8de6cfdcf85fe7, and the information associated with it includes a user's response in a trivia question, which suggests that the blue heron is a symbol or motif used in the project."
+    },
+    {
+      "id": "rec_0726f30fa7653309",
+      "text": "Session 'agent' summary: 2 new records. Corrected hybrid experiment on 2026-12-06, superseding rec_60f96fba0b1b875e. Init is now seeded before model construction, so the arms are paired. Proof: the core-only model (154159872 params) and the closed hybrid (189976603 params) produc || The hybrid enforces causality for every open family: cross-attention over the current chunk uses is_causal when the source is the current hidden stream, the concept head uses a causal running mean (position t sees tokens up to t), and the l"
+    }
+  ],
+  "prompt_has_live_value": true,
+  "prompt_has_memory_check": true,
+  "prompt_has_old_id": true,
+  "prompt_has_new_id": true,
+  "prepared_has_live_value": true,
+  "health": {
+    "status": "ok",
+    "engine": "llamacpp",
+    "model": "lfm3",
+    "model_name": "LFM3 1.7B",
+    "max_model_len": 4096,
+    "default_max_len": 4096,
+    "default_max_tokens": 1024,
+    "chat": true,
+    "memory": true,
+    "memory_root": "E:\\BubbaAIv2",
+    "memory_db": "E:\\BubbaAIv2\\store\\memory.sqlite3",
+    "memory_available": true,
+    "memory_reason": "",
+    "training": false,
+    "weights_written": false,
+    "device": "cuda",
+    "command": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe -m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf --alias lfm3 -ngl 0 -c 4096 -ctk f16 -ctv f16 -fa off -np 1 --host 127.0.0.1 --port 63486 --seed 42 --cache-idle-slots --jinja --chat-template-file F:\\bubba-cache\\lfm3\\chat_template.jinja --chat-template-kwargs {\"enable_thinking\":false} --no-kv-offload",
+    "result": {
+      "engine": "llamacpp",
+      "pid": 3648,
+      "port": 63486,
+      "context": 4096,
+      "gguf": "F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf",
+      "alias": "lfm3",
+      "command": [
+        "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe",
+        "-m",
+        "F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf",
+        "--alias",
+        "lfm3",
+        "-ngl",
+        "0",
+        "-c",
+        "4096",
+        "-ctk",
+        "f16",
+        "-ctv",
+        "f16",
+        "-fa",
+        "off",
+        "-np",
+        "1",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "63486",
+        "--seed",
+        "42",
+        "--cache-idle-slots",
+        "--jinja",
+        "--chat-template-file",
+        "F:\\bubba-cache\\lfm3\\chat_template.jinja",
+        "--chat-template-kwargs",
+        "{\"enable_thinking\":false}",
+        "--no-kv-offload"
+      ],
+      "command_line": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe -m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf --alias lfm3 -ngl 0 -c 4096 -ctk f16 -ctv f16 -fa off -np 1 --host 127.0.0.1 --port 63486 --seed 42 --cache-idle-slots --jinja --chat-template-file F:\\bubba-cache\\lfm3\\chat_template.jinja --chat-template-kwargs {\"enable_thinking\":false} --no-kv-offload",
+      "started_at": "2026-12-12T19:08:17Z",
+      "load_seconds": 1.533,
+      "slots": 1,
+      "cache_type_k": "f16",
+      "cache_type_v": "f16",
+      "flash_attn": "off",
+      "log": "E:\\BubbaAIv2\\.cache\\llamacpp\\llama-server.log"
+    },
+    "upstream": {
+      "status": "ok"
+    }
+  },
+  "question": "Use the memory record. Answer only from its LIVE VALUE line. State the value, the current record id, the source named after 'verified from', and the older record id that disagrees. Do not invent a source.",
+  "answer": "- Value: 224 active records (live store)\n- Current record id: rec_351a96cd3f36a5f9\n- Source verified from: README.md (at 2026-12-12T19:06:58Z)\n- Older record id that disagrees: rec_4e311a196777c945\n\nNote: The memory check indicates the current file for live value was updated at 2026-12-12T19:06:58Z, superseding the earlier record recorded on 2026-12-12T19:03:23Z (confidence 0.90).",
+  "finish": "stop",
+  "bubba_memory": {
+    "available": true,
+    "used": [
+      {
+        "id": "rec_351a96cd3f36a5f9",
+        "source": "08ae2a342e9fe509578d5cd0b2dd5d357c58260aafb754d1f383f79149a113f9",
+        "kind": "semantic",
+        "score": 0.016543,
+        "text": "LIVE VALUE (verified from file: README.md at 2026-12-12T19:06:58Z): The live store has 224 active records and one current procedure.\nMEMORY CHECK: record rec_4e311a196777c945 was recorded 2026-12-12T19:03:23Z with confidence 0.90. The current file disagrees. The live value above is used. The old record is kept as superseded and dated 2026-12-12T19:06:58Z.",
+        "chars": 357
+      },
+      {
+        "id": "rec_367e229dab420b31",
+        "source": "dfc68f6b97f08f6a749435a48e197a577444b0381f5fbb3cc17dc1dd2ec8ac3f",
+        "kind": "procedural",
+        "score": 0.015973,
+        "text": "PROCEDURE: Correct the memory capacity measurement\nTASK: Correct the 222/2,000/10,000 capacity table after the one-add pair was withdrawn, then rebuild the real store and re-run recall, restart and serving.\nOUTCOME: success\nCONFIDENCE: 0.90\nTRIGGER: How do I correct the memory capacity measurement?\nSOURCE: vault/30 Memory/S5 Real Content Memory 2026-12-12.md\nSTEPS:\n1. Warm the encoder and discard three document encodes and three searches.\n2. Measure 50 real adds and 40 searches at 222, 2,000 and 10,000 records.\n3. Report median and p95 for add and search, and withdraw any single-add number.\n4. Rebuild the real-content store and re-run the 40-question recall split.\n5. Re-run the restart proof and one served answer, then record the results.",
+        "chars": 748
+      }
+    ],
+    "left_out": 3,
+    "reason": "over the 4000-character memory budget",
+    "error": "",
+    "budget_chars": 4000,
+    "block_chars": 1772,
+    "sourced": true
+  },
+  "used_ids": [
+    "rec_351a96cd3f36a5f9",
+    "rec_367e229dab420b31"
+  ],
+  "used_new_record": true,
+  "used_old_record": false,
+  "answer_has_224": true,
+  "answer_has_readme": true,
+  "answer_mentions_wrong_source": false,
+  "answer_has_live_value": false,
+  "answer_has_old_id": true,
+  "cpu_model": "LFM3-1.7B-Q4_K_M on CPU (n_gpu_layers 0, CUDA_VISIBLE_DEVICES empty)",
+  "server_stopped": true
+}

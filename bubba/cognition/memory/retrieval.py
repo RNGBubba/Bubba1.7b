@@ -139,6 +139,7 @@ class Hit:
     source_ids: list[str]
     score: float
     channels: list[str] = field(default_factory=list)
+    meta: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -155,6 +156,7 @@ class Hit:
             "source_ids": list(self.source_ids),
             "score": round(self.score, 6),
             "channels": list(self.channels),
+            "meta": dict(self.meta),
         }
 
 
@@ -410,6 +412,7 @@ class Retriever:
                     source_ids=[source["raw_id"] for source in record["sources"]],
                     score=score,
                     channels=sorted(set(item["channels"])),
+                    meta=dict(record.get("meta") or {}),
                 )
             )
         hits.sort(key=lambda hit: hit.score, reverse=True)

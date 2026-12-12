@@ -62,7 +62,11 @@ Command: `E:/BubbaAIv2-s1-venv/Scripts/python.exe scripts/eval_real_memory.py`. 
 
 ## 4. Corrected capacity
 
+> **Historical 96/16 capacity table (2026-12-12).** These rows are the S5 96/16 real-content store, not the live store. The live store is measured separately in [[S8 Memory Honesty 2026-12-12]]: **50 adds at 223 records** and **40 searches at 223 records**. Do not use this table as the live number.
+
 The earlier 230.8 ms / 175.8 ms pair was **measurement error**: one cold add at each size. The 222 add paid BGE's first-load cost; the 2,000 add did not. A larger store cannot make an insert faster. The corrected run warms the encoder and search path, then does **50 real adds** at each size and reports median and p95. The 222 and 2,000 stores are real-content prefixes; the 10,000 store is a copy of the built real store; every add uses the normal `observe` path on a real held-out chunk. Temporary copies were deleted.
+
+**Historical measurement — 96/16 real-content store, not the live store.**
 
 | Store state | Active before | Active after 50 adds | Store bytes | Add median | Add p95 | Search median | Search p95 |
 |---|---:|---:|---:|---:|---:|---:|---:|

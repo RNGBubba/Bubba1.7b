@@ -31,6 +31,10 @@ Before the three channels, `MemoryFabric.search` checks the current procedures f
 
 The budget is a hard limit, not a target. `stopped_short` says the pack ran out of room.
 
+## Live evidence wins
+
+A retrieved record is evidence, not truth. `MemoryFabric.search` returns the current record after a correction and never returns the superseded one as current. The new record text begins `LIVE VALUE (verified from file|code|tool: ... at ...)` and adds `MEMORY CHECK: record ... was recorded ... The current ... disagrees. The live value above is used.` The reader passes that text unchanged, so a served answer can say plainly that it used a record and a newer source disagrees. A record with `check_status="unverified"` is prefixed `UNVERIFIED MEMORY (record ..., checked ...): <reason>` before the reader sees it. A model guess cannot create a correction. See [[S8 Memory Honesty 2026-12-12]].
+
 ## Sources are not optional
 
 Every item carries its source ids and its channels. A pack with no source is a bug, not an answer. When nothing is found, the pack is empty and the reply says so.
