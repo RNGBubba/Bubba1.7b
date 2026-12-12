@@ -438,7 +438,7 @@ Files: **1**
 - `configs/architecture*.json, core*.json, bubba-3b*.json, long-256k.json, model-names.json, paths.json (old content)`: geometry, names and paths written for the old base
 - `docs/`: old-base documents; the vault replaces them, written fresh
 - `audit/, reports/, snapshots/, store/, vault/, data/, exports/, checkpoints/, inbox/, tools/, cache/, .cache/, .hf-cache/, .venv*, unsloth_compiled_cache/`: artifacts, weights, data, private notes and caches
-- `.github/workflows`: CI for the old repo; a public repo is not approved yet
+- `.github/workflows`: CI for the old repo; the public repo is approved
 - `LICENSE`: the licence choice needs mrbubba's yes
 - `README.md, MODEL_CARD.md, NOTICE, CHANGELOG.md, HANDOFF.md, NextSteps.md, TRAINING_RECOMMENDATION.md, TrainWebsiteExpansion.md, BUBBA_CUSTOM_256K_BLUEPRINT.md`: written about the old base and the old plan
 - `Start-TrainWebsite.cmd`: the old root launcher; TrainWebsite/start.ps1 is the kept start path

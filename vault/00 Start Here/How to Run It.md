@@ -63,7 +63,7 @@ It reads `configs/serving-llamacpp.json` (the `llama-server.exe` under `E:\Bubba
 The PyTorch engine remains a second choice for a local folder that holds `config.json` and the weights:
 
 ```powershell
-.\.venv\Scripts\python.exe -m bubba.serving --model F:\models\Bubba-1.7B --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m bubba.serving --model F:\models\Bubba1.7b --host 127.0.0.1 --port 8000
 ```
 
 It needs the trainer's Python stack; the site starts it under `trainer_python`. Never start both: one model on the card.

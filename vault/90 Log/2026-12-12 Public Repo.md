@@ -6,7 +6,7 @@ updated: 2026-12-12
 path: README.md
 ---
 
-mrbubba created the public repo https://github.com/RNGBubba/Bubba-1.7B and made the calls: rewrite the local history, add MIT, keep the drives and the card, and push once to that repo only.
+mrbubba created the first public repo (now deleted) and made the calls: rewrite the local history, add MIT, keep the drives and the card, and push once to that repo only.
 
 ## The stop, and the call
 
@@ -30,7 +30,7 @@ The 49 commits from before the rewrite keep their messages and order; the later 
 
 ## The remote
 
-- The remote README was 12 bytes: `# Bubba-1.7B`, GitHub's default. It holds nothing real, so ours replaces it.
+- The remote README was 12 bytes: GitHub's default. It holds nothing real, so ours replaces it.
 - The remote had one commit, `c92fd00`, with no common ancestor. The push was a force-push, allowed this once, to this repo only. Branch `main`.
 
 ## The licence
@@ -45,6 +45,11 @@ The 49 commits from before the rewrite keep their messages and order; the later 
 
 ## The proof
 
-- The push replaced `c92fd00` with the rewritten `main`. The remote README was 12 bytes: `# Bubba-1.7B`, GitHub's default; it held nothing real.
+- The push replaced `c92fd00` with the rewritten `main`. The remote README was 12 bytes, GitHub's default; it held nothing real.
 - `git ls-remote` returned the rewritten `main`.
 - A fresh clone of the public URL ran `tests/test_public_tree.py` and `tests/test_secrets_hygiene.py`: all passed. The home-path scan found no hit, no artifact folder and no weight or store file.
+
+## The new public repo
+
+- The old repo was deleted. The new public repo is https://github.com/RNGBubba/Bubba1.7b.
+- Only `main` goes there; `release-clean` stays local.

@@ -14,4 +14,4 @@ The release is a GGUF, a model card, a serve command and a vault that matches th
 
 ## The rule
 
-No weights, datasets, run artifacts, checkpoints or live memory store leave the machine. The history scan passes before a push. Only https://github.com/RNGBubba/Bubba-1.7B is pushed to.
+No weights, datasets, run artifacts, checkpoints or live memory store leave the machine. The history scan passes before a push. Only https://github.com/RNGBubba/Bubba1.7b is pushed to.

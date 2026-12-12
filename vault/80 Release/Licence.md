@@ -23,7 +23,7 @@ The code is MIT licensed. The base's licence allows use and publication with a r
 
 ## The public repository
 
-`origin` is https://github.com/RNGBubba/Bubba-1.7B. The remote's default README was GitHub's one-line `# Bubba-1.7B`; ours replaces it. The branch is `main`, with the rewritten history. The force-push was this one time, to this one repo.
+`origin` is https://github.com/RNGBubba/Bubba1.7b. The branch is `main`, with the rewritten history. The old public repo was deleted; the new repo's first commit is a placeholder that this history replaces.
 
 ## What may appear
 
