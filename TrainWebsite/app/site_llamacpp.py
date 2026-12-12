@@ -1,0 +1,368 @@
+"""The site's side of the llama.cpp serving path.
+
+The path itself is ``bubba/serving/llamacpp.py`` and its flags are
+``configs/serving-llamacpp.json``.  This module reads that config, builds the
+one command the site runs (the backend's own CLI), fetches the backend's
+``/health`` unchanged, and says what failed in plain words.  It never builds a
+``llama-server`` command line: two flag lists would drift.
+
+The config file belongs to the serving owner.  This module only reads it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+import psutil
+
+from . import config
+from .site_store import SiteError
+
+PROJECT = config.PROJECT
+DEFAULT_CONFIG = PROJECT / "configs" / "serving-llamacpp.json"
+LABEL = "llama.cpp"
+TOOL_CALLS_PROVED = False
+_PYTHON: str | None = None
+
+
+def config_path() -> Path:
+    """The engine config.  ``BUBBA_SITE_SERVING_CONFIG`` is for tests only."""
+
+    raw = os.environ.get("BUBBA_SITE_SERVING_CONFIG", "").strip()
+    return Path(raw) if raw else DEFAULT_CONFIG
+
+
+def _expand(value: str) -> Path:
+    path = Path(str(value)).expanduser()
+    return path if path.is_absolute() else (PROJECT / path).resolve()
+
+
+def _backend() -> tuple[Any, Any]:
+    """The backend's own config class, so bounds and warnings are not copied."""
+
+    root = str(PROJECT)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from bubba.serving.llamacpp import ContextRefused, LlamaCppConfig
+
+    return LlamaCppConfig, ContextRefused
+
+
+def facts() -> dict[str, Any]:
+    """What the engine config says, and whether this machine can run it."""
+
+    path = config_path()
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        return {
+            "engine": "llamacpp",
+            "label": LABEL,
+            "release_path": True,
+            "tool_calls": TOOL_CALLS_PROVED,
+            "ready": False,
+            "issues": [f"No llama.cpp engine config at {path}."],
+            "config_path": str(path),
+            "min_context": 4096,
+            "max_context": 262144,
+            "warn_above": 32768,
+            "context": 8192,
+        }
+    except ValueError as exc:
+        return {
+            "engine": "llamacpp",
+            "label": LABEL,
+            "release_path": True,
+            "tool_calls": TOOL_CALLS_PROVED,
+            "ready": False,
+            "issues": [f"{path} is not valid JSON: {exc}"],
+            "config_path": str(path),
+            "min_context": 4096,
+            "max_context": 262144,
+            "warn_above": 32768,
+            "context": 8192,
+        }
+    if not isinstance(raw, dict):
+        return {
+            "engine": "llamacpp",
+            "label": LABEL,
+            "release_path": True,
+            "tool_calls": TOOL_CALLS_PROVED,
+            "ready": False,
+            "issues": [f"{path} must hold a JSON object."],
+            "config_path": str(path),
+            "min_context": 4096,
+            "max_context": 262144,
+            "warn_above": 32768,
+            "context": 8192,
+        }
+
+    exe = _expand(raw["exe"]) if raw.get("exe") else None
+    gguf = _expand(raw["gguf"]) if raw.get("gguf") else None
+    issues: list[str] = []
+    try:
+        engine, _ = _backend()
+        engine.from_dict(raw)
+        ready = True
+    except (TypeError, ValueError) as exc:
+        ready = False
+        issues.append(str(exc))
+    except Exception as exc:  # noqa: BLE001 - a broken backend import is an issue, not a crash
+        ready = False
+        issues.append(f"The llama.cpp backend cannot be imported: {type(exc).__name__}: {exc}")
+
+    def number(key: str, default: int) -> int:
+        try:
+            return int(raw.get(key) or default)
+        except (TypeError, ValueError):
+            return default
+
+    return {
+        "engine": "llamacpp",
+        "label": LABEL,
+        "release_path": True,
+        "tool_calls": TOOL_CALLS_PROVED,
+        "ready": ready,
+        "issues": issues,
+        "config_path": str(path),
+        "exe": str(exe) if exe else None,
+        "exe_exists": bool(exe and exe.is_file()),
+        "gguf": str(gguf) if gguf else None,
+        "gguf_exists": bool(gguf and gguf.is_file()),
+        "gguf_bytes": _size(gguf),
+        "chat_template": str(raw.get("chat_template_file") or "") or None,
+        "alias": str(raw.get("alias") or ""),
+        "model_name": str(raw.get("model_name") or ""),
+        "context": number("context", 8192),
+        "min_context": number("min_context", 4096),
+        "max_context": number("max_context", 262144),
+        "warn_above": number("warn_above", 32768),
+        "cache_type_k": str(raw.get("cache_type_k") or ""),
+        "cache_type_v": str(raw.get("cache_type_v") or ""),
+        "flash_attn": str(raw.get("flash_attn") or ""),
+        "slots": number("slots", 1),
+        "port": number("port", 8090),
+    }
+
+
+def _size(path: Path | None) -> int | None:
+    if path is None:
+        return None
+    try:
+        return path.stat().st_size if path.is_file() else None
+    except OSError:
+        return None
+
+
+def context_warnings(context: int) -> list[str]:
+    """The backend's own warning for a long context; a refusal outside its range.
+
+    ``ContextRefused`` is a ``ValueError`` and carries the numbers.  The warning
+    never blocks: above ``warn_above`` the engine starts and says why it is slow.
+    """
+
+    engine_cls, refused = _backend()
+    path = config_path()
+    try:
+        engine = engine_cls.load(path)
+    except (OSError, ValueError) as exc:
+        raise SiteError(
+            503,
+            "llama_not_ready",
+            f"The llama.cpp engine is not ready: {exc}",
+            action=f"Fix {path}, then try again.",
+            details={"config_path": str(path)},
+        ) from None
+    try:
+        return list(engine.check_context(int(context)))
+    except refused as exc:
+        raise SiteError(
+            400,
+            "invalid_context",
+            str(exc),
+            field="context",
+            action=f"Choose a context from {engine.min_context:,} to {engine.max_context:,} tokens.",
+            details={
+                "asked": int(context),
+                "min": engine.min_context,
+                "max": engine.max_context,
+            },
+        ) from None
+
+
+def python_exe() -> str:
+    """The torch-free project venv when it can import the backend, else this one."""
+
+    global _PYTHON
+    if _PYTHON:
+        return _PYTHON
+    candidates = [
+        PROJECT / ".venv" / "Scripts" / "python.exe",
+        PROJECT / ".venv" / "bin" / "python",
+    ]
+    for candidate in candidates:
+        if candidate.is_file() and _can_import(candidate):
+            _PYTHON = str(candidate)
+            return _PYTHON
+    _PYTHON = sys.executable
+    return _PYTHON
+
+
+def _can_import(python: Path) -> bool:
+    try:
+        done = subprocess.run(
+            [str(python), "-c", "import bubba.serving.llamacpp"],
+            cwd=str(PROJECT),
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
+def command(context: int, port: int) -> list[str]:
+    """The backend's own CLI, with the config and the context it must serve."""
+
+    return [
+        python_exe(),
+        "-m",
+        "bubba.serving",
+        "--engine",
+        "llamacpp",
+        "--config",
+        str(config_path()),
+        "--max-model-len",
+        str(int(context)),
+        "--port",
+        str(int(port)),
+    ]
+
+
+def port_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind(("127.0.0.1", int(port)))
+        except OSError:
+            return False
+    return True
+
+
+def health_url(port: int) -> str:
+    return f"http://127.0.0.1:{int(port)}/health"
+
+
+def proxy_health(port: object) -> tuple[dict[str, Any] | None, int | None, str | None]:
+    """The backend's own ``/health`` body, unchanged, and its status code."""
+
+    if not isinstance(port, int) or port <= 0:
+        return None, None, "No model server port is recorded."
+    url = health_url(port)
+    try:
+        with urllib.request.urlopen(url, timeout=5.0) as reply:
+            body = reply.read().decode("utf-8", "replace")
+            code = int(reply.status)
+    except urllib.error.HTTPError as exc:
+        code = int(exc.code)
+        try:
+            body = exc.read().decode("utf-8", "replace")
+        except OSError:
+            return None, code, f"The model server answered {code} with no body."
+    except urllib.error.URLError:
+        return None, None, f"The model server is not answering on port {port}."
+    except (OSError, ValueError):
+        return None, None, f"The model server is not answering on port {port}."
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return None, code, f"The model server answered {code} with a body that is not JSON."
+    if not isinstance(payload, dict):
+        return None, code, f"The model server answered {code} with a body that is not an object."
+    return payload, code, None
+
+
+def last_error(job: dict[str, Any] | None) -> str | None:
+    """The last plain error the backend printed, or the job's own reason."""
+
+    if not job:
+        return None
+    log = job.get("log_path")
+    if log:
+        try:
+            rows = Path(str(log)).read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
+        except OSError:
+            rows = []
+        for line in reversed(rows):
+            text = line.strip()
+            if text.startswith("llama.cpp:"):
+                return text[len("llama.cpp:") :].strip() or None
+    reason = str((job.get("terminal") or {}).get("reason") or "").strip()
+    if reason and reason != "stop requested":
+        return reason
+    error = job.get("error")
+    if isinstance(error, dict) and error.get("message"):
+        return str(error["message"])
+    return None
+
+
+def _state_file() -> dict[str, Any]:
+    """The backend's own state file, read only, for an orphan check."""
+
+    path = PROJECT / ".cache" / "llamacpp" / "server.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _health_alive(port: object) -> bool:
+    if not isinstance(port, int) or port <= 0:
+        return False
+    try:
+        with urllib.request.urlopen(health_url(port), timeout=1.5) as reply:
+            body = json.loads(reply.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            body = json.loads(exc.read().decode("utf-8"))
+        except (OSError, ValueError):
+            return False
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+    return isinstance(body, dict) and str(body.get("status", "")).startswith(("ok", "loading"))
+
+
+def stop_leftover(expect_gguf: str | None) -> int | None:
+    """Stop a model this site started when its proxy died without cleanup.
+
+    Only a process whose own command line names the same GGUF is touched.  A
+    llama-server from another owner is left alone and reported by name.
+    """
+
+    state = _state_file()
+    pid = state.get("pid")
+    port = state.get("port")
+    gguf = str(state.get("gguf") or "")
+    if not pid or not expect_gguf or expect_gguf not in gguf:
+        return None
+    if not _health_alive(port):
+        return None
+    try:
+        process = psutil.Process(int(pid))
+        if expect_gguf not in " ".join(process.cmdline()):
+            return None
+        process.terminate()
+        process.wait(timeout=20)
+    except (psutil.Error, OSError, ValueError, TypeError):
+        return None
+    return int(pid)

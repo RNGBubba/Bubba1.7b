@@ -6,7 +6,7 @@ const B = (() => {
   const TITLES = {
     start: ['Start', 'One local workspace for training, serving, chat, code and checks.'],
     train: ['Train', 'Add a model, choose a dataset, and start a run you can watch.'],
-    serve: ['Serve', 'Load one model on the local card and watch its context fit.'],
+    serve: ['Serve', 'Start one model on the local card and read what the server reports.'],
     chat: ['Chat', 'Talk to the model the Serve page is running.'],
     code: ['Code', 'Read, edit and revert files in this project.'],
     memory: ['Memory', 'See what the memory store actually holds. Nothing is invented.'],

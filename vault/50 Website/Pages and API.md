@@ -1,59 +1,62 @@
 ---
 title: Pages and API
 tags: [website, pages, api]
-status: in progress
+status: live
 updated: 2026-12-12
 path: TrainWebsite/app/main.py
 ---
 
-The site has twelve sections in one page shell plus two separate pages, and every page reads and writes through the JSON API under `/api`.
+# Pages and API
 
-## The sections
+The rebuilt site has eight pages and one API prefix, `/api/v2`. The old `/api` prefix and the old static files remain only for the carried tests; the new pages do not call them.
 
-| Section | What it shows |
-|---|---|
-| Overview | The machine, the project and the last runs |
-| Datasets | Search the Hub, preview, download, import a local folder, check disk space |
-| New Run | Model, dataset, context, steps, batch, adapter settings, with estimates before you press go |
-| Runs | Every run, its state, loss, speed, memory, live log and metrics |
-| Export | Merge or GGUF from a run's checkpoint, with the exact serve command |
-| Server | Pick a model and a context, choose PyTorch or llama.cpp, watch tokens a second and cache size |
-| Chat | Talk to the served model, with the memory panel that shows which records fed the answer |
-| Code | Agentic work on the same server: propose, approve, apply, revert |
-| Eval | Run the eval sets beside training, with a local EvalScope path |
-| Internals | J-Space, the graph, Graph RAG trace and history |
-| Snapshots | Every snapshot, its token count, rollback and delete |
-| Doctor | The 4-bit, CUDA and environment check |
+## The pages
 
-Separate pages: `internals.html` and `eval.html`.
+| Page | Route | Main reads | Main writes |
+| --- | --- | --- | --- |
+| Start | `/` | health, models, datasets, runs, snapshots, budget, doctor | stop the active job by its kind |
+| Train | `/train` | defaults, models, datasets, runs, snapshots | create run, import/preview/delete dataset, stop/delete run |
+| Serve | `/serve` | engines, serve status, serve health, models, estimate, fixed-eval reports | start, stop, set GGUF path |
+| Chat | `/chat` | sessions, model list, memory status | create/rename/delete session, send/stream |
+| Code | `/code` | tree, file, changes | save, revert, create task |
+| Memory | `/memory` | store status, graph, contradictions, history | snapshot, capture, Graph RAG |
+| Eval | `/eval` | defaults, jobs, dashboard | preview, start, stop, dashboard |
+| Settings | `/settings` | settings, processes, models, health | patch settings, set folders, rescan, stop an owned process |
 
 ## The API groups, measured
 
-`app/main.py` registers 102 routes. By prefix:
+The app registers **207 routes** in total. The rebuilt `site_api.py` registers **90** routes under `/api/v2`; the old group keeps **100** routes under `/api`; the rest are page and asset routes. The count was measured from the FastAPI route table on 2026-12-12, after `/serve/engines` and `/serve/health` were added.
 
-| Group | Routes |
-|---|---:|
-| Internals | 17 |
-| Code | 16 |
-| Datasets | 12 |
-| Runs | 11 |
-| Serving | 9 |
-| Chat | 8 |
-| Eval | 8 |
-| Snapshots | 3 |
-| Everything else (health, models, gpu, doctor, paths, processes, overview, target, form, exports, EvalScope, fixed eval) | 18 |
+| `/api/v2` group | Examples |
+| --- | --- |
+| System | health, doctor, settings, processes |
+| Models | list, one, rescan |
+| Datasets | list, search, info, preview, download, import, delete |
+| Train | defaults, create, list, detail, status, metrics, logs, stop, delete, export |
+| Snapshots | list, rollback, delete, backup budget |
+| Serve | engines, status, health, estimate, start, stop, GGUF path, fixed eval reports |
+| Chat | sessions, messages, stream, stop |
+| Memory | status, graph, node, contradictions, history, snapshot, capture, RAG |
+| Code | tree, file, save, changes, revert, tasks |
+| Eval | defaults, preview, jobs, stop, dashboard |
 
-Measured 2026-12-12 by counting `@app.<method>(` decorators. The count is a fact about this code, not a claim that every route is useful.
+Measured 2026-12-12 from the FastAPI route table. The count is a fact about this code, not a claim that every route has a finished worker.
 
 ## The shapes that do not change
 
-- Errors use `{"error": {"message", "type", "code"}}`, with `detail` kept as an alias.
-- Mutating requests need `X-TrainWebsite: 1` and a same-origin `Origin` when one is present.
-- The site binds loopback only. There is no auth.
-- One GPU tenant at a time: a run, a J-Space capture and a training start refuse each other with 409.
+- Errors use one envelope: `{"error": {code, message, action, field, details}, "request_id": ...}`. Every v2 non-2xx, including query validation, uses it.
+- `POST`, `PUT`, `PATCH` and `DELETE` on v2 require `X-TrainWebsite: 1`; there is no login.
+- The server binds `127.0.0.1` only. No auth, no users.
+- One card lease: train, serve and capture are exclusive; eval is a consumer of a running server. The eval consumer path is not built yet.
+- The context rule is one budget: the request may reach 256,000; above it the site refuses with a plain limit message. The training form allows 4,096 to 32,768, warns above 8,192, and never blocks at 32,768. The serving window is 4,096 to 262,144; above 32,768 the Serve page warns and still starts.
 
-## Known old-base parts
+## Old routes
 
-- `/api/models` and `/api/serving/models` read `configs/model-names.json`, which is not in the new home. Until the rebuild, a folder with no table entry shows its folder name.
-- The Server and Chat pages still offer the old model ids. With an empty export list they show nothing to pick.
-- The estimate is built for the old geometry classes. It must be rebuilt for LFM3.
+`/api` keeps its old shapes for the carried tests. A page never calls it. The old `/eval` static file is not served; the new page route is registered first. Old page files remain on disk for those tests.
+
+## Known open parts
+
+- The doctor, export/merge, snapshot rollback/delete, GGUF, fixed eval, dashboard, J-Space, Graph RAG and code-task workers return a plain `not_built` error.
+- The llama.cpp release path is live: a real start, a real health, one real chat answer and a real stop ran on 2026-12-12. A second start is refused, and the page shows the server's own state and command. PyTorch is selectable and untested against a real folder on this pass.
+- Tool calls, J-Space, the GGUF export and the VRAM line stay open; the page shows them as off or not built.
+- The memory store is missing; the memory routes report that path and invent no rows.

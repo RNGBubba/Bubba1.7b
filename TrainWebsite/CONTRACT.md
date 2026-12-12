@@ -981,7 +981,9 @@ The eight rebuilt pages use `/api/v2`. The old `/api` table above is kept for th
 | GET | `/api/v2/train/snapshots` |
 | POST | `/api/v2/train/snapshots/{snapshot_id}/rollback` |
 | DELETE | `/api/v2/train/snapshots/{snapshot_id}` |
+| GET | `/api/v2/serve/engines` |
 | GET | `/api/v2/serve/status` |
+| GET | `/api/v2/serve/health` |
 | GET | `/api/v2/serve/estimate` |
 | POST | `/api/v2/serve/start` |
 | POST | `/api/v2/serve/stop` |

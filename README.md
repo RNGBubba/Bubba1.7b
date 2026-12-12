@@ -21,13 +21,13 @@ Open `http://127.0.0.1:8765`. The server binds loopback only.
 
 The web app runs in its own environment. The trainer, the doctor and the internals view need torch, so the site starts those jobs under the interpreter named by `trainer_python` in `configs/paths.json`. On this machine that is `E:/BubbaAI/.venv/Scripts/python.exe`, which already has torch; it is not installed twice. A missing value falls back to the site's own Python, and the log says why a run will then stop at `import torch`.
 
-Run the tests:
+Run the tests with the interpreter that runs the site. On this machine that is `E:\BubbaAI\.venv\Scripts\python.exe`; a fresh install with the app in `.venv` uses `.\\.venv\\Scripts\\python.exe`:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest
+E:\BubbaAI\.venv\Scripts\python.exe -m pytest
 ```
 
-Measured 2026-12-12, after the trainer close: the full carried suite was **1,108 passed, 4 failed, 21 skipped** in 532 s. None of the failures is in a trainer file. Two memory-eval tests (`test_run_questions_aggregates_exactly`, `test_validate_and_run_share_one_snapshot`) were intermediate failures that pass now in the 19-test eval/fusion and 30-test mixed memory suites. The other two are the serving owner's `test_the_guard_is_the_trainers_single_rule` (a second `kvgen` module object appears when `bubba/serving` and the tests load it in one session; the order decides) and the site's `test_d03` adoption check, which failed once on a fingerprint race and then passed on every rerun. The earlier graph and path-guard failures pass after the S1 fixes. The trainer's own suite is **32 passed**. The rebuilt site suite is **45 passed, 7 skipped**.
+Measured 2026-12-12, after the trainer close: the full carried suite was **1,108 passed, 4 failed, 21 skipped** in 532 s. None of the failures is in a trainer file. Two memory-eval tests (`test_run_questions_aggregates_exactly`, `test_validate_and_run_share_one_snapshot`) were intermediate failures that pass now in the 19-test eval/fusion and 30-test mixed memory suites. The other two are the serving owner's `test_the_guard_is_the_trainers_single_rule` (a second `kvgen` module object appears when `bubba/serving` and the tests load it in one session; the order decides) and the site's `test_d03` adoption check, which failed once on a fingerprint race and then passed on every rerun. The serve pass later fixed D03's exit-code read, reran the site files (**55 passed, 6 skipped**) and ran the whole `TrainWebsite/tests` directory: **690 passed, 14 skipped, 1 failed**, the path guard catching fixed drive paths in two other workstreams' files. A full carried run was stopped at 37% when another workstream's tests hung; no new full-carried-suite count is claimed there. The trainer's own suite is **32 passed**.
 
 The memory evaluation has its own tests. The S0 and fusion tests run on `E:` in under a second:
 
@@ -49,19 +49,19 @@ E:\BubbaAIv2-s1-venv\Scripts\python.exe -m pytest tests\test_memory_s1.py --base
 
 - [Start](vault/50%20Website/Pages/Start.md), [Train](vault/50%20Website/Pages/Train.md), [Serve](vault/50%20Website/Pages/Serve.md), [Chat](vault/50%20Website/Pages/Chat.md), [Code](vault/50%20Website/Pages/Code.md), [Memory](vault/50%20Website/Pages/Memory.md), [Eval](vault/50%20Website/Pages/Eval.md), [Settings](vault/50%20Website/Pages/Settings.md).
 
-The measured rebuild result is [here](vault/50%20Website/Site%20Rebuild%20Results%202026-12-12.md): 40 passed, 7 skipped in the rebuilt suite; 16 features built, 19 partial, 14 open and 2 dropped in the honest [51-row parity table](vault/50%20Website/Parity%202026-12-12.md). It is not a finished parity pass.
+The measured rebuild result is [here](vault/50%20Website/Site%20Rebuild%20Results%202026-12-12.md): 55 passed, 6 skipped in the site files; 16 features built, 20 partial, 13 open and 2 dropped in the honest [51-row parity table](vault/50%20Website/Parity%202026-12-12.md). It is not a finished parity pass.
 
 The merge policy is `finished_only`: only a clean finish may merge. A stopped or failed checkpoint is never merged automatically. The site is loopback only, with no login and no users. The model registry scans only the new home's configured roots; there is no alias map to the old folder. The memory page reports the expected store path and invents no rows.
 
 The LFM3 folder in the new home is a junction to `F:/bubba-cache/lfm3` (no 3.4 GB copy), so the registry lists it as ready and a run can start from the Train page. Export/merge, the eval runner, the EvalScope dashboard, the doctor, J-Space capture, Graph RAG, the code agent and memory snapshots return a plain `not_built` line in this pass. D05, D08, D10, D12, D17, D18, D24, D29 and D34 are not fully closed. All of this is listed in the results note, not hidden.
 
-Serve a model folder:
+Serve a model from the Serve page. It starts the release path, like this:
 
 ```powershell
-.\.venv\Scripts\python.exe -m bubba.serving --model <folder> --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m bubba.serving --engine llamacpp --port 8090
 ```
 
-This command is real. The LFM3 weights are at `F:/bubba-cache/lfm3`; the site reaches them through the junction above.
+The backend reads `configs/serving-llamacpp.json`, starts `llama-server` from `E:\BubbaAI\tools\llama-b13132-cuda12`, waits for `/health` and proxies `/v1/*` on loopback. It runs without torch. The page shows the server's own state and exact command. Measured 2026-12-12: one real start at 8,192 tokens, q8_0 key and value cache, a real chat answer and a real stop. The PyTorch engine (`--model <folder>`) is the second choice and needs the trainer's Python stack; the site starts it under `trainer_python`. The LFM3 weights are at `F:/bubba-cache/lfm3`; the site reaches them through the junction above.
 
 The server never uses the base's own key/value cache: with it on, the base repeats one token (` Paris#######################`). What happens, what the safe path is, and what to check when the base changes: [the base cache defect](vault/20%20Trainer/The%20Base%20Cache%20Defect.md).
 
@@ -81,7 +81,7 @@ Longer sequences, measured 2026-12-12 on one 45,532-token document at batch 1:
 
 The card holds 12,288 MiB (12.0 GiB). 32,768 does **not** fit: PyTorch reserved 19.0 GB, so the step spilled into system memory and ran about 11 times slower than 8,192. Use 8,192 or less. The Train page warns above 8,192 and does not block the choice up to 32,768.
 
-A model folder runs its own Python, so the trainer loads one only when its weights match a manifest. A vendor base ships no manifest. To start a run on one, add a trust record at `TrainWebsite/data/site/models.d/<model id>.json` with `{"trusted": true, "trust_reason": "why you trust it"}`. The Train page then starts the run, the job record warns that it is UNVERIFIED, and `train.log` says why. LFM3 has this record on this machine. No trust record means no run, and the page says which file to add.
+A model folder runs its own Python, so the trainer loads one only when its weights match a manifest. A vendor base ships no manifest. To start a run on one, add a trust record at `TrainWebsite/data/site/models.d/<model id>.json` with `{"trusted": true, "trust_reason": "why you trust it", "model_sha256": "<sha256 of model.safetensors>"}`. The hash is the gate: the site hashes the weight file before the job and refuses with a plain message naming the file when one byte changed, when the record has no hash, or when the record is missing. A matching record starts the run with `TRAINWEBSITE_ALLOW_UNVERIFIED=1`, and the job record and `train.log` say it is trusted by record, not by a manifest. The base lives at `F:/bubba-models/lfm3` (a junction to `F:/bubba-cache/lfm3`, outside this tree); its record is on this machine.
 
 ```powershell
 .\.venv\Scripts\python.exe TrainWebsite\trainer\train.py --config <run>\config.json
@@ -133,9 +133,9 @@ The base's licence allows use and publication with a 10 million US dollar revenu
 
 ## What is missing
 
-- LFM3 is downloaded at `F:/bubba-cache/lfm3` and linked into the new home. It is not trained, merged or served from the new home yet.
+- LFM3 is downloaded at `F:/bubba-cache/lfm3` and linked into the new home. Serve loads it through llama.cpp; it has no trained adapter, so no merge exists yet.
 - The adapter reaches all 153 linear modules, including the 65 in the 13 convolution layers. `conv.conv`, the depthwise kernel, has no adapter: 0.011% of the model stays frozen.
-- The rebuilt pages are live and a 2-step run through the Train page finished on 2026-12-12, from a shell with no opt-in: the run's own record carries it. No merged model exists yet, so Chat has no adapter to load. The site's own `.venv` still has no torch: jobs that need it start under `trainer_python`.
+- The rebuilt pages are live and a 2-step run through the Train page finished on 2026-12-12, from a shell with no opt-in: the run's own record carries it. No merged model exists yet, so Chat has no adapter to load. On this machine `.venv` holds pytest and numpy only; the site runs under `trainer_python`, which has the web app and torch. The llama.cpp child starts under `.venv` and needs no torch.
 - The HF download, export/merge, eval runner and memory capture workers are open; their pages say so.
 - The memory store in this folder is missing, not empty: `E:\BubbaAIv2\store\memory.sqlite3` does not exist. The Memory page says `missing` and shows no rows. S0, S1 and S2 are measured against the old store; the fusion is fixed, but the real embedder is only in the evaluation path, not the live store. The live store still has no active vector for the 49; S2 closed `S0-SEM-038` on the snapshot only. The 3 multi-hop strict misses need the graph. Keyword-first is accepted for the store-word set; the paraphrase set shows it costs 17 of 31 BGE vector hits, and a conditional rule is a decision. The reranker is rejected on rank and latency.
 - The GitHub repo and the licence need mrbubba's yes.

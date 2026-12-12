@@ -4,50 +4,120 @@
    Start/Train pages are in site.js.  This file only adds page renderers. */
 
 // --------------------------------------------------------------------- Serve
+// The release path: the site starts the backend's own CLI, and every field on
+// this page comes from the engine config or from the backend's own /health.
+// The page never builds a llama-server flag list.
 B.pages.serve = async function servePage() {
-  const [models, status, settings, memory, reports] = await Promise.all([
-    B.api('/models'),
+  const [engines, status, models, settings, memory, reports] = await Promise.all([
+    B.api('/serve/engines'),
     B.safe(() => B.api('/serve/status'), { running: false }),
+    B.api('/models'),
     B.safe(() => B.api('/settings'), {}),
     B.safe(() => B.api('/memory/status'), { available: false }),
     B.safe(() => B.api('/serve/fixed-eval-reports'), { items: [] }),
   ]);
+  const llama = engines.llamacpp || {};
+  const torch = engines.pytorch || {};
   const list = models.items || [];
   const servable = list.filter((model) => model.servable);
-  const selected = B.serveModel && list.some((model) => model.id === B.serveModel) ? B.serveModel : (servable[0] || list[0] || {}).id;
-  B.serveModel = selected;
-  const current = list.find((model) => model.id === selected) || {};
-  const modelPort = (settings.server || {}).model_port || 8000;
-  const context = B.serveContext || 8192;
-  const cache = B.serveCache || 'bf16';
+  const running = !!status.running;
+  const state = status.state || '';
+  // A running server is the source. A reload must not show the default form
+  // while the server is on another engine or context.
+  const engine = running && status.engine === 'pytorch'
+    ? 'pytorch'
+    : running ? 'llamacpp' : (B.serveEngine === 'pytorch' ? 'pytorch' : 'llamacpp');
+  B.serveEngine = engine;
+  const facts = engine === 'llamacpp' ? llama : torch;
+  const isLlama = engine === 'llamacpp';
+  const health = status.health || null;
+  const server = (health && health.result) || {};
+  const up = !!(health && health.status === 'ok');
+  const context = Number((running && status.context) || B.serveContext || facts.context || 8192);
+  const warnAbove = Number(facts.warn_above || 0);
+  const longNote = isLlama && warnAbove && context > warnAbove
+    ? `This context is above ${Number(warnAbove || 0).toLocaleString('en-US')} tokens. The prompt reads slowly and the cache takes more than a gigabyte of video memory. It is allowed.`
+    : '';
+  const cacheSetting = (running && status.cache_setting) || B.torchCache || 'bf16';
+  const serverTorch = running && status.model_id && list.some((model) => model.id === status.model_id)
+    ? status.model_id : '';
+  const selectedTorch = serverTorch || (B.torchModel && list.some((model) => model.id === B.torchModel) ? B.torchModel : ((servable[0] || list[0] || {}).id || ''));
+  B.torchModel = selectedTorch;
+  const currentTorch = list.find((model) => model.id === selectedTorch) || {};
+  const port = status.port || facts.port || (settings.server || {}).model_port || 8000;
+  const serverCache = up && server.cache_type_k
+    ? `${B.esc(server.cache_type_k)} key, ${B.esc(server.cache_type_v || 'not reported')} value`
+    : null;
+  const configCache = isLlama && facts.cache_type_k
+    ? `${B.esc(facts.cache_type_k)} key, ${B.esc(facts.cache_type_v || 'not reported')} value - from the engine config`
+    : null;
+  const engineIssues = (facts.issues || []).filter(Boolean);
+  const command = status.command;
+  const lastError = status.last_error;
   const root = B.$('#app');
+  const exact = (value) => Number(value || 0).toLocaleString('en-US');
+
+  const stateCard = up
+    ? `<div class="kv" style="margin-top:12px">
+        <dt>Server</dt><dd><span class="pill good">up</span> status ${B.esc(health.status)}</dd>
+        <dt>Engine</dt><dd>${B.esc(health.engine || facts.label)}</dd>
+        <dt>Model</dt><dd>${B.esc(server.alias || status.alias || 'not reported')}</dd>
+        <dt>File</dt><dd class="mono small">${B.esc(server.gguf || status.gguf || 'not reported')}</dd>
+        <dt>Context</dt><dd>${server.context ? exact(server.context) + ' tokens' : 'not reported'}</dd>
+        <dt>Key cache</dt><dd class="mono">${B.esc(server.cache_type_k || 'not reported')}</dd>
+        <dt>Value cache</dt><dd class="mono">${B.esc(server.cache_type_v || 'not reported')}</dd>
+        <dt>Model pid</dt><dd class="mono">${B.esc(server.pid || 'not reported')}</dd>
+        <dt>Model port</dt><dd class="mono">${B.esc(server.port || 'not reported')}</dd>
+        <dt>Site port</dt><dd class="mono">${B.esc(status.port || 'not reported')}</dd>
+        <dt>Loaded</dt><dd>${server.load_seconds !== null && server.load_seconds !== undefined ? B.esc(server.load_seconds) + ' s at ' + B.esc(server.started_at || 'not reported') : 'not reported'}</dd>
+      </div>`
+    : '';
+  const commandBlock = up && command
+    ? `<h4 style="margin-top:14px">The exact command the server ran</h4><pre>${B.esc(command)}</pre>`
+    : '';
+  const healthBlock = up && health
+    ? `<details style="margin-top:12px"><summary class="small faint">The server's own /health, unchanged</summary><pre>${B.esc(JSON.stringify(health, null, 2))}</pre></details>`
+    : '';
+  const downBlock = !up
+    ? (lastError
+      ? `<div class="note bad" style="margin-top:12px"><strong>The last start failed.</strong><p>${B.esc(lastError)}</p></div>`
+      : '') +
+      (running
+        ? `<div class="loading" style="margin-top:12px"><span class="spinner"></span> The site started the backend (${B.esc(state)}). It has not answered /health yet. The model load can take a few seconds.</div>`
+        : '<p style="margin-top:10px">No model server is running. This card shows only what the server reports; it invents nothing.</p>')
+    : '';
+
   root.innerHTML = `
     <div class="spread" style="margin-bottom:18px">
-      <div class="badge-row"><span class="pill ${status.running ? 'good' : ''}">${status.running ? 'server running' : 'server stopped'}</span><span class="pill">${servable.length} servable</span>${memory.available ? '<span class="pill good">memory store ready</span>' : '<span class="pill warn">memory store missing</span>'}</div>
+      <div class="badge-row"><span class="pill ${up ? 'good' : running ? 'warn' : ''}">${up ? 'server up' : running ? 'server ' + B.esc(state) : 'server stopped'}</span><span class="pill">${B.esc(facts.label || engine)}</span><span class="pill">${servable.length} PyTorch model${servable.length === 1 ? '' : 's'} ready</span><span class="pill">tool calls off</span></div>
       <button class="btn small" type="button" data-serve-refresh>Refresh</button>
     </div>
-    ${!list.length ? `<div class="empty" style="margin-bottom:18px"><strong>No model is ready to serve.</strong><p>Put a model folder under a model root on the Train page, then rescan. A model needs config.json, a tokenizer and weights.</p><a class="btn small" href="/train" data-nav="train">Open Train</a></div>` : ''}
     <div class="grid two">
       <article class="card">
-        <div class="spread"><h3>Start the model server</h3>${status.running ? B.pill((status.job || {}).state || 'running') : '<span class="pill">stopped</span>'}</div>
+        <div class="spread"><h3>Start one model</h3>${running ? B.pill(state || 'running') : '<span class="pill">stopped</span>'}</div>
+        <div class="field" style="margin-top:14px"><label for="serve-engine">Engine</label><select class="select" id="serve-engine" ${running ? 'disabled' : ''}><option value="llamacpp" ${isLlama ? 'selected' : ''}>llama.cpp - the release path (no torch)</option><option value="pytorch" ${isLlama ? '' : 'selected'}>PyTorch - development (needs torch and a model folder)</option></select></div>
+        ${isLlama ? `<div class="kv" style="margin-top:12px"><dt>Model</dt><dd>${B.esc(llama.model_name || 'not named')} <span class="mono small">(${B.esc(llama.alias || 'no alias')})</span></dd><dt>File</dt><dd class="mono small">${B.esc(llama.gguf || 'not set')}</dd><dt>Cache</dt><dd>${configCache || 'not set in the engine config'}</dd><dt>Config</dt><dd class="mono small">${B.esc(llama.config_path || 'missing')}</dd></div><p class="small faint" style="margin-top:8px">The flags live in the engine config. The page starts the backend's own command and shows the exact command the server ran.</p>${engineIssues.length ? `<div class="note bad" style="margin-top:10px"><strong>The engine config is not ready.</strong><p>${B.esc(engineIssues.join(' '))}</p></div>` : ''}` : `<div class="field" style="margin-top:12px"><label for="serve-model">Model</label><select class="select" id="serve-model" ${!list.length || running ? 'disabled' : ''}>${list.map((model) => `<option value="${B.esc(model.id)}" ${model.id === selectedTorch ? 'selected' : ''}>${B.esc(model.display_name)} - ${B.esc(model.status)} - ${B.bytes(model.weights_bytes)}</option>`).join('')}</select><span class="hint">${servable.length ? 'The PyTorch engine loads this folder into Python.' : 'No model folder is ready. Add one on Train, or use llama.cpp.'}</span></div>${currentTorch.issues && currentTorch.issues.length ? `<div class="note warn" style="margin-top:10px">${B.esc(currentTorch.issues.join('; '))}</div>` : ''}`}
         <form id="serve-form" class="stack" style="margin-top:14px">
-          <div class="field"><label for="serve-model">Model</label><select class="select" id="serve-model" ${!list.length ? 'disabled' : ''}>${list.map((model) => `<option value="${B.esc(model.id)}" ${model.id === selected ? 'selected' : ''}>${B.esc(model.display_name)} - ${B.esc(model.status)} - ${B.bytes(model.weights_bytes)}</option>`).join('')}</select></div>
           <div class="form-grid">
-            <div class="field"><label for="serve-context">Context tokens</label><input class="input" id="serve-context" type="number" min="4096" max="256000" step="1024" value="${context}"><span class="hint">4,096 to 256,000. Above the trained window the page warns; it does not block.</span></div>
-            <div class="field"><label for="serve-cache">Cache</label><select class="select" id="serve-cache"><option value="bf16" ${cache === 'bf16' ? 'selected' : ''}>bf16 - exact, more memory</option><option value="fp8" ${cache === 'fp8' ? 'selected' : ''}>fp8 - half memory, lossy</option></select></div>
-            <div class="field"><label for="serve-engine">Engine</label><select class="select" id="serve-engine"><option value="pytorch">PyTorch</option><option value="llamacpp">llama.cpp</option></select></div>
-            <div class="field"><label for="serve-port">Port</label><input class="input" id="serve-port" type="number" min="1024" max="65535" value="${modelPort}"></div>
+            <div class="field"><label for="serve-context">Context tokens</label><input class="input" id="serve-context" type="number" min="${B.esc(facts.min_context || 4096)}" max="${B.esc(facts.max_context || 262144)}" step="1024" value="${context}" ${running ? 'disabled' : ''}><span class="hint">${exact(facts.min_context || 4096)} to ${exact(facts.max_context || 262144)}. Outside that range the site refuses with the numbers.</span></div>
+            ${isLlama ? '<div class="field"><label>Cache</label><div class="note plain" style="margin-top:6px">' + (configCache || 'not set') + '</div><span class="hint">Read from the engine config; the server reports its own value when it runs.</span></div>' : `<div class="field"><label for="serve-cache">Cache</label><select class="select" id="serve-cache" ${running ? 'disabled' : ''}><option value="bf16" ${cacheSetting === 'bf16' ? 'selected' : ''}>bf16 - exact, more memory</option><option value="fp8" ${cacheSetting === 'fp8' ? 'selected' : ''}>fp8 - half memory, lossy</option></select></div>`}
+            <div class="field"><label for="serve-port">Port the site talks to</label><input class="input" id="serve-port" type="number" min="1024" max="65535" value="${B.esc(port)}" ${running ? 'disabled' : ''}><span class="hint">A busy port is refused before anything starts.</span></div>
           </div>
-          <label class="row small"><input type="checkbox" id="serve-jspace" ${memory.available ? '' : 'disabled'}> J-Space toggle <span class="faint">${memory.available ? 'needs the memory store' : 'not offered: memory store missing'}</span></label>
-          <div id="serve-estimate"><div class="note plain">Choose a model and press Estimate. The fit uses the model's own weights and key/value shape.</div></div>
-          <div class="row"><button class="btn" type="button" data-estimate>Estimate</button><button class="btn primary" type="submit" ${!servable.length || status.running ? 'disabled' : ''}>Start server</button>${status.running ? '<button class="btn danger" type="button" data-serve-stop>Stop server</button>' : ''}</div>
-          <p class="small faint">One model server at a time. A busy port is refused before a record is written.</p>
+          <div id="serve-context-note">${longNote ? `<div class="note warn">${B.esc(longNote)}</div>` : ''}${status.warning ? `<div class="note warn">${B.esc(status.warning)}</div>` : ''}</div>
+          ${isLlama ? '' : '<div id="serve-estimate"><div class="note plain">Choose a model and press Estimate. The fit uses the model own weights and key/value shape.</div></div>'}
+          <label class="row small"><input type="checkbox" disabled> Tool calls <span class="faint">${B.esc((engines.tool_calls || {}).text || 'Not proved; kept off.')}</span></label>
+          <p class="small faint">One model on the card at a time. The lease is checked before any start. J-Space is not offered here: it needs the PyTorch engine and a memory store.</p>
+          <div class="row"><button class="btn primary" type="submit" ${running || !facts.ready ? 'disabled' : ''}>Start server</button>${isLlama ? '' : '<button class="btn" type="button" data-estimate>Estimate</button>'}${running ? '<button class="btn danger" type="button" data-serve-stop>Stop server</button>' : ''}</div>
         </form>
       </article>
       <article class="card">
-        <div class="spread"><h3>Server state</h3>${status.running ? B.pill((status.job || {}).state || 'running') : '<span class="pill">not running</span>'}</div>
-        ${status.running ? `<div class="kv" style="margin-top:12px"><dt>Model</dt><dd class="mono">${B.esc(status.model_id)}</dd><dt>Port</dt><dd>${B.esc(status.port)}</dd><dt>Context</dt><dd>${B.num(status.context)}</dd><dt>Engine</dt><dd>${B.esc(status.engine || 'pytorch')}</dd><dt>Uptime</dt><dd>${B.ago((status.job || {}).started_at)}</dd><dt>Pid</dt><dd class="mono">${B.esc((status.job || {}).pid || 'none')}</dd></div><div id="serve-log" style="margin-top:12px"><button class="btn small" type="button" data-serve-log>Read log</button></div>` : `<p style="margin-top:10px">The site can be up with no model loaded. Start a model to use Chat, Code AI or Eval.</p>${current.issues && current.issues.length ? `<div class="note warn" style="margin-top:12px">${B.esc(current.issues.join('; '))}</div>` : ''}`}
-        ${status.warning ? `<div class="note warn" style="margin-top:12px">This start is above the model's trained context. It will run, but answers may be weaker past that window.</div>` : ''}
+        <div class="spread"><h3>What the server says</h3>${up ? '<span class="pill good">health ok</span>' : running ? B.pill(state || 'starting') : '<span class="pill">not running</span>'}</div>
+        ${stateCard}
+        ${commandBlock}
+        ${downBlock}
+        ${healthBlock}
+        ${!up && running ? '<p class="small faint">The page asks the backend for /health and shows the body unchanged.</p>' : ''}
+        <div id="serve-log" style="margin-top:12px">${running ? '<button class="btn small" type="button" data-serve-log>Read log</button>' : ''}</div>
         <hr class="subtle-hr">
         <h4>Fixed-eval reports</h4>
         ${reports.items && reports.items.length ? `<div class="list">${reports.items.map((item) => `<div class="list-item"><div><strong class="mono">${B.esc(item.path.split(/[\\\\/]/).pop())}</strong><small>read-only report</small></div></div>`).join('')}</div>` : '<p class="small">No fixed-eval report on disk yet.</p>'}
@@ -63,6 +133,7 @@ B.pages.serve = async function servePage() {
   const estimate = async () => {
     const box = B.$('#serve-estimate');
     const select = B.$('#serve-model');
+    if (!box) return;
     if (!select || !select.value) return B.toast('No model is ready. Add a folder on Train first.', true);
     const model = select.value;
     const ctx = Number(B.$('#serve-context').value);
@@ -75,31 +146,38 @@ B.pages.serve = async function servePage() {
   };
   B.$$('[data-estimate]', root).forEach((button) => button.addEventListener('click', estimate));
   B.$$('[data-serve-refresh]', root).forEach((button) => button.addEventListener('click', () => B.pages.serve()));
-  const modelSelect = B.$('#serve-model');
-  if (modelSelect) modelSelect.addEventListener('change', () => { B.serveModel = modelSelect.value; B.serveContext = Number(B.$('#serve-context').value); estimate(); });
+  B.$('#serve-engine')?.addEventListener('change', (event) => { B.serveEngine = event.target.value; B.serveContext = Number(B.$('#serve-context').value); B.pages.serve(); });
+  B.$('#serve-model')?.addEventListener('change', (event) => { B.torchModel = event.target.value; estimate(); });
   const contextInput = B.$('#serve-context');
-  if (contextInput) contextInput.addEventListener('change', () => { B.serveContext = Number(contextInput.value); });
-  B.$('#serve-cache')?.addEventListener('change', (event) => { B.serveCache = event.target.value; });
+  if (contextInput) {
+    const repaintNote = () => {
+      const box = B.$('#serve-context-note');
+      if (!box) return;
+      const value = Number(contextInput.value);
+      const notes = [];
+      if (isLlama && warnAbove && value > warnAbove) notes.push(`This context is above ${exact(warnAbove)} tokens. The prompt reads slowly and the cache takes more than a gigabyte of video memory. It is allowed.`);
+      if (status.warning) notes.push(status.warning);
+      box.innerHTML = notes.map((text) => `<div class="note warn">${B.esc(text)}</div>`).join('');
+    };
+    contextInput.addEventListener('input', repaintNote);
+    contextInput.addEventListener('change', () => { B.serveContext = Number(contextInput.value); repaintNote(); });
+  }
+  B.$('#serve-cache')?.addEventListener('change', (event) => { B.torchCache = event.target.value; });
   B.$('#serve-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const button = event.target.querySelector('button[type=submit]');
     button.disabled = true;
+    const body = { engine, context: Number(B.$('#serve-context').value), port: Number(B.$('#serve-port').value) };
+    if (!isLlama) { body.model_id = B.$('#serve-model').value; body.cache = B.$('#serve-cache').value; }
     try {
-      await B.post('/serve/start', {
-        model_id: B.$('#serve-model').value,
-        context: Number(B.$('#serve-context').value),
-        cache: B.$('#serve-cache').value,
-        engine: B.$('#serve-engine').value,
-        port: Number(B.$('#serve-port').value),
-        jspace: B.$('#serve-jspace').checked,
-      });
-      B.toast('Model server started. The card is leased to it.');
+      await B.post('/serve/start', body);
+      B.toast(isLlama ? 'The llama.cpp server is starting. The model load takes a few seconds.' : 'The PyTorch server is starting.');
       B.pages.serve();
     } catch (error) { B.toast(error.message, true); button.disabled = false; }
   });
   B.$$('[data-serve-stop]', root).forEach((button) => button.addEventListener('click', async () => {
     if (!confirm('Stop the model server?')) return;
-    try { await B.post('/serve/stop'); B.toast('Stop requested.'); B.pages.serve(); } catch (error) { B.toast(error.message, true); }
+    try { const result = await B.post('/serve/stop'); B.toast(result.message || 'The model server is stopped.'); B.pages.serve(); } catch (error) { B.toast(error.message, true); }
   }));
   B.$$('[data-serve-log]', root).forEach((button) => button.addEventListener('click', async () => {
     try { const log = await B.api('/serve/logs?lines=120'); B.$('#serve-log').innerHTML = `<pre>${B.esc(log.text || 'No log output yet.')}</pre>`; } catch (error) { B.$('#serve-log').innerHTML = B.errorHtml(error); }
@@ -108,6 +186,9 @@ B.pages.serve = async function servePage() {
     event.preventDefault();
     try { await B.put('/serve/gguf-path', { path: B.$('#gguf-path').value }); B.toast('GGUF folder saved.'); } catch (error) { B.toast(error.message, true); }
   });
+  if (running && !up && state !== 'failed') {
+    setTimeout(() => { if (B.pageName() === 'serve') B.pages.serve(); }, 1500);
+  }
 };
 
 // ---------------------------------------------------------------------- Chat

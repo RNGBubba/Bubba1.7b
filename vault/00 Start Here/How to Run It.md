@@ -38,25 +38,37 @@ pip install pytest
 
 Then open `http://127.0.0.1:8765`. The server binds loopback only. `-Port 8787` changes the port.
 
-Measured: the site imports and the kept site tests pass, but a full browser session was not run in this pass. The pages are the old skeleton and are rebuilt in the site pass.
+Measured: the rebuilt site boots from `E:\BubbaAIv2`; `/api/v2/health` answers and all eight pages return 200. A browser check on 2026-12-12 opened Start, Train and Serve; Start showed the RTX 3060 and 12.9 GB total video memory, the model list showed LFM3 from the new root, and Serve started and stopped the real llama.cpp server. The pages are the rebuilt Start, Train, Serve, Chat, Code, Memory, Eval and Settings pages.
 
 ## 3. Run the tests
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest
+E:\BubbaAI\.venv\Scripts\python.exe -m pytest
 ```
 
-Measured on 2026-12-12: see [[Test Run 2026-12-12]] for the exact counts.
+Use the interpreter that runs the site. On this machine the local `.venv` holds pytest and numpy only; a fresh install with the web app in `.venv` can use `.\\.venv\\Scripts\\python.exe`.
+
+Measured on 2026-12-12: the rebuilt site files are **55 passed, 6 skipped, 0 failed**; the carried suite count and its open items are in [[Site Rebuild Results 2026-12-12]]. The old [[Test Run 2026-12-12]] count is not the site pass count.
 
 ## 4. Serve a model
 
-The wrapper's server takes a local folder that holds `config.json` and the weights:
+The release path is llama.cpp, started by the site's Serve page. The page starts the serving owner's backend:
+
+```powershell
+.\.venv\Scripts\python.exe -m bubba.serving --engine llamacpp --port 8090
+```
+
+It reads `configs/serving-llamacpp.json` (the `llama-server.exe` under `E:\BubbaAI\tools\llama-b13132-cuda12` and `F:\bubba-cache\lfm3\LFM3-1.7B-F16.gguf`), waits for `/health`, and proxies `/v1/*` on loopback. This needs no torch. The exact command, the free model port and the context are on the page when the server is up.
+
+The PyTorch engine remains a second choice for a local folder that holds `config.json` and the weights:
 
 ```powershell
 .\.venv\Scripts\python.exe -m bubba.serving --model F:\models\Bubba-1.7B --host 127.0.0.1 --port 8000
 ```
 
-Not built yet: there is no LFM3 folder on this machine and no GGUF path wired for the new base. The command is the real interface; it fails until a model folder is supplied.
+It needs the trainer's Python stack; the site starts it under `trainer_python`. Never start both: one model on the card.
+
+Measured 2026-12-12: the LFM3 GGUF served at 8,192 tokens with q8_0 key and value cache; `/health` said ok; one chat turn named Paris; a page stop left no process and no open model port. The evidence is in [[Site Rebuild Results 2026-12-12]].
 
 ## 5. Train your own
 

@@ -1,30 +1,35 @@
 ---
 title: Running the Site
 tags: [website, run, server]
-status: done
+status: live
 updated: 2026-12-12
 path: TrainWebsite/start.ps1
 ---
 
-The site runs on loopback at port 8765, as a child of a Windows job object, so closing the window ends every process the console started.
+# Running the Site
+
+The site is the local console for the eight rebuilt pages. It binds loopback only at `127.0.0.1:8765` by default.
 
 ## Start
 
 ```powershell
+cd E:\BubbaAIv2
 .\TrainWebsite\start.ps1
 ```
 
-Open `http://127.0.0.1:8765`. A different port:
+Open `http://127.0.0.1:8765`. Another port:
 
 ```powershell
 .\TrainWebsite\start.ps1 -Port 8787
 ```
 
-The script uses `.venv\Scripts\python.exe` when it exists, and falls back to `python` on the path. It runs `uvicorn app.main:app --host 127.0.0.1 --port <port>` from `TrainWebsite/`.
+The script picks the first interpreter that can import `fastapi`: `.venv\Scripts\python.exe`, then the `trainer_python` named in `configs/paths.json`, then `python`. On this machine `.venv` holds pytest and numpy only, so the script uses `E:/BubbaAI/.venv/Scripts/python.exe`. It runs this from `TrainWebsite/`:
 
-Measured: the app imports and the site tests pass. A full browser session was not run in this pass; the pages are the old skeleton and the rebuild is a later pass.
+```text
+uvicorn app.main:app --host 127.0.0.1 --port <port>
+```
 
-## Start, check and stop from the console
+## Console
 
 ```powershell
 .\.venv\Scripts\python.exe TrainWebsite\console.py serve --port 8765
@@ -32,27 +37,34 @@ Measured: the app imports and the site tests pass. A full browser session was no
 .\.venv\Scripts\python.exe TrainWebsite\console.py stop --port 8765
 ```
 
-`status` says whether the port is free, ours, or another program's. `stop` refuses unless the listener is Python and answers our own `/api/health`, so it never kills another program on the same port.
+`status` says whether the port is free, ours, or another program's. `stop` refuses unless the listener is Python and answers this site's health route. It never kills another program on the same port.
 
-The serve action puts the server in a Windows job object with `KILL_ON_JOB_CLOSE`. Closing the console window closes the last handle, and Windows ends every process in the job.
+The serve action puts the server in a Windows job object with `KILL_ON_JOB_CLOSE`. Closing the console window ends every process the console started.
 
-## The API port
+## What was measured
 
-The site listens on 8765. The model server it starts listens on its own port, by default 8000, and the site talks to it over loopback. The two are separate processes: the site can be up while no model is loaded.
+- Started with `TrainWebsite/start.ps1 -Port 8799` on 2026-12-12; the script skipped the local `.venv` (no fastapi) and used `E:/BubbaAI/.venv/Scripts/python.exe`.
+- `GET /api/v2/health` returned 200. `/`, `/train`, `/serve`, `/chat`, `/code`, `/memory`, `/eval` and `/settings` each returned 200.
+- From the live Serve page the real llama.cpp backend started (`llama-server` pid 8248), `/health` said ok, one chat turn answered, and a stop from the page ended it with no model port left open. The full result is in [[Site Rebuild Results 2026-12-12]].
+- A browser check on 2026-12-12 showed Start and Train. The Start card named the RTX 3060 and 12.9 GB total video memory. Train showed the no-model state and the 8,192-token warning.
+- The boot check used port 8799 with `BUBBA_SITE_DATA` pointing at `E:/BubbaAIv2-test-tmp/boot-site`; the real site still defaults to 8765.
 
 ## State the site writes
 
 ```
 TrainWebsite/runs/<run_id>/      run state, metrics, checkpoints
-TrainWebsite/data/               datasets, jobs, chat, internals, serving.json
+TrainWebsite/data/               datasets, jobs, chat, serving, site state
 TrainWebsite/logs/               server and serving logs
-TrainWebsite/doctor.json         the last doctor report
+.cache/llamacpp/                 the backend's lock, scratch folder and llama-server.log
 ```
 
-All of it is git-ignored. The site never writes weights into the repo root.
+`BUBBA_SITE_DATA` points the rebuilt API at another site-data folder for tests. It is not a production setting.
 
 ## Rules
 
-- Loopback only. `BUBBA_SERVING_ALLOW_REMOTE=1` is unsafe and needs a reason.
+- Loopback only. Do not bind a public address.
 - One server at a time per port.
-- A closed browser tab does not stop a model server; use the Server page or the console.
+- A closed browser tab does not stop a job; the supervisor and heartbeat keep it honest.
+- Stop only a process the site started and can fingerprint.
+- The llama.cpp child starts under the project `.venv` when that interpreter can import `bubba.serving.llamacpp`; it needs no torch. The PyTorch engine starts under `trainer_python`.
+- Serve and train never run together: the site lease holds one card consumer.
