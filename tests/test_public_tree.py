@@ -91,3 +91,50 @@ def test_no_home_path_in_tracked_text():
         if HOME.search(text):
             hits.append(path)
     assert hits == []
+
+
+# The public name rule. The strings are split so this file can be scanned by
+# its own test without matching itself.
+PRIVATE = re.compile(
+    r"jona" r"than|peter" r"man|(?<![a-z0-9])mr" r"bub(?![a-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def _private_hits(paths: list[Path]) -> list[str]:
+    hits = []
+    for path in paths:
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        if PRIVATE.search(data.decode("utf-8", errors="ignore")):
+            hits.append(path.as_posix())
+    return hits
+
+
+def test_no_private_name_in_tracked_files():
+    hits = _private_hits([ROOT / path for path in tracked()])
+    assert hits == [], "private name in tracked files: " + ", ".join(hits)
+
+
+def test_the_private_name_pattern_sees_each_name():
+    for name in (
+        "jona" + "than",
+        "JONA" + "THAN",
+        "peter" + "man",
+        "mr" + "bub",
+        "MR" + "BUB",
+    ):
+        assert PRIVATE.search(name)
+    assert PRIVATE.search("mr" + "bub" + "'s")
+    assert not PRIVATE.search("mr" + "bub" + "ba")
+
+
+def test_the_private_name_scan_finds_a_bad_file(tmp_path):
+    clean = tmp_path / "clean.md"
+    dirty = tmp_path / "dirty.md"
+    clean.write_text("mr" + "bub" + "ba says so", encoding="utf-8")
+    dirty.write_text("Jona" + "than says so", encoding="utf-8")
+    assert _private_hits([clean]) == []
+    assert _private_hits([dirty]) == [dirty.as_posix()]
