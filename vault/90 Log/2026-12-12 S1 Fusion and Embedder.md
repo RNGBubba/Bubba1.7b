@@ -8,7 +8,9 @@ path: data/eval/memory
 
 S1 fixed the ranking before it changed the embedder. The S0 baseline lost 96 keyword hits in fusion; the cause was the **sum** of two reciprocal-rank votes. S1 now scores **97.16% recall@5** and **99.29% recall@20** with the old hash vector. The real `bge-small-en-v1.5` adds **0.0211 MRR** and no recall on this set.
 
-S2 is measured on 2026-12-12 in [[S2 Paraphrase and Reranker 2026-12-12]]. It re-embedded the 49 old records on a snapshot and closed the one failure; its no-shared-word paraphrase set shows the keyword-first cost; the reranker was rejected. The live store is unchanged.
+S2 is measured on 2026-12-12 in [[S2 Paraphrase and Reranker 2026-12-12]]. It re-embedded the 49 old records on a snapshot and closed the one failure; its no-shared-word paraphrase set shows the keyword-first cost; the reranker was rejected.
+
+> **S3 follow-up:** S3 wrote all 222 BGE vectors into the live store; the live BGE path verifies 141/141 @20. The hash path still has the 49, and the live default is still hash.
 
 ## What changed
 
@@ -77,7 +79,7 @@ The Review agent read the first S1 result and found one design conflict and seve
 
 ## What broke or stays limited
 
-- The one recall failure is the 49-record semantic fact; S2 closed it on the snapshot (1→0, rank 1). The live store still has no active vector for the 49.
+- The one recall failure is the 49-record semantic fact; S2 closed it on the snapshot (1→0, rank 1). S3 wrote the 222 BGE vectors to the live store; the live BGE path is 141/141 @20. The 49 still have no active **hash** vector.
 - The 3 strict multi-hop misses are graph joins; the graph is S5.
 - The BGE document embedding is a 30 s startup cost for 173 records; the query cost is about 7 ms.
 - The BGE max is 76.90 ms, one outlier; the p95 is 15.84 ms.
@@ -150,7 +152,7 @@ The reranker over the fused top 20 was rejected: about 1 s mean at batch 1 (abou
 ## Open
 
 - **Accepted: keyword-first** (2026-12-12). 99.29% against 94.33% (hash) and 90.78% (BGE); the symmetric rule is not built and the 20/20 priority is not needed. The paraphrase set shows the cost; a conditional rule is not built.
-- S2 re-embedded the 49 on the snapshot: 1→0, rank 1. Persisting them to the live store is a later write pass.
+- S2 re-embedded the 49 on the snapshot: 1→0, rank 1. S3 persisted all 222 BGE vectors to the live store (141/141 @20); the hash path still has the 49.
 - S2 measured and rejected the reranker: about 2 s mean, and paraphrase recall@5/MRR fell. Not shipped.
 - The graph channel (S5) for the 3 multi-hop strict misses.
 - The BGE startup cost (30 s for 173 records) and the 76.90 ms max outlier.

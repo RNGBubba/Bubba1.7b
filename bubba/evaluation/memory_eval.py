@@ -549,7 +549,10 @@ def run_questions(
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         latencies.append(elapsed_ms)
         ranked = [hit.record_id for hit in hits]
-        rank = first_relevant_rank(ranked, question.gold_record_ids)
+        # A conditional merge returns the union of two lists; MRR@20 must not
+        # reward a gold record at rank 21-40. The other arms return 20, so this
+        # is the same number for them.
+        rank = first_relevant_rank(ranked[:MAX_K], question.gold_record_ids)
         # The same question through each channel alone, for the S0 diagnosis.
         # These calls are not part of the measured latency.
         lexical_ranked = [
@@ -573,6 +576,7 @@ def run_questions(
                 "gold_record_ids": list(question.gold_record_ids),
                 "required_record_ids": list(question.required_record_ids),
                 "ranked": ranked,
+                "list_length": len(ranked),
                 "hit_at_5": hit_at_k(ranked, question.gold_record_ids, 5),
                 "hit_at_20": hit_at_k(ranked, question.gold_record_ids, 20),
                 "strict_all_at_5": strict_at_k(

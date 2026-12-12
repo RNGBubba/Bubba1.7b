@@ -10,6 +10,8 @@ S1 fixed the ranking before it changed the embedder. The S0 baseline was 12.06% 
 
 S2 (2026-12-12) re-embedded the 49 old records on the same snapshot and closed the one failure. Its 40 no-shared-word paraphrases also show that keyword-first is not free on questions the store's own words did not write: the BGE vector channel finds 31/40 at 20, the fused safe path 14/40. See [[S2 Paraphrase and Reranker 2026-12-12]].
 
+> **S3 follow-up:** S3 wrote all 222 BGE vectors into the live store; the live BGE path verifies 141/141 @20. The 49 still have no active **hash** vector, and the live default is still hash. See [[S3 Conditional Fusion, Live 49 and Expansion 2026-12-12]].
+
 ## The run
 
 - Date: 2026-12-12.
@@ -134,12 +136,12 @@ The vector-only protection is decided: keyword-first; the symmetric rule is not 
 - Site path guard after the S1 script removed the fixed drive literal: **2 passed** in 0.35 s, run with the site's existing E: Python.
 - `test_memory_rows.py` was not run: the S0 venv has no `pyarrow`; it is not on the fusion or embedder path.
 - The full project suite was not rerun. The two known failures after the trainer pass (the graph test and the site path guard) now pass; the full count is not measured. The S0 and fusion tests use `E:/BubbaAIv2/.cache/pytest-tmp`; the S1 tests use `E:/BubbaAIv2/.cache/pytest-s1`.
-- S2: **7 passed** in the S1 venv; the S2 note has the 49, paraphrase and reranker checks. The eval/fusion pair is now **19 passed** (15 S0, 4 fusion).
+- S2: **8 passed** after S3 (7 at the S2 close) in the S1 venv; the S2 note has the 49, paraphrase and reranker checks. The eval/fusion pair is **23 passed** after S3 (19 at the S2 close).
 
 ## What is still open
 
 - **Accepted (2026-12-12): keyword-first.** 99.29% against 94.33% (hash) and 90.78% (BGE); the symmetric rule is not built. The 20/20 priority is not needed under this rule.
-- S2 re-embedded the 49 on the snapshot: `S0-SEM-038` closed 1→0 and is rank 1. Persisting them to the live store is a later write pass; the store is read-only here.
+- S2 re-embedded the 49 on the snapshot: `S0-SEM-038` closed 1→0 and is rank 1. S3 wrote all 222 BGE vectors to the live store; the live BGE path is 141/141 @20. The 49 still have no active **hash** vector.
 - S2 measured a reranker over the fused top 20 and rejected it: about 1 s mean at batch 1 (about 2 s at the first batch-20 setting) against a 170 ms budget, and the paraphrase recall@5 and MRR fell. It is not shipped; the S2 note has the numbers.
 - The graph channel (S5) for the 3 multi-hop strict misses.
 - The BGE startup cost (29.72 s for 173 records) and the 76.90 ms max outlier.

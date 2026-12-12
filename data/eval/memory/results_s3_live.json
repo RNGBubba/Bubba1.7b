@@ -1,0 +1,88 @@
+{
+  "written_at": "2026-12-12T10:16:30Z",
+  "mode": "apply",
+  "backup": "E:\\BubbaAIv2-backups\\slot-1\\live-store\\20261212-041455",
+  "model": "bge-small-en-v1.5",
+  "dim": 384,
+  "source": {
+    "source_db": "E:\\BubbaAI\\store\\memory.sqlite3",
+    "snapshot_db": "E:\\BubbaAIv2-tmp\\s0-20261212T101512Z-a1e01d38\\memory.sqlite3",
+    "source_db_sha256": "4756dcb5f13d38ca717534fcf1d15924aff539fdaba95239bcf30ec271644d1f",
+    "source_wal_sha256": "47e12a5c65c6c32e120e6755c8e654b3cd0b3f84f6abff47f52adfa87a468137",
+    "source_shm_existed": true,
+    "snapshot_sha256": "b64c754186ab3484a413f2cd28454fbd76e0e808ac794bfd64d74b7064b5d7e3",
+    "checkpoint": [
+      0,
+      0,
+      0
+    ],
+    "quick_check": "ok",
+    "tables": {
+      "memory_record": 222,
+      "raw_blob": 214,
+      "graph_node": 41,
+      "graph_edge": 36,
+      "assertion": 39,
+      "procedure": 0,
+      "session": 1,
+      "working_slot": 0
+    },
+    "source_mtime_ns": {
+      "db": 1797007170044432100,
+      "wal": 1797045945619323900
+    }
+  },
+  "before": {
+    "db": "4756dcb5f13d38ca717534fcf1d15924aff539fdaba95239bcf30ec271644d1f",
+    "wal": "47e12a5c65c6c32e120e6755c8e654b3cd0b3f84f6abff47f52adfa87a468137"
+  },
+  "after": {
+    "db": "304bcb169daa33ab845e29ee2b1edbb57c19f502899d457d6ef9be7ce2c1e4a9",
+    "wal": null
+  },
+  "elapsed_seconds": 77.43,
+  "verify": {
+    "records": 141,
+    "recall_at_5": 0.9929,
+    "recall_at_20": 1.0,
+    "strict_all_at_20": 0.9787,
+    "mrr_at_20": 0.8853,
+    "failed_at_20": 0,
+    "sem_038": {
+      "rank": 1,
+      "hit_at_20": true,
+      "vector_rank": 1
+    },
+    "bge_missing": 0,
+    "hash_missing_old": 49,
+    "vector_rows": 222,
+    "snapshot": {
+      "source_db": "E:\\BubbaAI\\store\\memory.sqlite3",
+      "snapshot_db": "E:\\BubbaAIv2-tmp\\s0-20261212T101626Z-68ed356e\\memory.sqlite3",
+      "source_db_sha256": "304bcb169daa33ab845e29ee2b1edbb57c19f502899d457d6ef9be7ce2c1e4a9",
+      "source_wal_sha256": null,
+      "source_shm_existed": false,
+      "snapshot_sha256": "304bcb169daa33ab845e29ee2b1edbb57c19f502899d457d6ef9be7ce2c1e4a9",
+      "checkpoint": [
+        0,
+        0,
+        0
+      ],
+      "quick_check": "ok",
+      "tables": {
+        "memory_record": 222,
+        "raw_blob": 214,
+        "graph_node": 41,
+        "graph_edge": 36,
+        "assertion": 39,
+        "procedure": 0,
+        "session": 1,
+        "working_slot": 0
+      },
+      "source_mtime_ns": {
+        "db": 1797070585832259000,
+        "wal": null
+      }
+    }
+  }
+}

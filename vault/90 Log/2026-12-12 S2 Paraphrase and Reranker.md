@@ -1,10 +1,12 @@
 ---
 title: 2026-12-12 S2 Paraphrase and Reranker
 tags: [log, memory, s2, paraphrase, reranker]
-status: measured
+status: done
 updated: 2026-12-12
 path: data/eval/memory
 ---
+
+> **S3 follow-up:** conditional fusion is built and measured; adopted for BGE (37.5/70), not for hash (0/2.5). The live store has all 222 BGE vectors and verifies 141/141 @20; the hash path still has the 49 old rows. Expansion is rejected; the reranker is confirmed out for good. See [[2026-12-12 S3 Conditional Fusion and Live 49]].
 
 S2 re-embedded the 49 old records on a snapshot and closed `S0-SEM-038` **1→0**. It added 40 no-shared-word paraphrase questions; on those, the BGE vector channel finds **77.5% at 20** and the keyword-first fused path **35%**. The cross-encoder over the fused top 20 is rejected: about 1 s per query at batch 1 (about 2 s at the first batch-20 setting), and it lowers paraphrase recall@5 and MRR. `--validate` now opens one snapshot. The measured note is [[S2 Paraphrase and Reranker 2026-12-12]].
 
@@ -15,7 +17,7 @@ S2 re-embedded the 49 old records on a snapshot and closed `S0-SEM-038` **1→0*
 - `scripts/eval_memory_s2.py`: the S2 command line. Every cache and temp path is assigned to `E:` before FastEmbed imports.
 - `data/eval/memory/questions_paraphrase.jsonl`: 40 questions, 40 distinct old-only targets (38 semantic, 2 episodic), no shared content word or 4-gram with the target, no record identifier.
 - `data/eval/memory/results_s2.json`: both sets, the channel split, the survivals, the reranker and the env maps.
-- `tests/test_memory_s2.py`: 7 tests. `tests/test_memory_eval.py` has the one-snapshot regression and the channel metrics.
+- `tests/test_memory_s2.py`: 8 tests after S3 (7 at the S2 close). `tests/test_memory_eval.py` has the one-snapshot regression, the channel metrics and the MRR@20 test; the fusion tests cover the conditional merge.
 - Updated [[S1 Fusion and Embedder 2026-12-12]], [[S0 Baseline 2026-12-12]], [[30 Memory]], [[Retrieval]], [[Gates]], [[60 Testing]], [[90 Log]], the root `README.md` and `data/eval/memory/README.md`.
 
 ## The 49
@@ -26,7 +28,7 @@ All 49 old-only records had text. They were embedded in memory with `bge-small-e
 - 222 records indexed; `old_only_reembedded: 49`; `without_text: 0`.
 - Store-word 141: safe BGE 222 **99.29% @5, 100% @20, 97.87% strict, 0.8853 MRR, 0 failed**, against S1's 97.16/99.29/97.16/0.8365/1 with 173 records.
 - The 3 strict misses that remain are `S0-MH-001`, `S0-MH-004`, `S0-MH-008` (graph joins, S5).
-- The live store hashes are unchanged. The 49 still have no active vector there; persisting them is a later write pass.
+- S3 wrote all 222 BGE vectors into the live store and verified 141/141 @20 (`S0-SEM-038` rank 1). The 49 still have no active **hash** vector; the live default is still hash.
 
 ## The two sets
 
@@ -59,7 +61,7 @@ S1 never measured these 40 questions. The `not_worse_than_s1` gate applies to th
 - Peak memory: about 5.1 GB working set in the batch-1 run (Windows `tasklist`); the first batch-20 run peaked at 6.3 GB.
 - It cannot recover the 17 vector hits the fusion dropped; they are not in its input.
 
-**Decision: do not ship.** The store gain is real but not portable; the paraphrase rank regression and the latency are disqualifying. The code and cache stay for a later trial; the production path does not call it.
+**Decision: do not ship. Confirmed out for good in S3; do not rerun.** The store gain is real but not portable; the paraphrase rank regression and the latency are disqualifying. The code and cache stay for a later trial; the production path does not call it.
 
 ## `--validate`
 
@@ -67,14 +69,15 @@ S1 never measured these 40 questions. The `not_worse_than_s1` gate applies to th
 
 ## Tests
 
-- 19 eval/fusion (15 S0, 4 fusion), 1.72 s.
-- 7 S2, 57.57 s, S1 venv.
+- **23 eval/fusion** after S3 (15 S0, 5 fusion, 2 conditional, 1 MRR); 19 at the S2 close; 1.28 s.
+- **8 S2** after S3 (7 at the close); 56.18 s, S1 venv.
+- **5 S3**; 0.46 s, S0 venv.
 - 4 S1, 43.22 s, S1 venv.
-- 30 mixed memory (19 eval/fusion + 4 S1 + 7 S2), 103.71 s, S1 venv.
-- 80 scoped memory tests, 44.72 s, S0 venv (the 80 include the 19 above).
+- The S2-close mixed session was 30 (19 eval/fusion + 4 S1 + 7 S2), 103.71 s. With S3 the pieces are 23 + 4 + 8 = 35; the mixed session was not rerun.
+- Current scoped memory suite (6 files, no S1/S2/S3/rows): **71 passed** in 38.98 s. The older 80 count came from a previous pass.
 - 14 graph, 10.21 s.
 - 2 path guard, 0.32 s, `E:/BubbaAI/.venv`.
-- Full suite not rerun; a concurrent run recorded 1,108 passed, 4 failed, 21 skipped. The two memory-eval tests were intermediate and pass now in the **30-test** mixed memory session. The other two failures are the serving owner's and the site's; the full suite was not rerun after the fix. A broad `pytest -k memory` in the S0 venv collects unrelated torch modules and stops on `ModuleNotFoundError: torch`; the scoped command is the honest one.
+- Full suite not rerun; no new full-suite count is claimed. The last carried run was 1,121 passed, 6 failed, 20 skipped, 6 errors in 424 s; every failure/error is outside the memory pass.
 
 ## Review fixes
 
@@ -82,7 +85,7 @@ The Review agent read the pass before the Doc Audit. Each finding is fixed or li
 
 - **HIGH, reranker fairness.** The first run used a 20-document batch; the Review probe showed batch 1 is 357.7 ms with the same order, and one record is 2,675 words against a 512-token model. `CrossEncoderReranker` now uses batch 1; the full pass was rerun. The recorded reranker is 1039.128/1706.118 ms on store-word and 989.704/1539.179 on paraphrase, still over the 170/250 limits; the no-ship stands. The first batch-20 numbers (2171/3380 ms, 6.3 GB) are kept only as history. The truncation is stated.
 - **HIGH, S1 paraphrase gate.** S1 never measured the 40 paraphrases; `not_worse_than_s1` is a store-word check. The note, this log, the READMEs and the final reply say so.
-- **HIGH, headline test gap.** Added `test_paraphrase_split_is_pinned_on_the_real_222_index`. It pins 27.5/35/0.2363, lexical 15%, vector 77.5%/0.3343, the 42.5-point gap and the 3 dual IDs. The S2 suite is 7 tests; 7 pass.
+- **HIGH, headline test gap.** Added `test_paraphrase_split_is_pinned_on_the_real_222_index`. It pins 27.5/35/0.2363, lexical 15%, vector 77.5%/0.3343, the 42.5-point gap and the 3 dual IDs. The S2 suite was 7 at the close; S3 added the conditional split, so it is 8 now.
 - **MEDIUM, duplicated aggregation.** `run_reranked` still duplicates the `run_questions` summarizer; listed open, not refactored in this pass.
 - **LOW, doc precision.** Removed the false "index is larger" cause for the S2-vs-S1 latency (the 173 arm was slower than the 222 arm in the same run). Temporary scripts and logs were deleted. The `top_20_ids_kept` fields are informational after the set-equality guard; listed open.
 
@@ -90,7 +93,7 @@ The Review agent read the pass before the Doc Audit. Each finding is fixed or li
 
 Done after the Review fixes and the batch-1 rerun. Every created or edited file was opened and checked against `data/eval/memory/results_s2.json` and the final test output.
 
-The numbers in the vault and READMEs are the recorded run: 49 old-only, 49 with text, 222 indexed, `S0-SEM-038` rank 1 fused and vector, failure 1→0; store-word 99.29% @5, 100% @20, 97.87% strict, 0.8853 MRR, 17.388/42.801 ms; BGE 173 97.16/99.29/0.8365, 13.913/30.434; hash 97.16/99.29/0.8154, 4.081/4.756; reranker 1039.128/1706.118 ms; paraphrase lexical 0/15/0.012, vector hash 0/0/0, BGE vector 42.5/77.5/0.3343, fused hash 0/15/0.0104, fused BGE 27.5/35/0.2363, reranker 20/35/0.1692, 989.704/1539.179 ms; 19 eval/fusion, 7 S2, 4 S1, 30 mixed memory, 80 scoped memory, 14 graph, 2 path guard. The result's embedder env is `E:\\bubbaaiv2-cache\\fastembed`; the reranker env is `E:\\bubbaaiv2-cache\\rerank\\...`; `batch_size` is 1; the live DB/WAL hashes are unchanged.
+The numbers in the vault and READMEs are the recorded S2 run: 49 old-only, 49 with text, 222 indexed, `S0-SEM-038` rank 1 fused and vector, failure 1→0; store-word 99.29% @5, 100% @20, 97.87% strict, 0.8853 MRR, 17.388/42.801 ms; BGE 173 97.16/99.29/0.8365, 13.913/30.434; hash 97.16/99.29/0.8154, 4.081/4.756; reranker 1039.128/1706.118 ms; paraphrase lexical 0/15/0.012, vector hash 0/0/0, BGE vector 42.5/77.5/0.3343, fused hash 0/15/0.0104, fused BGE 27.5/35/0.2363, reranker 20/35/0.1692, 989.704/1539.179 ms; 19 eval/fusion, 7 S2, 4 S1, 30 mixed memory, 80 scoped memory, 14 graph, 2 path guard. Current S3 counts: 23 eval/fusion, 8 S2, 4 S1, 5 S3, 71 scoped. The result's embedder env is `E:\\bubbaaiv2-cache\\fastembed`; the reranker env is `E:\\bubbaaiv2-cache\\rerank\\...`; `batch_size` is 1. The S2 snapshot source hashes were unchanged; S3 then wrote the live BGE store (new hashes in the S3 log).
 
 Created:
 
@@ -119,19 +122,18 @@ No store write, no training run, no push. The old PyTorch BGE cache is untouched
 
 ## What broke or stays limited
 
-- The 49 re-embed is a snapshot measurement; the live store is unchanged.
-- Keyword-first loses 17/31 BGE vector hits on the paraphrase set. The rule is unchanged; a conditional rule is not built.
-- 3 dual lexical hits are not protected; the broader lexical survival is 37/40.
-- The reranker is rejected on rank and latency.
-- 26/40 paraphrases still miss with fused BGE; the vector-only arm misses 9. A larger embedder or query expansion is a later decision.
+- The 49 re-embed was a snapshot measurement in S2; S3 wrote all 222 BGE vectors to the live store and verified 141/141 @20. The hash path still has the 49.
+- Keyword-first loses 17/31 BGE vector hits on the paraphrase set. S3 built the conditional rule: BGE 37.5/70 adopted; hash 0/2.5 not adopted.
+- 3 dual lexical hits are not protected; the broader lexical survival is 37/40. On 31 weak paraphrases 71 keyword top-20 hits fall below the vector-led top 20; all stay in the union.
+- The reranker is rejected on rank and latency, confirmed out for good.
+- 26/40 paraphrases still miss with fused BGE; the vector-only arm misses 9. S3 measured expansion: 35/77.5/0.3174, worse than 42.5/77.5/0.3343, at 3.3× the time. A larger embedder is not on disk.
 - The BGE 222 fused latency is 17.39/42.80 ms in this run, slower than S1's 11.70/15.84 because the machine was under load. The 173 arm was slower than the 222 arm in the same run, so index size is not the explanation. It is still under 170/250 without the reranker.
 - No store write, no training run, no push. The old PyTorch BGE cache is untouched.
 
 ## Open
 
-- mrbubba: keep keyword-first global, or make it conditional on lexical confidence?
-- mrbubba: persist the 49 to the live store in a write pass?
-- mrbubba: is 77.5% vector-only at 20 enough, or is a larger embedder/query expansion next?
+- mrbubba: switch the live embedder to BGE and use conditional there? BGE is 141/141 @20; the hash path still has the 49.
+- mrbubba: accept the keyword top-20 union trade-off on weak paraphrases (71 hits fall outside the top 20 but stay in the union)?
 - Graph channel (S5) for the 3 multi-hop strict misses.
 - Chunked reranker over the vector-only top 20 is a later experiment; not built.
 - `run_reranked` duplicates the `run_questions` aggregation; a shared summarizer is open. `top_20_ids_kept`/`dropped` are informational after the set-equality guard.

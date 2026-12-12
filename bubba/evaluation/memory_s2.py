@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
-from ..cognition.memory.retrieval import Hit, Retriever
+from ..cognition.memory.retrieval import Hit, Retriever, STOPWORDS
 from .memory_eval import (
     DEFAULT_CONFIG,
     DEFAULT_QUESTIONS,
@@ -82,17 +82,6 @@ METRICS = (
     "failed_at_20",
 )
 IMPROVEMENT_METRICS = ("recall_at_5", "recall_at_20", "strict_all_at_20", "mrr_at_20")
-
-STOPWORDS = frozenset(
-    """
-    a an the of to in on at by for with from and or but not no as if then than so such
-    this that these those it its can could will would should may might must each every
-    some any more most other into over under after before between through during without
-    within about against across per via how what when where which who whom whose why many
-    much do does did is are was were be been being have has had also only just very one
-    two
-    """.split()
-)
 
 
 # -- record scope -----------------------------------------------------------

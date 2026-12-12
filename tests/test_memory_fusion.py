@@ -108,6 +108,51 @@ def test_vector_only_hit_can_still_enter() -> None:
 
 
 
+def test_conditional_confident_keeps_safe_top20_and_appends_vector_hits() -> None:
+    lexical = [f"lex_{index}" for index in range(1, 20)] + ["gold"]
+    vector = [f"vec_{index}" for index in range(1, 21)]
+    records = {record_id: record(record_id) for record_id in set(lexical + vector)}
+    retriever = make_retriever(lexical, vector, records)
+
+    safe = [hit.record_id for hit in retriever.search("content", limit=20, fusion="safe")]
+    conditional = [
+        hit.record_id for hit in retriever.search("content", limit=20, fusion="conditional")
+    ]
+    assert conditional[:20] == safe
+    assert set(vector) <= set(conditional)
+    assert len(conditional) > 20
+
+
+def test_conditional_weak_puts_vector_top20_first() -> None:
+    lexical = [f"lex_{index}" for index in range(1, 21)]
+    vector = [f"vec_{index}" for index in range(1, 21)]
+    records = {record_id: record(record_id) for record_id in set(lexical + vector)}
+    retriever = make_retriever(lexical, vector, records)
+
+    conditional = [
+        hit.record_id for hit in retriever.search("zzz", limit=20, fusion="conditional")
+    ]
+    assert conditional[:20] == vector
+    assert set(vector) <= set(conditional)
+    assert retriever.conditional_confidence("zzz")["coverage"] == 0.0
+
+
+def test_conditional_confidence_boundary_is_one_sixth() -> None:
+    query = "alpha beta gamma delta epsilon zeta"
+    records = {"gold": record("gold")}
+    retriever = make_retriever(["gold"], [], records)
+
+    records["gold"]["content"] = "alpha"
+    boundary = retriever.conditional_confidence(query, [("gold", 1.0)])
+    assert boundary["coverage"] == 0.166667
+    assert boundary["confident"] is True
+
+    records["gold"]["content"] = "zzz"
+    weak = retriever.conditional_confidence(query, [("gold", 1.0)])
+    assert weak["coverage"] == 0.0
+    assert weak["confident"] is False
+
+
 def test_channel_filter_does_not_borrow_the_other_channel() -> None:
     lexical = ["gold"]
     vector = ["vec"]

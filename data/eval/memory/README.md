@@ -1,11 +1,13 @@
-# Memory evaluation: S0, S1 and S2
+# Memory evaluation: S0, S1, S2 and S3
 
 This folder holds the measuring stick for the memory rebuild. It asks questions
 of the current store and checks whether retrieval finds the record that carries
 the answer. S0 is the accepted baseline. S1 fixes the fusion and measures the
 real embedder on the same 150 questions and the same store snapshot. S2
 re-embeds the 49 old records on a snapshot, adds 40 no-shared-word paraphrase
-questions, and measures a reranker on both sets.
+questions, and measures a reranker on both sets. S3 builds the conditional
+merge, writes all 222 BGE vectors into the live store, and measures one query
+expansion against the 77.5% vector arm.
 
 ## The store is private
 
@@ -52,10 +54,12 @@ semantic and 23 episodic.
 
 The 49 records written on 2026-12-06 have no vector under the active name. They
 stay keyword-only for S1 by decision. S2 re-embedded all 49 on the same
-snapshot on 2026-12-12; all had text, and `S0-SEM-038` closed 1→0. The live
-store was not written; the 49 still have no active vector there. The S1 BGE
-index covers the 173 records that have an active vector, the same coverage as
-the S0 hash channel. The one S1 failure is in the 49.
+snapshot on 2026-12-12; all had text, and `S0-SEM-038` closed 1→0. S3 then
+wrote all 222 BGE vectors into the live store; the live BGE path verifies
+141/141 @20. The 49 still have no active **hash** vector, and the live app's
+default embedder is still hash. The S1 BGE index covers the 173 records that
+have an active vector, the same coverage as the S0 hash channel. The one S1
+failure is in the 49.
 
 ## How the labels were checked
 
@@ -123,8 +127,8 @@ MRR, 0 failed**, against 97.16/99.29/97.16/0.8365/1 for the 173-record S1 index.
 ## S2: the 49, the paraphrase set and the reranker
 
 S2 uses the same snapshot (`b64c7541…`) and a copy. It embeds all 222 active
-records in memory; all 49 old records had text. No vector is written to the live
-store. The command is:
+records in memory; all 49 old records had text. S2 itself writes no vector; S3
+later writes the 222 BGE rows to the live store. The command is:
 
 ```powershell
 E:\BubbaAIv2-s1-venv\Scripts\python.exe scripts\eval_memory_s2.py
@@ -176,6 +180,68 @@ first run and inflated the latency. S1 has no paraphrase baseline; the
 
 The full S2 note is `vault/30 Memory/S2 Paraphrase and Reranker 2026-12-12.md`.
 
+## S3: conditional, live write and expansion
+
+S3 runs the conditional merge on the same snapshot, then writes the BGE index
+to the live store, then measures one expansion arm on the 40 paraphrases. The
+command is:
+
+```powershell
+E:\BubbaAIv2-s1-venv\Scripts\python.exe scripts/eval_memory_s3.py
+```
+
+It writes `results_s3.json`. The live write is a separate guarded command:
+
+```powershell
+E:\BubbaAIv2-s1-venv\Scripts\python.exe scripts/reembed_live_bge.py --apply --backup <verified store backup>
+```
+
+It writes `results_s3_live.json`. The backup is
+`E:/BubbaAIv2-backups/slot-1/live-store/20261212-041455` (integrity `ok`, 222
+records, 222 vector rows); the workspace slot-1 copy is 296 files, 0.01 GB, with
+verified `bubba-main.bundle` at `c9ae943` and `release-clean.bundle` at
+`49ca8b6`.
+
+| Arm | Store R@5 | Store R@20 | Store MRR | Para R@5 | Para R@20 | Para MRR |
+|---|---:|---:|---:|---:|---:|---:|
+| Fused safe, hash | 97.16% | 99.29% | 0.8154 | 0.00% | 15.00% | 0.0104 |
+| Conditional, hash | 97.16% | 99.29% | 0.8154 | 0.00% | 2.50% | 0.0023 |
+| Fused safe, BGE 222 | 99.29% | 100.00% | 0.8853 | 27.50% | 35.00% | 0.2363 |
+| **Conditional, BGE 222** | **99.29%** | **100.00%** | **0.8853** | **37.50%** | **70.00%** | **0.3140** |
+| BGE 222 + reranker | 100.00% | 100.00% | 0.9230 | 20.00% | 35.00% | 0.1692 |
+
+Confidence is the top keyword hit's coverage of the query's content words; the
+threshold is **1/6**, the lowest store-word coverage. Store: 141 confident, 0
+weak. Paraphrase: 9 confident, 31 weak. The confident branch keeps the safe top
+20 and appends vector top-20 hits; the weak branch lets the vector list lead;
+both return the union. The BGE conditional meets both gates and is adopted for
+the BGE path. The hash conditional is worse on paraphrases (2.5% against 15%),
+so the live hash default stays safe. Keyword-only top 20: store 0 lost;
+paraphrase 71 lost, all still in the 40-item union.
+
+The live write, from the recorded run:
+
+- Before DB `4756dcb5f13d38ca717534fcf1d15924aff539fdaba95239bcf30ec271644d1f`;
+  WAL `47e12a5c65c6c32e120e6755c8e654b3cd0b3f84f6abff47f52adfa87a468137`.
+- After DB `304bcb169daa33ab845e29ee2b1edbb57c19f502899d457d6ef9be7ce2c1e4a9`;
+  WAL absent. 222 BGE rows, 340,992 bytes; BGE missing 0; hash missing old 49.
+- Live BGE: **99.29% @5, 100% @20, 97.87% strict, 0.8853 MRR, 0 failed**;
+  `S0-SEM-038` rank 1 fused and vector.
+
+The expansion is PRF, not an LLM rewrite: the BGE vector top 20 seeds two
+variants, and the original and both variants are merged by best rank. Baseline
+**42.50/77.50/0.3343** (mean 10.64 ms, p95 26.32 ms); expanded
+**35.00/77.50/0.3174** (mean 35.20 ms, p95 70.99 ms); peak VRAM **0 MB**. It
+does not pay and is not adopted. No larger embedder is on disk; none was
+downloaded.
+
+The reranker is out for good: store +0.71 R@5/+0.0377 MRR, paraphrase −7.5
+R@5/−0.0671 MRR, 1039/1706 ms store and 990/1539 ms paraphrase against 170/250,
+5.1 GB peak, 512-token window. Do not rerun it.
+
+The full S3 note is
+`vault/30 Memory/S3 Conditional Fusion, Live 49 and Expansion 2026-12-12.md`.
+
 ## What the arms measure
 
 The ranked search (`bubba/cognition/memory/retrieval.py`) has two fusion paths:
@@ -219,7 +285,7 @@ drops the keyword-only hit.
 .\.venv\Scripts\python.exe -m pytest tests\test_memory_eval.py tests\test_memory_fusion.py --basetemp=E:\BubbaAIv2\.cache\pytest-tmp -q
 ```
 
-`19 passed` on 2026-12-12 (15 S0, 4 fusion). The S1 tests need the S1 environment and the cached
+`23 passed` after S3 (15 S0/eval, 5 fusion, 2 conditional, 1 MRR); 19 at the S2 close. The S1 tests need the S1 environment and the cached
 model:
 
 ```powershell
@@ -233,12 +299,20 @@ S2 tests need the same S1 environment and the cached BGE and reranker models:
 E:\BubbaAIv2-s1-venv\Scripts\python.exe -m pytest tests\test_memory_s2.py --basetemp=E:\BubbaAIv2\.cache\pytest-s2 -q
 ```
 
-`7 passed` on 2026-12-12. All four memory suites together: `30 passed` in 103.71 s in one mixed session. The scoped memory suite without S1, S2 and rows was
-`80 passed` (the 80 include the 19 eval/fusion tests). The graph suite was
-`14 passed` after the plan assertion changed; the site path guard was
-`2 passed` after the S1 script removed the fixed drive literal.
+`8 passed` after S3 (7 at the S2 close). The S3 tests:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m pytest tests\\test_memory_s3.py --basetemp=E:\\BubbaAIv2\\.cache\\pytest-s3 -q
+```
+
+`5 passed` in 0.46 s on 2026-12-12. The S2-close mixed session was `30 passed` in 103.71 s
+(19 eval/fusion + 4 S1 + 7 S2); with S3 the pieces are 23 + 4 + 8 = 35, but the
+mixed session was not rerun. The current scoped memory suite (6 files, no S1,
+S2, S3 or rows) is `71 passed` in 38.98 s; it includes the 23 eval/fusion tests.
+The older `80` count came from a previous pass and is not the current count. The graph suite was `14 passed` in 10.49 s; the site path guard was
+`2 passed` in 0.42 s after the live script stopped hard-coding its cache drive.
 `test_memory_rows.py` needs `pyarrow`, which the S0 environment does not have.
-The full project suite was not rerun in the S0, S1 or S2 pass. A broad
+The full project suite was not rerun in the S0, S1, S2 or S3 pass. A broad
 `pytest -k memory` in the S0 venv collects unrelated torch modules and stops on
 `ModuleNotFoundError: torch`; use the scoped command.
 

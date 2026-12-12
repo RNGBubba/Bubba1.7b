@@ -137,6 +137,35 @@ def test_paraphrase_split_is_pinned_on_the_real_222_index(
     assert lexical["ids"] == ["P2-023", "P2-025", "P2-028"]
 
 
+def test_conditional_split_is_pinned_on_the_real_222_index(
+    config: EvalConfig, live_snapshot, bge_222
+) -> None:
+    embedder, index, count, ids = bge_222
+    assert count == 222
+    retriever, _ = build_retriever(config, live_snapshot, embedder=embedder, vector_index=index)
+    store = [q for q in load_questions(DEFAULT_QUESTIONS) if not q.state_key]
+    paraphrase = load_question_file(PARAPHRASE_QUESTIONS, minimum=1, maximum=80)
+    store_cond = run_questions(store, retriever, live_snapshot, fusion="conditional")
+    para_cond = run_questions(paraphrase, retriever, live_snapshot, fusion="conditional")
+    store_conf = [retriever.conditional_confidence(q.question) for q in store]
+    para_conf = [retriever.conditional_confidence(q.question) for q in paraphrase]
+    assert [sum(item["confident"] for item in store_conf), sum(not item["confident"] for item in store_conf)] == [141, 0]
+    assert [sum(item["confident"] for item in para_conf), sum(not item["confident"] for item in para_conf)] == [9, 31]
+    assert min(item["coverage"] for item in store_conf) == 0.166667
+    assert min(item["coverage"] for item in para_conf) == 0.0
+    assert store_cond["recall_at_5"] == 0.9929
+    assert store_cond["recall_at_20"] == 1.0
+    assert store_cond["mrr_at_20"] == 0.8853
+    assert para_cond["recall_at_5"] == 0.375
+    assert para_cond["recall_at_20"] == 0.7
+    assert para_cond["mrr_at_20"] == 0.314
+    assert keyword_only_survival(store_cond)["ok"] is True
+    assert keyword_only_survival(para_cond)["ok"] is False
+    for row in store_cond["questions"] + para_cond["questions"]:
+        assert set(row["vector_ranked"][:20]) <= set(row["ranked"])
+        assert set(row["lexical_ranked"][:20]) <= set(row["ranked"])
+
+
 class _FakeHit:
     def __init__(self, record_id: str, content: str) -> None:
         self.record_id = record_id

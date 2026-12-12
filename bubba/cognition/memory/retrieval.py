@@ -22,9 +22,24 @@ from .lexical import LexicalIndex
 from .records import RecordStore
 
 RRF_K = 60
+# The conditional flag uses the top keyword hit's coverage of the query's
+# content words. 1/6 is the lowest coverage observed on the 141 store-word
+# questions (S3, 2026-12-12): every store question is confident at this value,
+# while 31 of the 40 no-shared-word paraphrases are weak.
+CONDITIONAL_MIN_COVERAGE = 1.0 / 6.0
 # Tie-break weights, kept below one RRF rank step (about 0.00027).
 IMPORTANCE_WEIGHT = 0.0001
 CONFIDENCE_WEIGHT = 0.0001
+STOPWORDS = frozenset(
+    """
+    a an the of to in on at by for with from and or but not no as if then than so such
+    this that these those it its can could will would should may might must each every
+    some any more most other into over under after before between through during without
+    within about against across per via how what when where which who whom whose why many
+    much do does did is are was were be been being have has had also only just very one
+    two
+    """.split()
+)
 # A deep pack must be fillable, so the per-item cap grows with the budget (GR-05).
 MAX_PER_ITEM_CHARS = 32000
 # Share of the budget held back for graph items so they are not always
@@ -40,6 +55,14 @@ def _real_reason(reason: str | None) -> bool:
         return False
     text = str(reason).strip()
     return len(text) >= 12 and text.casefold() not in _PLACEHOLDER_REASONS
+
+
+def _content_terms(text: str) -> set[str]:
+    return {
+        word
+        for word in re.findall(r"[a-z0-9]+", str(text or "").casefold())
+        if word not in STOPWORDS
+    }
 
 
 SPECIAL_TOKENS = (
@@ -250,6 +273,33 @@ class Retriever:
             config.store, self.con, embedder.name, embedder.dim
         )
 
+    def conditional_confidence(
+        self, query: str, lexical_hits: Sequence[tuple[str, float]] | None = None
+    ) -> dict[str, Any]:
+        """Is the keyword list strong enough to lead the conditional merge?
+
+        The test is content, not the BM25 score: the top keyword hit must contain
+        at least 1/6 of the query's content words. That is the lowest coverage
+        the 141 store-word questions show, so no store-word question is called
+        weak by this rule. A paraphrase with no shared wording normally covers
+        zero and is called weak.
+        """
+
+        hits = list(lexical_hits) if lexical_hits is not None else self.lexical.search(query, limit=20)
+        if not hits:
+            return {"confident": False, "coverage": 0.0, "top_score": 0.0, "top_id": None}
+        top_id, top_score = hits[0]
+        record = self.records.get_many([top_id]).get(top_id)
+        query_terms = _content_terms(query)
+        hit_terms = _content_terms(record.get("content") if record else "")
+        coverage = len(query_terms & hit_terms) / len(query_terms) if query_terms else 0.0
+        return {
+            "confident": bool(query_terms) and coverage >= CONDITIONAL_MIN_COVERAGE,
+            "coverage": round(coverage, 6),
+            "top_score": float(top_score),
+            "top_id": top_id,
+        }
+
     # -- search -------------------------------------------------------------
 
     def search(
@@ -273,16 +323,27 @@ class Retriever:
         hash vector top 20 is mostly noise. Keyword-first is the accepted rule;
         the symmetric rule is not built.
 
+        ``conditional`` is behind this flag and is not the default. It keeps the
+        safe keyword-first top 20 when the top keyword hit covers at least 1/6 of
+        the query's content words, then appends every vector top-20 hit that is not
+        already there. When the keyword list is weak, the vector top 20 leads and
+        the keyword/safe hits follow. It returns the union (up to 2*limit), so no
+        vector top-20 hit is thrown away; callers rank the first ``limit`` for
+        recall@limit.
+
         ``legacy`` is the S0 sum-RRF behaviour, kept only so the accepted S0
         baseline can be reproduced exactly.
         """
         if not query or not query.strip():
             raise ValueError("query must not be empty")
-        if fusion not in {"safe", "legacy"}:
-            raise ValueError("fusion must be 'safe' or 'legacy'")
+        if fusion not in {"safe", "legacy", "conditional"}:
+            raise ValueError("fusion must be 'safe', 'legacy' or 'conditional'")
         limit = max(1, int(limit))
         lexical_hits = self.lexical.search(query, limit=limit * 3, kinds=kinds)
         vector_hits = self.vector_index.search(self.embedder.embed([query])[0], limit=limit * 3)
+        conditional = (
+            self.conditional_confidence(query, lexical_hits) if fusion == "conditional" else None
+        )
         # ``vector_only`` must really be vector-only (GR-02): a channel that is
         # not allowed contributes no RRF term, not just no label.
         allowed = set(channels) if channels is not None else {"lexical", "vector"}
@@ -363,24 +424,51 @@ class Retriever:
             for record_id in lexical_top
             if record_id not in vector_top and record_id in valid
         ]
-        if not protected:
-            return hits[:limit]
-        protected_set = set(protected)
-        chosen = hits[:limit]
-        chosen_ids = {hit.record_id for hit in chosen}
-        missing = [record_id for record_id in protected if record_id not in chosen_ids]
-        if missing:
-            by_id = {hit.record_id: hit for hit in hits}
-            for record_id in missing:
-                for index in range(len(chosen) - 1, -1, -1):
-                    if chosen[index].record_id not in protected_set:
-                        chosen.pop(index)
+        safe = hits[:limit]
+        if protected:
+            protected_set = set(protected)
+            chosen = hits[:limit]
+            chosen_ids = {hit.record_id for hit in chosen}
+            missing = [record_id for record_id in protected if record_id not in chosen_ids]
+            if missing:
+                by_id = {hit.record_id: hit for hit in hits}
+                for record_id in missing:
+                    for index in range(len(chosen) - 1, -1, -1):
+                        if chosen[index].record_id not in protected_set:
+                            chosen.pop(index)
+                            break
+                    else:
                         break
-                else:
-                    break
-                chosen.append(by_id[record_id])
-            chosen.sort(key=lambda hit: hit.score, reverse=True)
-        return chosen
+                    chosen.append(by_id[record_id])
+                chosen.sort(key=lambda hit: hit.score, reverse=True)
+            safe = chosen
+        if fusion == "safe":
+            return safe
+
+        # Conditional merge: no vector top-20 hit is dropped. A confident
+        # keyword list keeps the safe top 20 first and appends the remaining
+        # vector hits; a weak list puts the vector top 20 first. The union is
+        # at most 2*limit, and the first ``limit`` is the ranked top-k.
+        assert conditional is not None
+        by_id = {hit.record_id: hit for hit in hits}
+        vector_ids = [record_id for record_id, _score in vector_hits[:limit] if record_id in valid]
+        lexical_ids = [record_id for record_id, _score in lexical_hits[:limit] if record_id in valid]
+        safe_ids = [hit.record_id for hit in safe]
+        if conditional["confident"]:
+            order = list(safe_ids)
+            seen = set(order)
+            for record_id in vector_ids:
+                if record_id not in seen:
+                    order.append(record_id)
+                    seen.add(record_id)
+        else:
+            order = []
+            seen: set[str] = set()
+            for record_id in vector_ids + lexical_ids + safe_ids:
+                if record_id not in seen:
+                    order.append(record_id)
+                    seen.add(record_id)
+        return [by_id[record_id] for record_id in order]
 
     # -- evidence -----------------------------------------------------------
 

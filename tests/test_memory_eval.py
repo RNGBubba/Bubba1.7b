@@ -263,6 +263,22 @@ def test_runner_returns_recall_and_latency(live_snapshot, config: EvalConfig) ->
     assert len(result["questions"]) == len(subset)
 
 
+def test_mrr_at_20_does_not_count_rank_21() -> None:
+    rankings = {"q": [f"r{index}" for index in range(1, 26)]}
+    questions = [EvalQuestion("q", "semantic", "lookup", "q", "r25", ["r25"], ["r25"])]
+
+    class LongRetriever(_FakeRetriever):
+        def search(self, query: str, limit: int = 20, **_kwargs):
+            return [_FakeHit(record_id) for record_id in self.rankings.get(query, [])]
+
+    result = run_questions(questions, LongRetriever(rankings), None)  # type: ignore[arg-type]
+    assert result["questions"][0]["list_length"] == 25
+    assert result["questions"][0]["hit_at_20"] is False
+    assert result["questions"][0]["first_relevant_rank"] is None
+    assert result["mrr_at_20"] == 0.0
+    assert result["failed_at_20"] == 1
+
+
 def test_validate_and_run_share_one_snapshot(monkeypatch) -> None:
     """--validate --run must create and delete the private copy once."""
 
