@@ -99,6 +99,28 @@ PRIVATE = re.compile(
     r"jona" r"than|peter" r"man|(?<![a-z0-9])mr" r"bub(?![a-z0-9])",
     re.IGNORECASE,
 )
+PRIVATE_BYTES = re.compile(
+    b"jona" b"than|peter" b"man|(?<![a-z0-9])mr" b"bub(?![a-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def public_files() -> list[str]:
+    out = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(ROOT),
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return [line for line in out.stdout.splitlines() if line]
 
 
 def _private_hits(paths: list[Path]) -> list[str]:
@@ -108,14 +130,15 @@ def _private_hits(paths: list[Path]) -> list[str]:
             data = path.read_bytes()
         except OSError:
             continue
-        if PRIVATE.search(data.decode("utf-8", errors="ignore")):
+        text = data.decode("utf-8", errors="ignore")
+        if PRIVATE.search(text) or PRIVATE_BYTES.search(data):
             hits.append(path.as_posix())
     return hits
 
 
-def test_no_private_name_in_tracked_files():
-    hits = _private_hits([ROOT / path for path in tracked()])
-    assert hits == [], "private name in tracked files: " + ", ".join(hits)
+def test_no_private_name_in_public_files():
+    hits = _private_hits([ROOT / path for path in public_files()])
+    assert hits == [], "private name in public files: " + ", ".join(hits)
 
 
 def test_the_private_name_pattern_sees_each_name():
@@ -138,3 +161,9 @@ def test_the_private_name_scan_finds_a_bad_file(tmp_path):
     dirty.write_text("Jona" + "than says so", encoding="utf-8")
     assert _private_hits([clean]) == []
     assert _private_hits([dirty]) == [dirty.as_posix()]
+
+
+def test_the_private_name_scan_finds_a_binary_file(tmp_path):
+    binary = tmp_path / "bad.bin"
+    binary.write_bytes(b"Jona" + b"than")
+    assert _private_hits([binary]) == [binary.as_posix()]
