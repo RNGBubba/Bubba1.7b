@@ -116,11 +116,11 @@ No serving or site file was changed. No production reranker was enabled. `config
 
 | Check | Result |
 |---|---:|
-| `tests/test_memory_index.py` | **14 passed** |
+| `tests/test_memory_index.py` | **15 passed** |
 | `tests/test_memory_paraphrase_100.py` | **3 passed** |
 | `test_memory_real_store.py` + `test_memory_fusion.py` + `test_memory_s3.py` | **18 passed** |
 
-The full suite was not rerun. The focused tests cover the changed cache, the 100-row set, the gold ids and the result schema. The index test proves the cached result equals the old shard path, respects project scope, and makes an upsert and a delete visible.
+The full suite was not rerun. The focused tests cover the changed cache, the 100-row set, the gold ids and the result schema. The index test proves the cached result equals the old shard path, respects project scope, sees a write from another connection, and makes an upsert and a delete visible.
 
 ## 7. Limits and next work
 

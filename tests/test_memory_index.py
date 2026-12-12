@@ -217,6 +217,29 @@ def test_cached_matrix_respects_project_scope(tmp_path: Path) -> None:
         connection.close()
 
 
+def test_cached_matrix_sees_another_connection_write(tmp_path: Path) -> None:
+    first = db.connect(tmp_path / "memory.sqlite3")
+    try:
+        _record(first, "rec-before", "before")
+        index = _index(tmp_path, first)
+        index.upsert("rec-before", _vector(0), "h-before")
+        assert "rec-before" in [
+            record_id for record_id, _score in index.search(_query(), limit=10)
+        ]
+
+        second = db.connect(tmp_path / "memory.sqlite3")
+        try:
+            _record(second, "rec-other", "other")
+            _index(tmp_path, second).upsert("rec-other", _vector(1), "h-other")
+            assert "rec-other" in [
+                record_id for record_id, _score in index.search(_query(), limit=10)
+            ]
+        finally:
+            second.close()
+    finally:
+        first.close()
+
+
 def test_cached_matrix_matches_shard_and_sees_new_writes(tmp_path: Path) -> None:
     connection = db.connect(tmp_path / "memory.sqlite3")
     try:
