@@ -63,6 +63,7 @@ def plan_for_steps(
     checkpoint_bytes: int | None,
     mix_tokens: int | None = None,
     hours: float | None = None,
+    export_bytes: int | None = None,
 ) -> dict[str, Any]:
     """Steps, tokens, passes, checkpoints and disk for a run of ``steps``."""
 
@@ -73,6 +74,7 @@ def plan_for_steps(
     checkpoints = checkpoint_plan(
         steps, save_steps=save_steps, keep=keep, checkpoint_bytes=checkpoint_bytes
     )
+    export_bytes = max(0, int(export_bytes or 0))
     return {
         "hours": round(hours if hours is not None else seconds_per_step * steps / 3600.0, 2),
         "save_steps": max(1, int(save_steps)),
@@ -86,6 +88,12 @@ def plan_for_steps(
         "checkpoints_peak": checkpoints["peak"],
         "checkpoint_bytes": checkpoint_bytes,
         "disk_bytes": checkpoints["disk_bytes"],
+        "export_bytes": export_bytes or None,
+        "disk_total_bytes": (
+            (checkpoints["disk_bytes"] or 0) + export_bytes
+            if checkpoints["disk_bytes"] is not None
+            else None
+        ),
     }
 
 
@@ -98,6 +106,7 @@ def plan_for(
     keep: int,
     checkpoint_bytes: int | None,
     mix_tokens: int | None = None,
+    export_bytes: int | None = None,
 ) -> dict[str, Any]:
     """Steps, tokens, passes, checkpoints and disk for a run of ``hours``."""
 
@@ -112,6 +121,7 @@ def plan_for(
         checkpoint_bytes=checkpoint_bytes,
         mix_tokens=mix_tokens,
         hours=float(hours),
+        export_bytes=export_bytes,
     )
 
 
@@ -146,6 +156,12 @@ def format_line(
         f"a checkpoint every {plan.get('save_steps') or DEFAULT_SAVE_STEPS} steps ({plan['checkpoints_made']:,} made, "
         f"{plan['checkpoints_kept']} kept, {_gb(plan['disk_bytes'])} on disk)",
     ]
+    export_bytes = int(plan.get("export_bytes") or 0)
+    if export_bytes:
+        # The merged folder is a second copy of the weights on disk, not part
+        # of the checkpoint set. A night plan that leaves it out undercounts
+        # by the size of the whole model.
+        parts.append(f"plus {export_bytes / 1e9:.2f} GB for the merged export")
     if passes is not None and passes < 1 and mix_tokens and plan.get("seconds"):
         rate = plan["tokens"] / plan["seconds"]
         if rate > 0:

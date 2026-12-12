@@ -759,12 +759,13 @@ def clean_stale_temps(run_dir: Path) -> int:
     root = run_dir / "checkpoints"
     if not root.is_dir():
         return 0
-    for path in root.glob(".step_*.tmp-*"):
-        if path.is_dir():
-            shutil.rmtree(path, ignore_errors=True)
-            removed += 1
+    for pattern in (".step_*.tmp-*", "step_*.broken-*"):
+        for path in root.glob(pattern):
+            if path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+                removed += 1
     if removed:
-        LOG.warning("removed %s half-written checkpoint folder(s)", removed)
+        LOG.warning("removed %s half-written or broken checkpoint folder(s)", removed)
     return removed
 
 
@@ -1424,6 +1425,14 @@ def _run(config_path: Path, result: RunResult) -> int:
         meta = load_adapter_into(model, checkpoint)
         result.note(resumed_from=str(checkpoint))
         start_step = int(meta.get("step") or 0)
+        # The result summariser must count only this segment's metrics: the
+        # run's metrics.jsonl still holds the rows before the resume point.
+        result.note(start_step=start_step)
+        if start_step >= total_steps:
+            raise ValueError(
+                f"the resume checkpoint is at step {start_step}, but this run's "
+                f"max_steps is {total_steps}; raise max_steps before resuming"
+            )
         optimizer_path = checkpoint / "optimizer.pt"
         if optimizer_path.is_file():
             optimizer.load_state_dict(
@@ -1455,6 +1464,15 @@ def _run(config_path: Path, result: RunResult) -> int:
             resumed_state = json.loads((checkpoint / "state.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             pass
+        saved_config = resumed_state.get("config") if isinstance(resumed_state, dict) else None
+        saved_max = int(saved_config.get("max_steps") or 0) if isinstance(saved_config, dict) else 0
+        if saved_max and saved_max != total_steps:
+            LOG.warning(
+                "this checkpoint was saved for max_steps=%s but the config now says %s; "
+                "the learning-rate curve uses the new length from here",
+                saved_max,
+                total_steps,
+            )
         prior_status = read_status(run_dir)
         for source in (resumed_state, prior_status):
             if not isinstance(source, dict):
@@ -1514,26 +1532,29 @@ def _run(config_path: Path, result: RunResult) -> int:
             "torch.compile wrapper built in %.2f s; the first step compiles the model",
             now() - compile_started,
         )
+    grad_accum = max(1, int(config.get("grad_accum") or 1))
+    # The stream is deterministic from the seed. Skip inside the reader rather
+    # than consuming through the prefetch queue: on a packed cache that is an
+    # index jump, not hours of re-encoding before step one.
+    skip_batches = start_step * grad_accum
     train_stream = prefetched(
-        make_batches(config, tokenizer, split="train", shuffle=True),
+        make_batches(
+            config,
+            tokenizer,
+            split="train",
+            shuffle=True,
+            skip_batches=skip_batches,
+        ),
         workers=int(config.get("data_workers") or 0),
         pin=bool(config.get("pin_memory", True)),
     )
-    grad_accum = max(1, int(config.get("grad_accum") or 1))
     step_times: list[float] = []
     save_seconds: list[float] = []
     if start_step:
-        # The stream is deterministic from the seed; consume the batches the
-        # earlier segment already trained on, so a resume sees new data.
-        skip_batches = start_step * grad_accum
-        skip_started = now()
-        for _ in range(skip_batches):
-            next(train_stream)
         LOG.info(
-            "resumed the data stream: skipped %s batches (%s steps) in %.1fs",
+            "resumed the data stream at %s batches (%s steps); the reader skips them",
             skip_batches,
             start_step,
-            now() - skip_started,
         )
     save_steps = int(config.get("save_steps") or 0)
     if not save_steps:
@@ -1593,6 +1614,10 @@ def _run(config_path: Path, result: RunResult) -> int:
                     },
                 )
                 if step > 0:
+                    # A stop checkpoint is a resume point: record the tokens
+                    # this checkpoint's weights actually saw, not the last
+                    # periodic save's older number.
+                    config["_tokens_seen"] = tokens_seen
                     save_checkpoint(
                         model,
                         optimizer,

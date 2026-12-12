@@ -61,15 +61,24 @@ def _number(value: Any) -> float | None:
     return number
 
 
-def summarise_metrics(run_dir: Path) -> dict[str, Any]:
-    """Steps, losses, sustained speed and peak card memory from the run's records."""
+def summarise_metrics(run_dir: Path, start_step: int = 0) -> dict[str, Any]:
+    """Steps, losses, sustained speed and peak card memory from the run's records.
 
+    ``start_step`` makes a resumed segment's result describe this segment: the
+    run keeps one ``metrics.jsonl``, so a whole-file sum would count the earlier
+    segment's tokens a second time.
+    """
+
+    first_step = max(0, int(start_step or 0))
     steps = [
         row
         for row in _metrics(run_dir)
-        if row.get("type") == "step" and _number(row.get("loss")) is not None
+        if row.get("type") == "step"
+        and _number(row.get("loss")) is not None
+        and int(row.get("step") or 0) > first_step
     ]
     out: dict[str, Any] = {
+        "start_step": first_step,
         "steps_done": 0,
         "loss_first": None,
         "loss_last": None,
@@ -135,7 +144,7 @@ class RunResult:
             except (OSError, json.JSONDecodeError):
                 status = {}
 
-        numbers = summarise_metrics(self.run_dir)
+        numbers = summarise_metrics(self.run_dir, int(self.facts.get("start_step") or 0))
         state = str(status.get("state") or "")
         if state in TERMINAL:
             status_word = state
@@ -164,6 +173,7 @@ class RunResult:
             "started_at": status.get("started_at") or self.started_at,
             "ended_at": _iso(),
             "wall_seconds": round(time.time() - _started_at_epoch(self.started_at), 1),
+            "start_step": numbers["start_step"],
             "steps_done": numbers["steps_done"],
             "total_steps": int(total) if total else None,
             "loss_first": numbers["loss_first"],

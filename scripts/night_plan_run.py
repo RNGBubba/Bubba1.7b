@@ -27,7 +27,7 @@ TRAINER = PROJECT / "TrainWebsite" / "trainer"
 sys.path.insert(0, str(TRAINER))
 
 import nightplan  # noqa: E402
-from preflight import checkpoint_bytes  # noqa: E402
+from preflight import checkpoint_bytes, weight_bytes  # noqa: E402
 from proof_harness import (  # noqa: E402
     BASE_CONFIG,
     card_holder,
@@ -127,6 +127,7 @@ def main() -> int:
     size = checkpoint_bytes(newest, out)
     if not size:
         raise SystemExit("no checkpoint was written by the throughput runs; no disk forecast")
+    export_bytes = weight_bytes(BASE)
     plan = {}
     for hours in (8.0, 12.0):
         plan[f"{hours:g}h"] = nightplan.plan_for(
@@ -137,6 +138,7 @@ def main() -> int:
             keep=5,
             checkpoint_bytes=size,
             mix_tokens=mix_tokens,
+            export_bytes=export_bytes,
         )
     plan["bar"] = {
         "tok_s_runs": rates,
@@ -159,6 +161,7 @@ def main() -> int:
             f"{hours}: {item['steps']:,} steps, {item['tokens'] / 1e9:.2f}B tokens, "
             f"{item['passes']:.2f} passes, {item['checkpoints_made']} checkpoints "
             f"({item['checkpoints_kept']} kept, {item['disk_bytes'] / 1e9:.2f} GB)"
+            + (f" plus {export_bytes / 1e9:.2f} GB merged export" if export_bytes else "")
         )
 
     free = shutil.disk_usage(str(out)).free
@@ -170,10 +173,12 @@ def main() -> int:
         keep=5,
         checkpoint_bytes=size,
         mix_tokens=mix_tokens,
+        export_bytes=export_bytes,
     )
-    if request["disk_bytes"] and request["disk_bytes"] > free:
+    need = request["disk_total_bytes"] or request["disk_bytes"]
+    if need and need > free:
         raise SystemExit(
-            f"the plan needs {request['disk_bytes'] / 1e9:.2f} GB but {free / 1e9:.2f} GB is free"
+            f"the plan needs {need / 1e9:.2f} GB (with the merged export) but {free / 1e9:.2f} GB is free"
         )
 
     log("")

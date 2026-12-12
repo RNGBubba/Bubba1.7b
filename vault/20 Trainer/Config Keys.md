@@ -64,6 +64,20 @@ Every key in a run config, with its default and its effect; the schema is `RunCo
 
 The three block rates are separate optimiser groups. A config that sets none of them behaves as before; a config that sets them has them recorded in `result.json` under `learning_rates`, so a run can be repeated. A rate of zero is refused.
 
+## The night plan
+
+The preflight turns the measured rate and the measured checkpoint size into a plan, and writes it into `status.json` under `preflight` before the base loads. The trainer also logs it as `plan: ...`.
+
+| Field | Meaning |
+|---|---|
+| `preflight.plan.requested` | Steps, tokens, checkpoints and disk for this run's `max_steps`. |
+| `preflight.plan.8h` / `plan.12h` | What fits in 8 and 12 hours at the measured rate. |
+| `preflight.plan_line` | One plain sentence: hours, steps, tokens, passes, checkpoints made and kept, GB on disk, free GB, and the earlier loss line. |
+| `preflight.checkpoints_made` / `checkpoints_kept` | From `max_steps`, `save_steps` and `keep_checkpoints`. |
+| `preflight.need_bytes` | Peak disk: kept checkpoints plus the one being written, plus 0.5 GB, plus the merged export copy. |
+
+`dataset_train_tokens` is the count the token check uses, and `mix_tokens` (optional, hand-written) is the count the pass figure uses. If `mix_tokens` is absent the plan uses `dataset_train_tokens`, and if that is absent the preflight's own token measure (the token cache's train shards, or a scaled sample). `checkpoint_bytes` is the newest complete checkpoint on this base, not a guess; when no checkpoint exists yet, the disk check uses 2 GB and says so. A run whose peak does not fit the free space on its drive is refused before the base loads, with both numbers in the message. The plan's `export_bytes` and `disk_total_bytes` add the 3.46 GB merged copy; the check covers the run drive, while the target model drive remains a site handoff.
+
 ## Written by the site, not by you
 
 `model_path`, `dataset_path`, `run_id`, `snapshot_id`, `base_tokens`, `base_step`, `disabled_sidecars`. They record what the run actually used, so a later reader can rebuild it. The rebuilt site writes `model_path` (absolute), `dataset_path` and `seq_len` (from the page's `context`) beside its own job keys, all in `runs/<run_id>/config.json`.

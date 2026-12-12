@@ -23,6 +23,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from baseguard import weight_files
 from nightplan import DEFAULT_SAVE_STEPS, checkpoint_plan, format_line, plan_for, plan_for_steps
 
 # Measured on this card with LFM3-1.7B 4-bit and rank 16 (the README table):
@@ -477,6 +478,26 @@ def _resume_check(config: dict[str, Any], run_dir: Path, total_steps: int) -> di
     }
 
 
+def weight_bytes(folder: Path) -> int:
+    """Bytes of the weight files a merged export will copy beside the base.
+
+    The export is a second full copy of the model, so a checkpoint-only disk
+    check can pass and the merge still run out of space at the end of a night.
+    """
+
+    total = 0
+    try:
+        paths = weight_files(Path(folder))
+    except OSError:
+        return 0
+    for path in paths:
+        try:
+            total += path.stat().st_size
+        except OSError:
+            pass
+    return total
+
+
 def check_gate(
     *,
     config: dict[str, Any],
@@ -518,14 +539,16 @@ def check_gate(
     checkpoints = checkpoint_plan(
         total_steps, save_steps=save_steps, keep=keep, checkpoint_bytes=item
     )
-    need_bytes = (checkpoints["disk_bytes"] or 0) + DISK_RESERVE_BYTES
+    export_bytes = weight_bytes(model_path)
+    need_bytes = (checkpoints["disk_bytes"] or 0) + export_bytes + DISK_RESERVE_BYTES
     if item is None:
-        need_bytes = 2_000_000_000
+        need_bytes = 2_000_000_000 + export_bytes
     usage = shutil.disk_usage(str(run_dir))
     free = int(getattr(usage, "free", 0) or usage[2])
     report.update(
         free_bytes=free,
         need_bytes=need_bytes,
+        export_bytes=export_bytes,
         checkpoints_made=checkpoints["made"],
         checkpoints_kept=checkpoints["kept"],
         checkpoints_peak=checkpoints["peak"],
@@ -543,9 +566,14 @@ def check_gate(
             )
         else:
             detail = f"this run makes only the final checkpoint, {item / 1e6:.0f} MB"
+        export_note = (
+            f", plus {export_bytes / 1e9:.2f} GB for the merged export"
+            if export_bytes
+            else ""
+        )
         raise PreflightError(
             f"{free / 1e9:.2f} GB is free on {Path(run_dir).anchor or run_dir}, but the plan "
-            f"needs {need_bytes / 1e9:.2f} GB: {detail}, plus 0.5 GB for logs. "
+            f"needs {need_bytes / 1e9:.2f} GB: {detail}, plus 0.5 GB for logs{export_note}. "
             f"Lower the steps, lower keep_checkpoints, or free space."
         )
     report.update(_resume_check(config, Path(run_dir), total_steps))
@@ -638,6 +666,10 @@ def run_preflight(
         mix_tokens = int(config.get("mix_tokens") or 0) or int(
             config.get("dataset_train_tokens") or 0
         ) or int(report.get("tokens") or 0) or None
+        export_bytes = int(
+            report.get("export_bytes")
+            or weight_bytes(Path(str(config.get("model_path") or "")))
+        )
         scenario = dict(
             tok_s=float(rate["median_tok_s"]),
             tokens_per_step=int(per_step),
@@ -645,6 +677,7 @@ def run_preflight(
             keep=keep,
             checkpoint_bytes=report.get("checkpoint_bytes"),
             mix_tokens=mix_tokens,
+            export_bytes=export_bytes,
         )
         requested = plan_for_steps(total_steps, **scenario)
         eight = plan_for(8, **scenario)

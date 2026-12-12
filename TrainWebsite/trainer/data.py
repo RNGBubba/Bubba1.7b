@@ -234,8 +234,14 @@ def make_batches(
     tokenizer: Any,
     split: str = "train",
     shuffle: bool = True,
+    skip_batches: int = 0,
 ) -> Iterator[dict[str, torch.Tensor]]:
-    """Yield ``{input_ids, labels, tokens}`` batches forever (train) once (eval)."""
+    """Yield ``{input_ids, labels, tokens}`` batches forever (train) once (eval).
+
+    ``skip_batches`` fast-forwards a resumed stream. The packed cache jumps by
+    index; the parquet path still has to read the rows because the shuffle
+    depends on them, so a resume there is slower by design.
+    """
 
     manifest = dataset_manifest(config)
     total = int(manifest.get("rows") or config.get("dataset_rows") or 0)
@@ -256,12 +262,13 @@ def make_batches(
 
     cache = token_cache_dir(config)
     if cache is not None and bool(config.get("packing", True)):
-        yield from packed_batches(cache, config, split)
+        yield from packed_batches(cache, config, split, skip_batches=skip_batches)
         return
 
     packing = bool(config.get("packing", True)) and preferred != "chat" and split == "train"
     rng = random.Random(int(config.get("seed") or 3407) + (0 if split == "train" else 991))
     buffer = 256 if (shuffle and split == "train") else 1
+    skip_remaining = max(0, int(skip_batches)) if split == "train" else 0
 
     while True:
         rows = iter_rows(folder, start, end)
@@ -283,6 +290,10 @@ def make_batches(
                     }
                     pending.append(sample)
                     if len(pending) >= batch_size:
+                        if skip_remaining:
+                            skip_remaining -= 1
+                            pending = []
+                            continue
                         yield _collate(pending)
                         pending = []
                 continue
@@ -297,11 +308,19 @@ def make_batches(
             }
             pending.append(sample)
             if len(pending) >= batch_size:
+                if skip_remaining:
+                    skip_remaining -= 1
+                    pending = []
+                    continue
                 yield _collate(pending)
                 pending = []
 
         if pending:
-            yield _collate(pending)
+            if skip_remaining:
+                skip_remaining -= 1
+                pending = []
+            else:
+                yield _collate(pending)
         if split == "eval":
             return
 
@@ -338,17 +357,32 @@ def prefetched(
 
     pending: queue.Queue[Any] = queue.Queue(maxsize=max(2, depth or workers * 2))
     spent = object()
-    lock = threading.Lock()
+    lock = threading.RLock()
+    failures: list[BaseException] = []
+    state = {"stopped": 0, "failed": False}
 
     def worker() -> None:
-        while True:
+        try:
+            while True:
+                with lock:
+                    try:
+                        batch = next(stream)
+                    except StopIteration:
+                        with lock:
+                            state["stopped"] += 1
+                            last = state["stopped"] >= len(threads)
+                            failed = state["failed"]
+                        # Only the last worker ends a clean stream. A failed
+                        # worker never lets this sentinel overtake its error.
+                        if last and not failed:
+                            pending.put(spent)
+                        return
+                pending.put(_pinned(batch) if pin else batch)
+        except BaseException as exc:  # a bad shard must not leave the step loop waiting
             with lock:
-                try:
-                    batch = next(stream)
-                except StopIteration:
-                    pending.put(spent)
-                    return
-            pending.put(_pinned(batch) if pin else batch)
+                state["failed"] = True
+                failures.append(exc)
+            pending.put(exc)
 
     threads = [
         threading.Thread(target=worker, name=f"bubba-prefetch-{index}", daemon=True)
@@ -359,7 +393,11 @@ def prefetched(
     try:
         while True:
             item = pending.get()
+            if isinstance(item, BaseException):
+                raise item
             if item is spent:
+                if failures:
+                    raise failures[0]
                 return
             yield item
     finally:
@@ -407,6 +445,7 @@ def packed_batches(
     folder: Path,
     config: dict[str, Any],
     split: str = "train",
+    skip_batches: int = 0,
 ) -> Iterator[dict[str, torch.Tensor]]:
     """Yield packed batches straight from the token cache, no text encoding."""
 
@@ -423,6 +462,9 @@ def packed_batches(
         shards = shards[-1:]
     elif split == "train" and len(shards) > 1:
         shards = shards[:-1]
+    # A cache with one shard still trains: refusing it would leave the reader
+    # with no batch forever, and a short proof cache often has one shard.
+    skip_remaining = max(0, int(skip_batches)) if split == "train" else 0
     pending: list[dict[str, torch.Tensor]] = []
     while True:
         for shard in shards:
@@ -438,6 +480,10 @@ def packed_batches(
                     }
                 )
                 if len(pending) >= batch_size:
+                    if skip_remaining:
+                        skip_remaining -= 1
+                        pending = []
+                        continue
                     yield _collate(pending)
                     pending = []
             if split == "eval":
