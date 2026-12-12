@@ -456,6 +456,30 @@ def stop(job_id: str) -> dict[str, Any]:
         return job
 
 
+def record_recovery(job_id: str, reason: str, checkpoint: str | None = None) -> dict[str, Any]:
+    """Put the trainer's plain recovery reason on an already-failed job.
+
+    Startup may have closed the job before a page load. The trainer script is
+    still the authority on the step and last checkpoint; this keeps the page's
+    reason from being the supervisor's generic line.
+    """
+
+    with _LOCK:
+        job = load(job_id)
+        if job.get("state") != "failed":
+            return job
+        job["terminal"] = {
+            "state": "failed",
+            "exit_code": (job.get("terminal") or {}).get("exit_code"),
+            "reason": reason,
+            "checkpoint": checkpoint,
+        }
+        job["error"] = {"code": "process_gone", "message": reason}
+        _save(job)
+        _write_result(job, "failed", (job.get("terminal") or {}).get("exit_code"), reason)
+        return job
+
+
 def recover() -> dict[str, Any]:
     """Attach to live jobs and honestly close dead ones after a restart."""
 
@@ -521,12 +545,28 @@ def recover() -> dict[str, Any]:
             _save(job)
             _write_result(job, "stopped", None, "stop requested")
         else:
+            # recover.py may have written the step and last complete checkpoint
+            # before this reconciliation; keep that plain reason on the job.
+            message = str(status.get("message") or "").strip()
+            step = status.get("step")
+            if message and ("process" in message.lower() or "gone" in message.lower()):
+                reason = message
+            else:
+                reason = (
+                    f"process is gone at step {step}; last status: {message or 'not recorded'}"
+                )
+            checkpoint = status.get("last_checkpoint") or status.get("resume_from")
             job["state"] = "failed"
             job["ended_at"] = now_iso()
-            job["terminal"] = {"state": "failed", "exit_code": None, "reason": "process is gone"}
-            job["error"] = {"code": "process_gone", "message": "The process died while the console was down."}
+            job["terminal"] = {
+                "state": "failed",
+                "exit_code": None,
+                "reason": reason,
+                "checkpoint": checkpoint,
+            }
+            job["error"] = {"code": "process_gone", "message": reason}
             _save(job)
-            _write_result(job, "failed", None, "process is gone")
+            _write_result(job, "failed", None, reason)
     return {"checked": touched, "count": len(touched)}
 
 

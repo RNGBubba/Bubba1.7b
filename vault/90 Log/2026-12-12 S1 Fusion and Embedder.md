@@ -23,7 +23,7 @@ S2 is measured on 2026-12-12 in [[S2 Paraphrase and Reranker 2026-12-12]]. It re
 - `tests/test_graphrag.py`: the plan assertion is `safe_rrf`.
 - `data/eval/memory/results_s1.json`: the three arms and the legacy check, per question, with the env map.
 - [[S1 Fusion and Embedder 2026-12-12]]: the measured note.
-- Updated [[S0 Baseline 2026-12-12]], [[30 Memory]], [[Retrieval]], [[README]], `data/eval/memory/README.md` and this index. [[2026-12-12 S0 Memory Baseline]] is marked closed by S1.
+- Updated [[S0 Baseline 2026-12-12]], [[30 Memory]], [[Retrieval]], [README](../../README.md), `data/eval/memory/README.md` and this index. [[2026-12-12 S0 Memory Baseline]] is marked closed by S1.
 
 ## The cause
 

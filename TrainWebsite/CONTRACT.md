@@ -971,6 +971,8 @@ The eight rebuilt pages use `/api/v2`. The old `/api` table above is kept for th
 | POST | `/api/v2/train/runs` |
 | GET | `/api/v2/train/runs` |
 | GET | `/api/v2/train/runs/{run_id}` |
+| GET | `/api/v2/train/runs/{run_id}/checkpoints` |
+| POST | `/api/v2/train/recover` |
 | GET | `/api/v2/train/runs/{run_id}/status` |
 | GET | `/api/v2/train/runs/{run_id}/metrics` |
 | GET | `/api/v2/train/runs/{run_id}/logs` |
@@ -1001,9 +1003,12 @@ The eight rebuilt pages use `/api/v2`. The old `/api` table above is kept for th
 | GET | `/api/v2/chat/sessions/{session_id}/stream` |
 | POST | `/api/v2/chat/sessions/{session_id}/stream` |
 | POST | `/api/v2/chat/sessions/{session_id}/stop` |
+| GET | `/api/v2/chat/memory` |
 | GET | `/api/v2/chat/tools` |
 | PUT | `/api/v2/chat/tools` |
 | GET | `/api/v2/memory/status` |
+| GET | `/api/v2/memory/records` |
+| DELETE | `/api/v2/memory/records/{record_id}` |
 | GET | `/api/v2/memory/graph` |
 | GET | `/api/v2/memory/graph/{node_id}` |
 | GET | `/api/v2/memory/contradictions` |

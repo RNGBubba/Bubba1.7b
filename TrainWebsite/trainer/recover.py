@@ -87,18 +87,47 @@ def inspect(run_dir: Path) -> dict:
     checkpoint = latest_checkpoint(run_dir)
     state = str(status.get("state") or "unknown")
     alive = process_alive(status.get("pid"))
+    dead = state in ACTIVE and not alive and not stop
+    command = (
+        f"{trainer_python()} {HERE / 'train.py'} --config {run_dir / 'config.json'}"
+        if checkpoint
+        else None
+    )
+    prepare = f"{trainer_python()} {HERE / 'recover.py'} --run-dir {run_dir} --write"
+    try:
+        config = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
+        ready = bool(checkpoint) and str(config.get("resume_from") or "") == str(checkpoint)
+    except (OSError, ValueError):
+        ready = False
     return {
         "run_dir": str(run_dir),
         "state": state,
+        "verdict": (
+            "dead"
+            if dead
+            else "running"
+            if alive
+            else "stopped"
+            if stop
+            else "interrupted"
+            if state in ACTIVE or state == "interrupted"
+            else state
+        ),
         "message": status.get("message"),
         "step": status.get("step"),
         "pid": status.get("pid"),
         "alive": alive,
         "stop": stop,
         "checkpoint": str(checkpoint) if checkpoint else None,
+        "resume_command": command,
+        "resume_ready": ready,
+        "prepare_command": prepare,
+        # A dead run is one whose status says it is running and whose process
+        # is gone. That verdict needs only this run's own status file.
+        "dead": dead,
         # An interrupted run stays recoverable: a second call can still write
         # the resume path into config.json.
-        "needs_recovery": state in ACTIVE | {"interrupted"} and not alive and not stop,
+        "needs_recovery": state in ACTIVE | {"interrupted", "failed"} and not alive and not stop,
     }
 
 
@@ -129,9 +158,10 @@ def recover(run_dir: Path, write: bool = False) -> tuple[int, dict]:
         status = json.loads(status_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         status = {}
-    status.update(state="interrupted", message=message, updated_at=_iso(), finished_at=_iso())
+    status.update(state="failed", message=message, updated_at=_iso(), finished_at=_iso())
     if checkpoint:
         status["resume_from"] = checkpoint
+        status["last_checkpoint"] = checkpoint
     atomic_write_json(status_path, status)
 
     config_path = run_dir / "config.json"
@@ -151,7 +181,7 @@ def recover(run_dir: Path, write: bool = False) -> tuple[int, dict]:
     if checkpoint:
         print(f"resume with: {trainer_python()} {HERE / 'train.py'} --config {config_path}")
         if not write:
-            print(f"(add resume_from={checkpoint} to {config_path}, or run this command with --write)")
+            print(f"prepare it first: {trainer_python()} {HERE / 'recover.py'} --run-dir {run_dir} --write")
     else:
         print("no complete checkpoint: this run must start again from step 0")
     return 0, info
@@ -161,7 +191,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", required=True)
     parser.add_argument("--write", action="store_true", help="put the newest checkpoint in config.json")
+    parser.add_argument("--json", action="store_true", help="print the state as JSON for a page or a script")
     args = parser.parse_args()
+    if args.json:
+        info = inspect(Path(args.run_dir))
+        print(json.dumps(info, indent=2))
+        return 2 if not (Path(args.run_dir) / "status.json").is_file() else 0
     code, _ = recover(Path(args.run_dir), write=args.write)
     return code
 

@@ -191,6 +191,14 @@ const B = (() => {
     bindChrome();
     await refreshHealth();
     await render();
+    // A run killed while the site was down is closed on every page load and
+    // refresh. The trainer script checks the recorded pid; a live run stays live.
+    // It runs after the first render so a slow subprocess cannot block the page.
+    safe(() => post('/train/recover', {}), null).then((recovered) => {
+      if (recovered && recovered.dead && recovered.dead.length) {
+        toast(recovered.message || 'A dead run was marked failed with its last checkpoint.');
+      }
+    });
     setInterval(refreshHealth, 20000);
   }
 
@@ -460,11 +468,14 @@ B.showRun = async function showRun(id) {
   if (!box) return;
   box.innerHTML = '<div class="loading"><span class="spinner"></span> Reading the run record...</div>';
   try {
-    const [job, logs] = await Promise.all([B.api('/train/runs/' + encodeURIComponent(id)), B.api('/train/runs/' + encodeURIComponent(id) + '/logs?offset=0')]);
+    const [job, logs, checkpoints] = await Promise.all([B.api('/train/runs/' + encodeURIComponent(id)), B.api('/train/runs/' + encodeURIComponent(id) + '/logs?offset=0'), B.safe(() => B.api('/train/runs/' + encodeURIComponent(id) + '/checkpoints'), { items: [], config: {} })]);
     const metrics = job.metrics || [];
     const maxLoss = Math.max(...metrics.map((row) => Number(row.loss) || 0), 2);
+    const runConfig = checkpoints.config || job.config || {};
+    const canResume = checkpoints.items.length > 0 && ['stopped', 'failed', 'interrupted', 'finished'].includes(job.state);
+    const resumeBlock = canResume ? `<hr class="subtle-hr"><h4>Resume from a checkpoint</h4><div class="field"><label for="resume-checkpoint">Checkpoint</label><select class="select" id="resume-checkpoint">${checkpoints.items.map((item) => `<option value="${B.esc(item.path)}" data-step="${B.esc(item.step)}">${B.esc(item.name)} - starts at step ${B.num(item.step)}</option>`).join('')}</select></div><p class="small" id="resume-step-line">Starts at step ${B.num(checkpoints.items[0].step)} from ${B.esc(checkpoints.items[0].name)}.</p><button class="btn primary small" type="button" data-resume-run>Resume from this checkpoint</button><p class="tiny faint" style="margin-top:6px">This starts a new run with <code>RunConfig.resume_from</code> set. It never edits the old run.</p>` : `<hr class="subtle-hr"><h4>Resume</h4><p class="small faint">${checkpoints.items.length ? 'This run is still live; stop it before resuming.' : 'No complete checkpoint, so there is nothing to resume from.'}</p>`;
     box.innerHTML = `<div class="spread"><div><span class="kicker">run</span><h2 class="mono">${B.esc(job.id)}</h2></div><div class="row">${B.pill(job.state)}<button class="btn small" type="button" data-back-runs>Back</button></div></div>
-      <div class="grid two" style="margin-top:14px"><article class="card"><h3>Lifecycle</h3><div class="kv" style="margin-top:10px"><dt>State</dt><dd>${B.pill(job.state)}</dd><dt>Pid</dt><dd class="mono">${job.pid || 'none'}</dd><dt>Heartbeat</dt><dd>${B.ago((job.supervisor || {}).heartbeat_at)}</dd><dt>Started</dt><dd>${B.ago(job.started_at)}</dd><dt>Ended</dt><dd>${B.ago(job.ended_at)}</dd><dt>Reason</dt><dd>${B.esc((job.terminal || {}).reason || (job.error || {}).message || 'none')}</dd></div><div class="row" style="margin-top:14px"><button class="btn danger small" type="button" data-stop-run="${B.esc(job.id)}" ${['stopped','failed','finished'].includes(job.state) ? 'disabled' : ''}>Stop</button><button class="btn danger small" type="button" data-delete-run="${B.esc(job.id)}" ${['stopped','failed','finished'].includes(job.state) ? '' : 'disabled'}>Delete</button><button class="btn small" type="button" data-export-run="${B.esc(job.id)}">Export</button></div></article>
+      <div class="grid two" style="margin-top:14px"><article class="card"><h3>Lifecycle</h3><div class="kv" style="margin-top:10px"><dt>State</dt><dd>${B.pill(job.state)}</dd><dt>Pid</dt><dd class="mono">${job.pid || 'none'}</dd><dt>Heartbeat</dt><dd>${B.ago((job.supervisor || {}).heartbeat_at)}</dd><dt>Started</dt><dd>${B.ago(job.started_at)}</dd><dt>Ended</dt><dd>${B.ago(job.ended_at)}</dd><dt>Reason</dt><dd>${B.esc((job.terminal || {}).reason || (job.error || {}).message || 'none')}</dd>${runConfig.resume_from ? `<dt>Resume from</dt><dd class="mono small">${B.esc(runConfig.resume_from)}</dd><dt>Starts at step</dt><dd>${B.num(runConfig.resume_step || 0)}</dd>` : ''}</div>${resumeBlock}<div class="row" style="margin-top:14px"><button class="btn danger small" type="button" data-stop-run="${B.esc(job.id)}" ${['stopped','failed','finished'].includes(job.state) ? 'disabled' : ''}>Stop</button><button class="btn danger small" type="button" data-delete-run="${B.esc(job.id)}" ${['stopped','failed','finished'].includes(job.state) ? '' : 'disabled'}>Delete</button><button class="btn small" type="button" data-export-run="${B.esc(job.id)}">Export</button></div></article>
       <article class="card"><h3>Metrics</h3>${metrics.length ? `<div class="chart">${metrics.slice(-60).map((row) => `<span style="height:${Math.max(3, (Number(row.loss) || 0) / maxLoss * 100)}%" title="step ${B.esc(row.step)} loss ${Number(row.loss).toFixed(4)}"></span>`).join('')}</div><p class="small">${metrics.length} metric rows. Last loss ${Number(metrics[metrics.length - 1].loss || 0).toFixed(4)}.</p>` : '<p>No metrics yet.</p>'}<hr class="subtle-hr"><h4>Log tail</h4><pre>${B.esc((logs.text || '').slice(-4000) || 'No log output yet.')}</pre></article></div>`;
     B.$$('[data-back-runs]', box).forEach((button) => button.addEventListener('click', () => { B.trainTab = 'runs'; B.pages.train(); }));
     B.$$('[data-stop-run]', box).forEach((button) => button.addEventListener('click', async () => {
@@ -478,6 +489,34 @@ B.showRun = async function showRun(id) {
     B.$$('[data-export-run]', box).forEach((button) => button.addEventListener('click', async () => {
       try { await B.post('/train/runs/' + encodeURIComponent(button.dataset.exportRun) + '/export', {}); B.toast('Export job started.'); } catch (error) { B.toast(error.message, true); }
     }));
+    const resumeSelect = B.$('#resume-checkpoint');
+    const showResumeStep = () => {
+      if (!resumeSelect) return;
+      const option = resumeSelect.options[resumeSelect.selectedIndex];
+      const line = B.$('#resume-step-line');
+      if (line && option) line.textContent = `Starts at step ${B.num(option.dataset.step)} from ${option.textContent.split(' - ')[0]}.`;
+    };
+    resumeSelect?.addEventListener('change', showResumeStep);
+    B.$('[data-resume-run]')?.addEventListener('click', async () => {
+      if (!resumeSelect || !resumeSelect.value) return;
+      const option = resumeSelect.options[resumeSelect.selectedIndex];
+      const name = option.textContent.split(' - ')[0];
+      if (!confirm(`Resume from ${name} at step ${option.dataset.step}? This starts a new run.`)) return;
+      try {
+        const newJob = await B.post('/train/runs', {
+          model_id: runConfig.model_id,
+          dataset_id: runConfig.dataset_id,
+          context: runConfig.context || runConfig.seq_len || 8192,
+          batch_size: runConfig.batch_size || 1,
+          grad_accum: runConfig.grad_accum || 1,
+          max_steps: runConfig.max_steps || 100,
+          learning_rate: runConfig.learning_rate || 0.0002,
+          resume_from: resumeSelect.value,
+        });
+        B.toast(`Resume started: ${newJob.id} from ${name} at step ${option.dataset.step}.`);
+        B.showRun(newJob.id);
+      } catch (error) { B.toast(error.message, true); }
+    });
   } catch (error) { box.innerHTML = B.errorHtml(error); }
 };
 

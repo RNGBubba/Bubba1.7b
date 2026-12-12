@@ -15,28 +15,28 @@ The rebuilt site has eight pages and one API prefix, `/api/v2`. The old `/api` p
 | Page | Route | Main reads | Main writes |
 | --- | --- | --- | --- |
 | Start | `/` | health, models, datasets, runs, snapshots, budget, doctor | stop the active job by its kind |
-| Train | `/train` | defaults, models, datasets, runs, snapshots | create run, import/preview/delete dataset, stop/delete run |
+| Train | `/train` | defaults, models, datasets, runs, checkpoints, snapshots | create/resume run, recover, import/preview/delete dataset, stop/delete run |
 | Serve | `/serve` | engines, serve status, serve health, models, estimate, fixed-eval reports | start, stop, set GGUF path |
-| Chat | `/chat` | sessions, model list, memory status | create/rename/delete session, send/stream |
+| Chat | `/chat` | sessions, model list, memory state | create/rename/delete session, send/stream, stop |
 | Code | `/code` | tree, file, changes | save, revert, create task |
-| Memory | `/memory` | store status, graph, contradictions, history | snapshot, capture, Graph RAG |
+| Memory | `/memory` | store status, graph, records, contradictions, history | delete record, snapshot, capture, Graph RAG |
 | Eval | `/eval` | defaults, jobs, dashboard | preview, start, stop, dashboard |
 | Settings | `/settings` | settings, processes, models, health | patch settings, set folders, rescan, stop an owned process |
 
 ## The API groups, measured
 
-The app registers **202 method routes** in total. The rebuilt `site_api.py` registers **93** method routes under `/api/v2`; the old group keeps **100** routes under `/api`; the rest are page and asset routes. The count was measured from the live FastAPI OpenAPI table on 2026-12-12, after the GET `/chat/sessions/{id}/stream` status route was added.
+The app registers **217 method routes** in total. The rebuilt `site_api.py` registers **98** method routes under `/api/v2`; the old group keeps **100** routes under `/api`; the rest are page and asset routes. The count was measured from the live FastAPI OpenAPI table on 2026-12-12, after the GET `/chat/sessions/{id}/stream` status route was added.
 
 | `/api/v2` group | Examples |
 | --- | --- |
 | System | health, doctor, settings, processes |
 | Models | list, one, rescan |
 | Datasets | list, search, info, preview, download, import, delete |
-| Train | defaults, create, list, detail, status, metrics, logs, stop, delete, export |
+| Train | defaults, create, list, detail, checkpoints, recover, status, metrics, logs, stop, delete, export |
 | Snapshots | list, rollback, delete, backup budget |
 | Serve | engines, status, health, estimate, start, stop, GGUF path, fixed eval reports |
-| Chat | sessions, messages, stream, stop, tools (switch and folder) |
-| Memory | status, graph, node, contradictions, history, snapshot, capture, RAG |
+| Chat | sessions, messages, stream, stop, memory state, tools (switch and folder) |
+| Memory | status, graph, node, records, delete, contradictions, history, snapshot, capture, RAG |
 | Code | tree, file, save, changes, revert, tasks |
 | Eval | defaults, preview, jobs, stop, dashboard |
 
@@ -60,4 +60,7 @@ Measured 2026-12-12 from the FastAPI route table. The count is a fact about this
 - The llama.cpp release path is live: a real start, a real health, one real chat answer and a real stop ran on 2026-12-12. A second start is refused, and the page shows the server's own state and command. PyTorch is selectable and untested against a real folder on this pass.
 - Chat tools are live: one switch, one folder, the serving owner's one loop and the steps on the page; a real turn read `toolbox/docs/q7-notes.txt` (31-F) on 2026-12-12. PyTorch says tools are off in one line.
 - Chat Stop is server-side: a fresh page can stop the live stream, the partial reply is saved with `stopped:true`, and the next turn works. The fixed eval runner is built with a GGUF/PyTorch transport; a 1-item GGUF run scored 1/1. J-Space and GGUF export stay open.
-- The memory store is present and `/memory/status` reports 222 records; Chat still sends `memory:false`, so the Chat switch stays off. The VRAM line is live and sourced.
+- Chat memory is on when the store and serving's own probe both agree; the page sends `memory:true`, shows the used record ids/sources/kinds, and marks an answer with no record id unsourced. The VRAM line is live and sourced.
+- The graph reader reads `graph_node` and `graph_edge`; the page shows 41 nodes and 36 edges. Memory delete needs the exact id typed and removes the lexical and vector arms.
+- Train resume passes `RunConfig.resume_from` through `train_create`; every page load runs `trainer/recover.py` for live runs and never marks a live pid dead. The serving launcher now picks the S1 venv because it has both the backend and FastEmbed; without it, serving's own health reports memory false with the import reason.
+- The 300-item fixed set is shown on `/eval` with its real count and the GGUF transport. It was not run in this pass; mrbubba starts it.

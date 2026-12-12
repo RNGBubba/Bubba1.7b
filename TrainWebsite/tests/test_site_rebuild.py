@@ -13,8 +13,10 @@ import os
 import shutil
 import socket
 import sqlite3
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -871,3 +873,311 @@ def test_the_page_fixes_are_present_in_the_browser_code():
     assert "kind === 'serve'" in source and "'/serve/stop'" in source
     chat = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
     assert 'id="chat-max"' in chat and 'max="256000"' in chat
+    assert "/chat/memory" in chat and "renderMemoryUsed" in chat
+    assert "memory: !!(B.chatMemory" in chat
+    assert "B.$('#chat-memory').checked" in chat
+    assert "/memory/records/" in chat and "memory-confirm" in chat
+    assert "/train/recover" in source
+    assert "resume_from" in source and "resume-checkpoint" in source
+    assert "graph_node" in chat
+
+
+def _memory_copy(site_env, monkeypatch) -> Path:
+    """A private copy of the real store; every delete test writes only here."""
+
+    store = site_env.root / "store"
+    store.mkdir(parents=True, exist_ok=True)
+    target = store / "memory.sqlite3"
+    source = config.PROJECT / "store" / "memory.sqlite3"
+    src = sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True)
+    dst = sqlite3.connect(target)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    monkeypatch.setattr(site_api, "_memory_path", lambda: target)
+    return target
+
+
+def test_chat_memory_is_on_only_when_the_store_and_the_serving_probe_both_agree(client, site_env, monkeypatch):
+    _memory_copy(site_env, monkeypatch)
+    server = {
+        "running": True,
+        "engine": "llamacpp",
+        "model_id": "m1",
+        "port": 8000,
+        "health": {"memory_available": True, "memory_reason": ""},
+    }
+    monkeypatch.setattr(site_api, "serve_status", lambda: server)
+    live = client.get("/api/v2/chat/memory")
+    assert live.status_code == 200
+    assert live.json()["available"] is True
+    prepared = site_api._chat_prepare({"messages": []}, {"content": "hello", "memory": True})
+    assert prepared["memory"] is True
+
+    server["health"] = {"memory_available": False, "memory_reason": "memory search failed: ModuleNotFoundError: fastembed"}
+    off = client.get("/api/v2/chat/memory").json()
+    assert off["available"] is False
+    assert "fastembed" in off["reason"]
+    with pytest.raises(site_api.SiteError) as refused:
+        site_api._chat_prepare({"messages": []}, {"content": "hello", "memory": True})
+    assert refused.value.code == "memory_unavailable"
+    assert "fastembed" in refused.value.message
+
+
+def test_a_stream_saves_serving_memory_ids_and_the_page_marks_when_none_are_cited(client, site_env, monkeypatch):
+    _memory_copy(site_env, monkeypatch)
+    monkeypatch.setattr(site_api, "serve_status", lambda: {
+        "running": True, "engine": "llamacpp", "model_id": "m1", "port": 8000,
+        "health": {"memory_available": True, "memory_reason": ""},
+    })
+    monkeypatch.setattr(site_api.site_tools, "ready", lambda server: None)
+    record_id = "mem-test-4f2a"
+
+    def events(question, *, server, max_tokens, temperature, stop=None):
+        yield "token", f"The answer cites {record_id}. "
+        yield "done", {
+            "answer": f"The answer cites {record_id}. ",
+            "steps": [],
+            "finish_reasons": ["stop"],
+            "memory": {
+                "available": True,
+                "used": [{"id": record_id, "source": "raw-src", "kind": "semantic"}],
+                "reason": "",
+                "sourced": None,
+            },
+        }
+
+    monkeypatch.setattr(site_api.site_tools, "stream_events", events)
+    created = client.post("/api/v2/chat/sessions", headers=HEADERS, json={"title": "memory"})
+    session = created.json()["id"]
+    with client.stream(
+        "POST", f"/api/v2/chat/sessions/{session}/stream", headers=HEADERS,
+        json={"content": "what is remembered?", "memory": True, "tools": True},
+    ) as reply:
+        assert reply.status_code == 200, reply.text
+        body = "".join(reply.iter_text())
+    assert record_id in body
+    saved = client.get(f"/api/v2/chat/sessions/{session}").json()
+    answer = saved["messages"][-1]
+    assert answer["memory"]["used"][0]["id"] == record_id
+    assert answer["memory"]["used"][0]["source"] == "raw-src"
+    assert answer["memory"]["used"][0]["kind"] == "semantic"
+    page = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
+    assert "Unsourced.</strong> This answer used no memory record id." in page
+    assert "The answer names none of these record ids" in page
+    assert "record.source && text.includes" not in page
+
+
+def test_the_graph_reader_uses_graph_node_and_reports_41_nodes_and_36_edges(client, site_env, monkeypatch):
+    _memory_copy(site_env, monkeypatch)
+    graph = client.get("/api/v2/memory/graph?limit=200")
+    assert graph.status_code == 200, graph.text
+    body = graph.json()
+    assert body["total"] == 41
+    assert body["edges"] == 36
+    assert len(body["items"]) == 41
+    assert "graph_node" in body["note"]
+
+
+def test_delete_needs_the_exact_id_and_removes_lexical_and_vector_arms(client, site_env, monkeypatch):
+    path = _memory_copy(site_env, monkeypatch)
+    connection = sqlite3.connect(path)
+    row = connection.execute(
+        "SELECT r.id, r.kind FROM memory_record r JOIN doc d ON d.record_id = r.id "
+        "JOIN vector_entry v ON v.record_id = r.id WHERE r.tombstoned = 0 LIMIT 1"
+    ).fetchone()
+    assert row, "the real store has no record with both arms"
+    record_id, kind = row
+    before_doc = connection.execute("SELECT COUNT(*) FROM doc WHERE record_id = ?", (record_id,)).fetchone()[0]
+    before_vec = connection.execute("SELECT COUNT(*) FROM vector_entry WHERE record_id = ?", (record_id,)).fetchone()[0]
+    connection.close()
+    assert before_doc == 1 and before_vec > 0
+
+    wrong = client.request(
+        "DELETE", f"/api/v2/memory/records/{record_id}", headers=HEADERS, json={"confirm": "not-the-id"}
+    )
+    assert wrong.status_code == 400
+    assert wrong.json()["error"]["code"] == "confirm_required"
+    still = sqlite3.connect(path)
+    assert still.execute("SELECT tombstoned FROM memory_record WHERE id = ?", (record_id,)).fetchone()[0] == 0
+    still.close()
+
+    removed = client.request(
+        "DELETE", f"/api/v2/memory/records/{record_id}", headers=HEADERS, json={"confirm": record_id}
+    )
+    assert removed.status_code == 200, removed.text
+    result = removed.json()
+    assert result["removed"]["id"] == record_id
+    assert result["removed"]["kind"] == kind
+    assert result["after"]["lexical_rows"] == 0
+    assert result["after"]["vector_rows"] == 0
+    assert record_id in result["message"]
+    after = sqlite3.connect(path)
+    assert after.execute("SELECT tombstoned FROM memory_record WHERE id = ?", (record_id,)).fetchone()[0] == 1
+    assert after.execute("SELECT COUNT(*) FROM doc WHERE record_id = ?", (record_id,)).fetchone()[0] == 0
+    assert after.execute("SELECT COUNT(*) FROM vector_entry WHERE record_id = ?", (record_id,)).fetchone()[0] == 0
+    after.close()
+
+
+def test_train_resume_passes_the_checkpoint_and_step_through_train_create(client, site_env):
+    checkpoint = config.RUNS / "old-run" / "checkpoints" / "step_0000007"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / "adapter.safetensors").write_bytes(b"adapter")
+    (checkpoint / "state.json").write_text(json.dumps({"step": 7}), encoding="utf-8")
+    dataset_id = _dataset_id(client)
+    response = client.post(
+        "/api/v2/train/runs",
+        headers=HEADERS,
+        json={
+            "model_id": "m1", "dataset_id": dataset_id, "context": 8192,
+            "max_steps": 20, "resume_from": str(checkpoint), "stand_in": True,
+        },
+    )
+    assert response.status_code == 202, response.text
+    job = response.json()
+    payload = json.loads((config.RUNS / job["id"] / "config.json").read_text(encoding="utf-8"))
+    assert payload["resume_from"] == str(checkpoint.resolve())
+    assert payload["resume_step"] == 7
+    listed = client.get(f"/api/v2/train/runs/{job['id']}/checkpoints")
+    assert listed.status_code == 200
+    assert listed.json()["items"] == []
+    assert "step 7" in " ".join(job.get("warnings") or [])
+
+    outside = site_env.root / "outside-checkpoint"
+    outside.mkdir()
+    (outside / "adapter.safetensors").write_bytes(b"x")
+    (outside / "state.json").write_text('{"step": 3}', encoding="utf-8")
+    refused = client.post(
+        "/api/v2/train/runs",
+        headers=HEADERS,
+        json={"model_id": "m1", "dataset_id": dataset_id, "context": 8192, "resume_from": str(outside)},
+    )
+    assert refused.status_code == 400
+    assert refused.json()["error"]["code"] == "resume_outside_runs"
+
+
+def test_recover_marks_a_dead_run_failed_with_its_last_checkpoint_and_never_a_live_one(site_env):
+    script = config.ROOT / "trainer" / "recover.py"
+    dead = site_env.root / "dead-run"
+    checkpoint = dead / "checkpoints" / "step_0000025"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / "adapter.safetensors").write_bytes(b"adapter")
+    (checkpoint / "state.json").write_text('{"step": 25}', encoding="utf-8")
+    (dead / "status.json").write_text(json.dumps({"state": "running", "pid": 999999, "step": 31}), encoding="utf-8")
+    (dead / "config.json").write_text('{"run_id":"dead-run"}', encoding="utf-8")
+    done = subprocess.run(
+        [config.trainer_python(), str(script), "--run-dir", str(dead), "--write"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert done.returncode == 0, done.stderr
+    status = json.loads((dead / "status.json").read_text(encoding="utf-8"))
+    assert status["state"] == "failed"
+    assert "step_0000025" in status["message"]
+    assert status["resume_from"] == str(checkpoint)
+    assert json.loads((dead / "config.json").read_text(encoding="utf-8"))["resume_from"] == str(checkpoint)
+
+    live = site_env.root / "live-run"
+    live.mkdir()
+    (live / "status.json").write_text(json.dumps({"state": "running", "pid": os.getpid(), "step": 4}), encoding="utf-8")
+    (live / "config.json").write_text('{"run_id":"live-run"}', encoding="utf-8")
+    stayed = subprocess.run(
+        [config.trainer_python(), str(script), "--run-dir", str(live), "--write"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert stayed.returncode == 1, stayed.stdout + stayed.stderr
+    assert json.loads((live / "status.json").read_text(encoding="utf-8"))["state"] == "running"
+    assert "alive" in stayed.stdout
+
+
+def test_the_page_recover_route_fixes_a_job_startup_already_marked_failed(client, site_env):
+    run_id = f"recover-{time.strftime('%H%M%S')}"
+    run = config.RUNS / run_id
+    checkpoint = run / "checkpoints" / "step_0000025"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / "adapter.safetensors").write_bytes(b"adapter")
+    (checkpoint / "state.json").write_text('{"step": 25}', encoding="utf-8")
+    site_jobs.create("train", job_id=run_id, state="failed", config_payload={"run_id": run_id}, command=[])
+    (run / "status.json").write_text(json.dumps({"state": "running", "pid": 999999, "step": 31}), encoding="utf-8")
+    (run / "config.json").write_text(json.dumps({"run_id": run_id}), encoding="utf-8")
+    response = client.post("/api/v2/train/recover", headers=HEADERS)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert any(item["id"] == run_id for item in body["dead"]), body
+    after = client.get(f"/api/v2/train/runs/{run_id}").json()
+    assert after["state"] == "failed"
+    assert "step 31" in str((after.get("terminal") or {}).get("reason") or "")
+    assert str((after.get("terminal") or {}).get("checkpoint") or "").endswith("step_0000025")
+    assert json.loads((run / "status.json").read_text(encoding="utf-8"))["state"] == "failed"
+
+
+def test_the_serving_interpreter_prefers_the_venv_that_has_fastembed(monkeypatch):
+    chosen = config.PROJECT.parent / f"{config.PROJECT.name}-s1-venv" / "Scripts" / "python.exe"
+    if not chosen.is_file():
+        pytest.skip("the S1 venv is not on this machine")
+    monkeypatch.setattr(site_llamacpp, "_PYTHON", None)
+    original = site_llamacpp._can_import
+    monkeypatch.setattr(site_llamacpp, "_can_import", lambda path: path == chosen)
+    assert Path(site_llamacpp.python_exe()) == chosen
+    captured = {}
+    monkeypatch.setattr(site_llamacpp, "_can_import", original)
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(site_llamacpp.subprocess, "run", fake_run)
+    assert site_llamacpp._can_import(chosen) is False
+    assert "import fastembed" in captured["command"][-1]
+
+
+def test_eval_defaults_names_the_fixed_set_size_and_the_gguf_fixed_limit(client):
+    defaults = client.get("/api/v2/eval/defaults").json()
+    assert defaults["fixed"]["items"] == 300
+    assert defaults["fixed"]["path"].endswith("fixed_v2.jsonl")
+    page = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
+    assert "fixed set:" in page and "fixed set has" in page
+
+
+def test_plain_events_stops_a_stream_that_never_sends_a_token_in_under_three_seconds():
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port = listener.getsockname()[1]
+    done = threading.Event()
+
+    def serve() -> None:
+        conn, _ = listener.accept()
+        try:
+            conn.recv(65536)
+            conn.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                b"X-Bubba-Memory: {\"used\": [{\"id\": \"rec_marker\", \"kind\": \"semantic\"}]}\r\n"
+                b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+            )
+            done.wait(6)
+        finally:
+            conn.close()
+            listener.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    stop = threading.Event()
+    timer = threading.Timer(0.4, stop.set)
+    timer.start()
+    started = time.monotonic()
+    events = list(site_api._plain_events(
+        [{"role": "user", "content": "never answer"}],
+        {"running": True, "engine": "llamacpp", "model_id": "m1", "port": port},
+        max_tokens=8,
+        temperature=0.0,
+        stop=stop,
+    ))
+    elapsed = time.monotonic() - started
+    done.set()
+    timer.cancel()
+    assert events and events[0][0] == "memory"
+    assert events[0][1]["used"][0]["id"] == "rec_marker"
+    assert events[-1][0] == "stopped"
+    assert elapsed < 3.0, f"stop took {elapsed:.2f}s"

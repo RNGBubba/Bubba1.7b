@@ -499,6 +499,9 @@ def stream_events(
                     "answer": str(run.answer),
                     "steps": trail,
                     "finish_reasons": list(run.finish_reasons),
+                    # Serving's own compact marker from X-Bubba-Memory.  The
+                    # site only reads it; it never searches the store again.
+                    "memory": dict(getattr(run, "memory", None) or {}),
                 }
     finally:
         stop.set()

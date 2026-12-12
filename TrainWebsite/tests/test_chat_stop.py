@@ -178,11 +178,103 @@ def test_the_page_uses_the_server_stop_and_the_reload_status() -> None:
     assert "Stopped. The partial reply is saved." in source
 
 
+def test_a_stop_that_races_a_clean_finish_does_not_claim_a_stop(client, monkeypatch) -> None:
+    token_sent = threading.Event()
+    release_done = threading.Event()
+
+    def finishes_after_the_stop(question, *, server, max_tokens, temperature, stop=None):
+        yield "token", "a clean answer"
+        token_sent.set()
+        release_done.wait(3)
+        yield "done", {"answer": "a clean answer", "steps": [], "finish_reasons": ["stop"]}
+
+    monkeypatch.setattr(site_tools, "stream_events", finishes_after_the_stop)
+    session = _session(client)
+    thread, _chunks = _start_stream(session, finishes_after_the_stop)
+    assert token_sent.wait(3)
+
+    result: dict = {}
+    stopper = threading.Thread(
+        target=lambda: result.update(site_api.chat_stop(session, Request(), None)),
+        daemon=True,
+    )
+    stopper.start()
+    time.sleep(0.1)
+    release_done.set()
+    stopper.join(timeout=3)
+    thread.join(timeout=3)
+    assert result["stopped"] is False
+    assert result["finished"] is True
+    assert "finished before the stop" in result["message"]
+    saved = client.get(f"/api/v2/chat/sessions/{session}").json()
+    assert saved["messages"][-1]["content"] == "a clean answer"
+    assert saved["messages"][-1].get("stopped") is None
+
+
 def test_a_stop_after_the_stream_ended_is_a_plain_404(client) -> None:
     session = _session(client)
     response = client.post(f"/api/v2/chat/sessions/{session}/stop", headers=HEADERS)
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "unknown_stream"
+
+
+def test_stop_returns_in_seconds_when_the_no_tools_stream_never_sends_a_token(client, monkeypatch) -> None:
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port = listener.getsockname()[1]
+    release = threading.Event()
+
+    def serve() -> None:
+        conn, _ = listener.accept()
+        try:
+            conn.recv(65536)
+            conn.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+            )
+            release.wait(8)
+        finally:
+            conn.close()
+            listener.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    server = {
+        "running": True, "state": "running", "engine": "llamacpp", "model_id": "m1",
+        "port": port, "context": 8192,
+    }
+    monkeypatch.setattr(site_api, "serve_status", lambda: server)
+    session = _session(client)
+    response = site_api.chat_stream(
+        session, Request(), {"content": "never answer", "tools": False, "memory": False},
+    )
+    thread = threading.Thread(target=lambda: asyncio.run(_consume(response)), daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        if client.get(f"/api/v2/chat/sessions/{session}/stream").json()["active"]:
+            break
+        time.sleep(0.01)
+    assert client.get(f"/api/v2/chat/sessions/{session}/stream").json()["active"] is True
+
+    started = time.monotonic()
+    stopped = client.post(f"/api/v2/chat/sessions/{session}/stop", headers=HEADERS)
+    elapsed = time.monotonic() - started
+    release.set()
+    thread.join(timeout=3)
+    assert stopped.status_code == 200, stopped.text
+    assert stopped.json()["stopped"] is True
+    assert stopped.json()["finished"] is True
+    print(f"measured stalled-stream Stop: {elapsed:.3f}s")
+    assert elapsed < 3.0, f"Stop took {elapsed:.2f}s"
+    saved = client.get(f"/api/v2/chat/sessions/{session}").json()
+    assert saved["messages"][-1]["stopped"] is True
+
+
+async def _consume(response) -> None:
+    async for _chunk in response.body_iterator:
+        pass
 
 
 def test_the_loop_closes_a_real_upstream_socket_when_stop_is_set(monkeypatch) -> None:

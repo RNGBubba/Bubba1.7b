@@ -24,9 +24,29 @@ Measured with `TrainWebsite/start.ps1 -Port 8799` from `TrainWebsite/` (the scri
 
 `TEMP=E:/BubbaAIv2-test-tmp/temp python -m pytest TrainWebsite/tests/test_site_rebuild.py TrainWebsite/tests/test_chat_tools.py TrainWebsite/tests/test_chat_stop.py TrainWebsite/tests/test_eval_gguf.py -q`:
 
-That Chat/Eval/site-rebuild group is **78 passed, 4 skipped**; `test_serve_llamacpp.py` alone was **6 passed**, including a real 40,960-token start; `test_contract.py` was **1 passed**. The four skips are D05, D12, D17 and D29. None of the skips is counted as a pass.
+That Chat/Eval/site-rebuild group is **90 passed, 4 skipped** (61 site-rebuild, 29 stop/tool/eval); `test_serve_llamacpp.py` alone was **6 passed**, including a real 40,960-token start; `test_contract.py` was **1 passed**. The four skips are D05, D12, D17 and D29. None of the skips is counted as a pass.
 
-The whole `TrainWebsite/tests` directory was **718 passed, 14 skipped, 1 failed** in 203.73 s. The one failure is `tests/test_paths_guard.py`: two fixed drive paths in the untracked scripts `scripts/measure_mix_lfm3.py:15` and `scripts/measure_serving_speed.py:48`, which are another workstream's files. No file edited in this pass is an offender. The 14 skips are 3 real serve tests that skipped on a stale server state (they pass on a focused rerun, **6 passed**), the 4 open defects and 7 carried skips (missing 1.785B export, no Plotly, no small export, no model folders, no small export, missing 154m export, and the 3.6 GB heavy snapshot). The earlier guard failures were fixed by their owners; the two new rows are open on [[Path Guard Known Issues]], not hidden.
+The whole `TrainWebsite/tests` directory was **733 passed, 11 skipped, 1 failed** in 261.98 s, then the one stale site-rebuild assertion was fixed and its file reran **61 passed, 4 skipped** with `test_chat_stop.py` at **7 passed**. The one full-run failure is `tests/test_paths_guard.py` on four scripts from another owner (`scripts/adopt_check.py`, `scripts/measure_memory_arms.py`, `scripts/measure_refusal_arms.py`, `scripts/rate_arms.py`); the site's own files are clean. The 11 skips are the 4 open defects and 7 carried skips (missing 1.785B export, no Plotly, no small export, no model folders, no small export, missing 154m export, and the 3.6 GB heavy snapshot). No model was left running by the suite.
+
+## This pass: real memory, resume, recovery and stop
+
+Measured 2026-12-12, after the memory schema moved to v2. The store started the proof with **222 live records** and **444 vector rows**; after the browser turns it holds **223 live records** and **445 vector rows**. The graph is **41 nodes** and **36 edges**. `MemoryReader.check()` and `/api/v2/memory/status` returned `available:true` against `E:/BubbaAIv2/store/memory.sqlite3` under the S1 venv.
+
+| Item | Result |
+| --- | --- |
+| Chat memory switch | The page sends `memory:true` only when the store exists **and** serving's `/health` says `memory_available:true`; otherwise `false` with the plain probe reason. The box is checked by default and a user can clear it. |
+| Memory records on the answer | The browser turn returned `Blue Heron 42` with five records, ids `rec_1f0fed3a37550e5a`, `rec_a0337ef1ac207637`, `rec_5094f082b7d52a80`, `rec_d6a6a8df53f37078` and `rec_b67355c1dfafc838`, and the badge `sourced`. The unknown lighthouse-cat question returned `I do not know.`, two records and the badge `unsourced`. Screenshots: `proofs/chat-memory-sourced-20261212e.png`, `proofs/chat-memory-unknown-20261212.png`. |
+| Memory graph | The reader uses `graph_node`/`graph_edge`; the browser showed `41 nodes`, `36 edges` and the 41-row table. Screenshot: `proofs/memory-graph-20261212b.png`. |
+| Memory delete | Needs the exact id typed; one raw SQLite transaction tombstones the record and removes its lexical and vector rows. Wrong id deletes nothing. |
+| Deleted line | `vault/50 Website/Pages/Memory.md` no longer says the graph is 503. |
+| Train resume | A complete checkpoint passes `RunConfig.resume_from` and `resume_step` through `train_create`; the page names the checkpoint and start step. |
+| Recovery on load | The page renders, then posts `/train/recover`; a run whose status still says running but whose pid is gone becomes failed with its reason, step and last good checkpoint, even when startup already closed the job. A live pid is never marked dead. |
+| Site launcher | `site_llamacpp.python_exe()` chooses `E:/BubbaAIv2-s1-venv/Scripts/python.exe` because it has the backend and FastEmbed. A site-started serving therefore reports true memory, not a false green. |
+| Reload while streaming + Stop | On the quiet card, the Chat page was reloaded while a reply streamed. The reloaded page showed `A reply is still generating on the server. Press Stop to keep its partial text.` and an enabled Stop. Stop saved a 1,017-character partial answer with `stopped:true` and `stop_reason: Stopped from the Chat page.` Screenshots: `proofs/chat-f5-reloaded-20261212b.png`, `proofs/chat-f5-stop-partial-20261212.png`. The browser tool exposes `location.reload()`, which is the browser's normal reload; it has no F5 key event. The saved partial from that proof was marked **Unsourced** because the disconnect path did not yet carry serving's marker. The route now carries a `memory` event before the first token and passes it on a disconnect; the added assertion passes, but the screenshot was not repeated. |
+| Stalled no-tools Stop | `test_stop_returns_in_seconds_when_the_no_tools_stream_never_sends_a_token` measured **0.460 s** on the final run; an earlier run measured 0.134 s. The old ceiling was 15 s. |
+| Eval page | `/eval` shows `fixed set: 300 items` and the GGUF transport. The 300-item run was not started; mrbubba presses it. |
+
+The memory schema bug that blocked this proof was fixed in the memory package, not worked around: `schema.sql` no longer creates `idx_procedure_current` before migration 2 adds the columns to a v1 store. The real store migrated from version 1 to 2 without content loss.
 
 ## The 38 defects
 
@@ -182,17 +202,17 @@ Still open:
 - Tool calls are built: Chat runs the serving owner's one loop and shows each call, its arguments and its result. The switch is on by default for llama.cpp, the folder is editable, and the steps are saved. See the Chat tools section.
 - The full carried suite was started for this pass and stopped at 37% when another workstream's tests hung; the site directory is measured here instead. No new full-suite count is claimed.
 - The VRAM line is live and sourced: the server's `/health` first, then `nvidia-smi` with the read time, then "not reported". The page showed 1.7 GB at 10:22:48 and 5.4 GB at 10:23:04, both from `nvidia-smi`.
-- The memory store is present at `E:\BubbaAIv2\store\memory.sqlite3`; `/memory/status` reports 222 memory records and `available:true`. The Chat page still sends `memory:false` and the switch stays off.
+- The memory store is live at `E:\BubbaAIv2\store\memory.sqlite3`; `/memory/status` reports 223 live records after the browser turns (222 at the proof start) and `available:true`. Chat uses it when serving's probe agrees; RAG and capture stay open.
 
 ## What needs mrbubba
 
 1. The serving note's stale lines are fixed in this pass: the site imports `ToolLoop`, and the "What the site does" items 1-3 now name the backend CLI, the `/health` passthrough and `site_llamacpp.python_exe`. The stream-tee risk is written there as an open serving item: `TrainWebsite/app/site_tools.py::_tee_loop` reads `bubba/serving/tool_loop.py::ToolLoop._open`; serving needs a public stream hook.
-2. The path guard is **red** on the full run: two fixed drive paths in the untracked scripts `scripts/measure_mix_lfm3.py:15` and `scripts/measure_serving_speed.py:48`, both another workstream's. No file edited in this pass is an offender. Its earlier failures were fixed by their owners; the two new rows are open on [[Path Guard Known Issues]].
+2. The path guard is **red on one test** in the full run: four scripts from the arm measurement name fixed `E:/` and `F:/` paths (`scripts/adopt_check.py`, `scripts/measure_memory_arms.py`, `scripts/measure_refusal_arms.py`, `scripts/rate_arms.py`). The site's own files are clean; this pass did not edit the other owner's scripts. See [[Path Guard Known Issues]].
 3. Decide whether the trainer workstream can supply the export/merge seam.
-4. The memory store is present (222 records). Decide whether Chat should use it; the page currently sends `memory:false`.
+4. Chat memory is on and proved against the real store. The decision now is only the serving owner's public stream hook; `site_tools.py::_tee_loop` keeps the private coupling until that hook exists.
 5. Confirm the old 133 run folders stay hidden in the old folder; this home hides its own 13.
 6. The 40-step run `20261212-034121-4d40` is kept with `checkpoints/step_000040`; `STOP_NOTE.txt` says the site's stop at 09:43:10 (exit 15) came after the trainer finished at 09:43:05, not a crash.
-7. Run the 300-item fixed eval on the GGUF transport; the 1-item smoke only proves the transport and the result file.
+7. Run the 300-item fixed eval on the GGUF transport; `/eval` shows the GGUF choice and `fixed set: 300 items`, and only mrbubba presses Start. The 1-item smoke only proved the transport and the result file.
 
 ## Links
 

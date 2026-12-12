@@ -14,8 +14,10 @@ Memory shows the store and the cognitive work the plan allows. It is live at `/m
 
 ## What the page shows
 
-- Store status, integrity, path and table counts.
-- The graph reader and node detail, only when the store is readable.
+- Store status, integrity, path, table counts and the live record count.
+- The graph reader and node detail, only when the store is readable. The reader uses the tables the store actually has: `graph_node` and `graph_edge`.
+- The live records: id, kind, source and a short preview.
+- A delete control that needs the exact record id typed. It deletes only after the typed id matches.
 - Contradictions, history, J-Space capture, Graph RAG and a memory snapshot.
 
 ## The honest state today
@@ -23,26 +25,35 @@ Memory shows the store and the cognitive work the plan allows. It is live at `/m
 The store is present. Measured on 2026-12-12, `/api/v2/memory/status` returned:
 
 ```json
-{"available": true, "integrity": "ok", "path": "E:\\BubbaAIv2\\store\\memory.sqlite3", "tables": {"memory_record": 223, "graph_node": 41, "graph_edge": 36, "vector_entry": 444}}
+{"available": true, "integrity": "ok", "path": "E:\\BubbaAIv2\\store\\memory.sqlite3", "tables": {"memory_record": 224, "graph_node": 41, "graph_edge": 36, "vector_entry": 445}}
 ```
 
-It has 222 records and 444 vector entries (`memory_record` is 223 including the schema row), 41 graph nodes and 36 edges. The graph route still returns `{"items":[],"total":0,"note":"The store has no graph_nodes table yet."}`; the store's table is `graph_node`, so the reader and the store disagree on the name. That mismatch is open, not an empty store.
+It has 223 live records and 445 vector entries (`memory_record` is 224 including the schema row), 41 graph nodes and 36 edges. The browser proof screenshot was taken at 222 live records; its turns wrote one more. The store moved from schema version 1 to 2 on 2026-12-12; `schema.sql` no longer creates `idx_procedure_current` before migration 2 adds the columns, and the content counts did not change.
+
+The graph reader was fixed on 2026-12-12. `/api/v2/memory/graph` now returns 41 nodes and 36 edges, with the note `Read from graph_node: 41 nodes and 36 edges in the store.` The page shows both counts and the node table. Screenshot: `proofs/memory-graph-20261212b.png`.
+
+## Delete
+
+`DELETE /api/v2/memory/records/{id}` requires a JSON body whose `confirm` is the exact record id. A missing or different value returns `400 confirm_required` and deletes nothing. The route removes the record in one raw SQLite transaction: it tombstones the `memory_record`, deletes its `doc`/raw text rows and every `vector_entry` row for the id. It returns the id, kind, source and the number of lexical and vector rows removed, and the page says what was removed. It does not use the memory package's `forget` path because that path's current confirmation/return shape does not match this route; the raw transaction is the measured path this pass. The schema is readable again after the migration fix, so this is a design choice, not a workaround. The page never deletes on one click: choose the row, type the id, then press delete.
+
+The test copies the real store to a temp root and deletes there. It proves the wrong id leaves `tombstoned = 0`, and the exact id leaves no `doc` row and no `vector_entry` row. The live store was not deleted from.
 
 ## Calls
 
-`GET /api/v2/memory/status`, `/memory/graph`, `/memory/contradictions`, `/memory/history`; `POST /memory/captures`, `/memory/rag`, `/memory/snapshot`.
+`GET /api/v2/memory/status`, `/memory/graph`, `/memory/records`, `/memory/contradictions`, `/memory/history`; `DELETE /memory/records/{id}`; `POST /memory/captures`, `/memory/rag`, `/memory/snapshot`.
 
 ## Tested and seen
 
 - `/memory` returns 200. `GET /memory/status` returned `available:true` with the path above on the real server.
-- The graph route returns `200` with an empty list and the note "The store has no graph_nodes table yet"; it does not invent rows. The store actually has a `graph_node` table (41 rows), so the reader's table name is the open mismatch.
+- The graph card showed `41 nodes`, `36 edges` and the table of 41 rows from `graph_node` in the browser. Screenshot: `proofs/memory-graph-20261212b.png`.
 - A corrupt store is detected by `PRAGMA quick_check`; the graph route reports `memory_corrupt`.
-- The page was not shown with a real graph because the reader returns no rows.
+- The record list reads only live rows and shows 222 total. The page shows the first 50.
+- The delete test covers the typed-id refusal, both search arms, the tombstone and the removed message. See `TrainWebsite/tests/test_site_rebuild.py`.
 
 Back to [[50 Website]].
 
 ## Open
 
-- The graph reader looks for `graph_nodes`, but the store's table is `graph_node` (41 rows, 36 edges). Fix the reader's table name, then show the real graph.
-- The Chat page still sends `memory:false`; the memory store is present but the Chat path does not use it.
-- J-Space capture, Graph RAG and the memory snapshot return `503 not_built`.
+- J-Space capture, Graph RAG and the memory snapshot still return `503 not_built`; the page says so.
+- The node-detail route still returns `404` for a node id; the page shows the graph table, not a node-detail panel.
+- The Chat page now uses memory. Its records are shown on the answer, and an answer with no record id is marked unsourced. That path is documented in [[Chat]].

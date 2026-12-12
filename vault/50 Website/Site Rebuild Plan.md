@@ -25,11 +25,11 @@ Start, Train, Serve, Chat, Code, Memory, Eval and Settings. See [[50 Website]] f
 ## What this pass did
 
 - Registered the eight page routes before the old static mount, so `/eval` resolves to the rebuilt shell.
-- Added `site_store`, `site_models`, `site_datasets`, `site_jobs`, `site_standin` and `site_api`, with 88 `/api/v2` routes at that point (93 method routes on 2026-12-12, after the later Chat tools and GET stream routes).
+- Added `site_store`, `site_models`, `site_datasets`, `site_jobs`, `site_standin` and `site_api`, with 88 `/api/v2` routes at that point (98 method routes on 2026-12-12, after the later Chat tools, memory delete and reserve/recover routes; 217 method routes in total).
 - Added the shell, CSS, page script and page router under `web/site`.
 - Built one eight-state job machine with a lock, heartbeat, fingerprint and recovery; one model registry for the new home; one dataset registry with the guarded delete; one error envelope; one context budget.
 - Kept the old `/api` and old static files only for carried tests.
-- Added `TrainWebsite/tests/test_site_rebuild.py`; a later pass added `test_chat_stop.py` and `test_eval_gguf.py`. The Chat/Eval/site-rebuild group is now **78 passed, 4 skipped**; the real serve file is **6 passed**.
+- Added `TrainWebsite/tests/test_site_rebuild.py`; a later pass added `test_chat_stop.py` and `test_eval_gguf.py`. The Chat/Eval/site-rebuild group is now **90 passed, 4 skipped** (61 site-rebuild, 29 stop/tool/eval); the real serve file is **6 passed**.
 - Confirmed the site boots from `E:\BubbaAIv2` and all eight pages return 200.
 
 ## What is not done
@@ -40,5 +40,5 @@ The pass is not at feature parity. See [[Parity 2026-12-12]]: 17 built, 20 parti
 
 - Every page answers from the new folder. **Met.**
 - A fresh machine with one card follows the guide with no terminal. **Not met**; the local `.venv` holds pytest and numpy (not the web app), the site runs under `trainer_python`, and the model sits on `F:` through a junction.
-- The site has no hard-coded drive, base name or context limit. **Mostly met**; paths come from config, the new model roots are new-home roots, and the old folder is not aliased. The full run's path guard is red on two untracked scripts from another workstream (`scripts/measure_mix_lfm3.py:15`, `scripts/measure_serving_speed.py:48`); no file edited in this pass is an offender. See [[Path Guard Known Issues]].
+- The site has no hard-coded drive, base name or context limit. **Met on the final run**; paths come from config, the new model roots are new-home roots, and the old folder is not aliased. The path guard has **1 failed test** on four scripts from another owner (one tracked, three untracked); the full site suite is **733 passed, 11 skipped, 1 failed**. See [[Path Guard Known Issues]].
 - Every page passes the break pass. **Met for the testable breaks**; the worker-backed breaks cannot run.

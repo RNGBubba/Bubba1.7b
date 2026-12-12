@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -404,6 +406,54 @@ def train_defaults() -> dict[str, Any]:
     return _defaults()
 
 
+def _resume_checkpoint(value: Any) -> tuple[Path | None, int | None]:
+    """A resume path must be a complete checkpoint under this project's runs."""
+
+    raw = str(value or "").strip()
+    if not raw:
+        return None, None
+    path = Path(raw)
+    if not path.is_absolute():
+        path = config.RUNS / raw
+    try:
+        resolved = path.resolve()
+        runs_root = config.RUNS.resolve()
+        resolved.relative_to(runs_root)
+    except (OSError, ValueError):
+        raise SiteError(
+            400,
+            "resume_outside_runs",
+            "Resume only from a checkpoint under this project's runs folder.",
+            field="resume_from",
+        ) from None
+    if not resolved.is_dir() or not (resolved / "adapter.safetensors").is_file():
+        raise SiteError(
+            400,
+            "resume_not_complete",
+            f"No complete checkpoint at {resolved}.",
+            field="resume_from",
+            action="Choose a step_* folder that has adapter.safetensors and state.json.",
+        )
+    if not (resolved / "state.json").is_file():
+        raise SiteError(
+            400,
+            "resume_not_complete",
+            f"The checkpoint at {resolved} has no state.json, so its step is unknown.",
+            field="resume_from",
+        )
+    try:
+        state = json.loads((resolved / "state.json").read_text(encoding="utf-8"))
+        step = int(state.get("step"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise SiteError(
+            400,
+            "resume_step_unreadable",
+            f"The step in {resolved / 'state.json'} cannot be read.",
+            field="resume_from",
+        ) from None
+    return resolved, step
+
+
 @router.post("/train/runs")
 def train_create(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
     _mutation(request)
@@ -423,7 +473,13 @@ def train_create(request: Request, payload: dict[str, Any] | None = Body(default
             field="context", action="Use 8,192 unless you know the card has spare memory.",
             details={"min": MIN_CONTEXT, "max": MAX_TRAIN_CONTEXT},
         )
+    resume_path, resume_step = _resume_checkpoint(body.get("resume_from"))
     warnings: list[str] = []
+    if resume_step is not None:
+        warnings.append(
+            f"This run resumes from {resume_path.name} at step {resume_step:,}; "
+            "the trainer restores the adapter, optimizer and random state."
+        )
     if context > CONTEXT_WARNING_ABOVE:
         warnings.append(CONTEXT_WARNING)
     # The trainer refuses a folder whose weights do not match its manifest,
@@ -511,6 +567,8 @@ def train_create(request: Request, payload: dict[str, Any] | None = Body(default
         "batch_size": int(body.get("batch_size") or 1),
         "grad_accum": int(body.get("grad_accum") or 1),
         "learning_rate": float(body.get("learning_rate") or 2e-4),
+        "resume_from": str(resume_path) if resume_path else None,
+        "resume_step": resume_step,
         "merge_policy": "finished_only",
         "created_at": now_iso(),
         "warning": warnings[0] if warnings else None,
@@ -548,6 +606,86 @@ def train_create(request: Request, payload: dict[str, Any] | None = Body(default
     return JSONResponse(status_code=202, content=site_jobs.job_view(job))
 
 
+@router.post("/train/recover")
+def train_recover(request: Request) -> dict[str, Any]:
+    """Run trainer/recover.py for every live train job, then close dead ones.
+
+    The script checks the recorded pid itself. A run whose process is alive is
+    never marked dead; it is only reported as still running.
+    """
+
+    _mutation(request)
+    script = config.ROOT / "trainer" / "recover.py"
+    checked: list[str] = []
+    dead: list[dict[str, Any]] = []
+    live: list[str] = []
+    for job in site_jobs.list_jobs("train", limit=200):
+        folder = config.RUNS / str(job["id"])
+        status_path = folder / "status.json"
+        if not status_path.is_file():
+            continue
+        # Startup may already have closed the job as failed. The trainer's
+        # status file is still the authority on whether its process is gone,
+        # the step and the last checkpoint; scan that too, not only live jobs.
+        try:
+            current = read_json(status_path, {})
+        except (OSError, ValueError):
+            current = {}
+        if str((current or {}).get("state") or "") not in {
+            "queued", "starting", "running", "stopping", "failed"
+        }:
+            continue
+        checked.append(str(job["id"]))
+        try:
+            done = subprocess.run(
+                [config.trainer_python(), str(script), "--run-dir", str(folder), "--json"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            info = json.loads(done.stdout) if done.stdout.strip() else {}
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            continue
+        if info.get("dead"):
+            subprocess.run(
+                [config.trainer_python(), str(script), "--run-dir", str(folder), "--write"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            message = str(info.get("message") or "the process is gone")
+            step = info.get("step")
+            if step is not None and "step" not in message:
+                message = f"{message} at step {step}"
+            checkpoint = info.get("checkpoint")
+            if job.get("state") == "failed":
+                site_jobs.record_recovery(str(job["id"]), message, str(checkpoint) if checkpoint else None)
+            dead.append(
+                {
+                    "id": job["id"],
+                    "step": info.get("step"),
+                    "checkpoint": checkpoint,
+                    "message": message,
+                }
+            )
+        elif info.get("alive"):
+            live.append(str(job["id"]))
+    closed = site_jobs.recover()
+    return {
+        "checked": checked,
+        "dead": dead,
+        "live": live,
+        "closed": closed,
+        "message": (
+            f"Recovered {len(dead)} dead run(s); {len(live)} still run(s)."
+            if checked
+            else "No live run needed recovery."
+        ),
+    }
+
+
 @router.get("/train/runs")
 def train_runs(
     state: str = "",
@@ -560,6 +698,38 @@ def train_runs(
     if state:
         rows = [row for row in rows if row.get("state") == state]
     return {"items": rows, "legacy_hidden": site_jobs.legacy_count()}
+
+
+@router.get("/train/runs/{run_id}/checkpoints")
+def train_checkpoints(run_id: str) -> dict[str, Any]:
+    """Complete checkpoints for a run, newest first, with their steps."""
+
+    job = site_jobs.load(run_id)
+    if job.get("kind") != "train":
+        raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
+    root = config.RUNS / run_id / "checkpoints"
+    items: list[dict[str, Any]] = []
+    if root.is_dir():
+        for path in root.glob("step_*"):
+            if not path.is_dir() or not (path / "adapter.safetensors").is_file():
+                continue
+            if not (path / "state.json").is_file():
+                continue
+            try:
+                state = json.loads((path / "state.json").read_text(encoding="utf-8"))
+                step = int(state.get("step"))
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
+            size = sum(item.stat().st_size for item in path.iterdir() if item.is_file())
+            items.append({"name": path.name, "path": str(path), "step": step, "bytes": size})
+    items.sort(key=lambda item: int(item["step"]), reverse=True)
+    run_config = read_json(config.RUNS / run_id / "config.json", {})
+    return {
+        "items": items,
+        "last_step": items[0]["step"] if items else None,
+        "config": run_config if isinstance(run_config, dict) else {},
+        "note": "Only complete checkpoints are listed." if items else "This run has no complete checkpoint.",
+    }
 
 
 @router.get("/train/runs/{run_id}")
@@ -1316,6 +1486,7 @@ def _chat_save(
     trail: list[dict[str, Any]] | None = None,
     stopped: bool = False,
     server: dict[str, Any] | None = None,
+    memory: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write one assistant message, complete or stopped, onto the transcript."""
 
@@ -1326,6 +1497,11 @@ def _chat_save(
     }
     if trail:
         answer["tool_steps"] = list(trail)
+    if memory:
+        # Serving's marker: used records are ids it really read, never a
+        # site-side search.  The page marks an answer unsourced unless its text
+        # names one of these record ids.
+        answer["memory"] = dict(memory)
     if stopped:
         answer["stopped"] = True
         answer["stop_reason"] = "Stopped from the Chat page"
@@ -1350,6 +1526,19 @@ def _plain_events(
     port = int(server.get("port") or 8000)
     finish_reasons: list[str] = []
     usage: dict[str, Any] = {}
+    memory: dict[str, Any] = {}
+    lines: queue.Queue[tuple[str, Any]] = queue.Queue()
+
+    def read_lines(response: httpx.Response) -> None:
+        """Read upstream in its own thread, so Stop never waits for a token."""
+
+        try:
+            for line in response.iter_lines():
+                lines.put(("line", line))
+            lines.put(("end", None))
+        except Exception as exc:  # noqa: BLE001 - the route turns this into a plain error
+            lines.put(("error", exc))
+
     try:
         with httpx.stream(
             "POST",
@@ -1372,11 +1561,42 @@ def _plain_events(
                     action="Check the Serve log.",
                     details={"body": body},
                 )
-            for line in response.iter_lines():
+            raw_memory = response.headers.get("x-bubba-memory")
+            if raw_memory:
+                try:
+                    parsed = json.loads(raw_memory)
+                    if isinstance(parsed, dict):
+                        memory = parsed
+                except ValueError:
+                    memory = {}
+            reader = threading.Thread(
+                target=read_lines, args=(response,), daemon=True, name="site-chat-reader"
+            )
+            reader.start()
+            # The marker arrives in the response header, before the first token.
+            # Hand it to the route at once so a reload or Stop keeps the records
+            # even when the browser disconnects mid-answer.
+            yield "memory", memory
+            while True:
                 if stop.is_set():
-                    yield "stopped", None
+                    yield "stopped", {"memory": memory}
                     return
-                line = line.strip()
+                try:
+                    kind, value = lines.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                if kind == "end":
+                    break
+                if kind == "error":
+                    if isinstance(value, httpx.HTTPError):
+                        raise value
+                    raise SiteError(
+                        503,
+                        "server_unreachable",
+                        f"The model stream failed: {type(value).__name__}: {value}",
+                        action="Check the Serve page's log.",
+                    ) from None
+                line = str(value).strip()
                 if not line.startswith("data: "):
                     continue
                 data = line[6:]
@@ -1401,7 +1621,13 @@ def _plain_events(
             f"The model server did not answer: {type(exc).__name__}: {exc}",
             action="Check the Serve page's log.",
         ) from None
-    yield "done", {"answer": "", "steps": [], "finish_reasons": finish_reasons, "usage": usage}
+    yield "done", {
+        "answer": "",
+        "steps": [],
+        "finish_reasons": finish_reasons,
+        "usage": usage,
+        "memory": memory,
+    }
 
 
 @router.get("/chat/sessions")
@@ -1520,6 +1746,27 @@ def _running_server() -> dict[str, Any]:
     return status
 
 
+def _chat_memory_state(server: dict[str, Any]) -> tuple[bool, str]:
+    """The store and serving's own probe must both say memory is usable.
+
+    The store's file is checked here; the real "can the embedder search it"
+    check belongs to serving, which exposes it in ``/health``.  The site never
+    calls that a green memory on the strength of a file alone.
+    """
+
+    status = memory_status()
+    if not status.get("available"):
+        return False, str(status.get("message") or f"the store is not usable at {status.get('path')}")
+    if server.get("engine") != "llamacpp":
+        return False, "the PyTorch engine does not attach the memory store"
+    health = server.get("health")
+    if not isinstance(health, dict):
+        return False, "the serving health did not answer, so its memory probe is unknown"
+    if health.get("memory_available") is not True:
+        return False, str(health.get("memory_reason") or "serving reports memory is not available")
+    return True, ""
+
+
 def _max_tokens(body: dict[str, Any]) -> int:
     try:
         return int(body.get("max_tokens") or 1024)
@@ -1569,6 +1816,15 @@ def _chat_prepare(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any
             field="tools",
             action="Start the llama.cpp engine on Serve.",
         )
+    memory, memory_reason = _chat_memory_state(server)
+    if bool(body.get("memory")) and not memory:
+        raise SiteError(
+            409,
+            "memory_unavailable",
+            f"Memory is not available: {memory_reason}",
+            field="memory",
+            action="Leave the memory switch off, or fix the store and restart Serve.",
+        )
     return {
         "content": content,
         "messages": messages,
@@ -1577,6 +1833,8 @@ def _chat_prepare(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any
         "context": context,
         "server": server,
         "tools": tools,
+        "memory": memory,
+        "memory_reason": memory_reason,
     }
 
 
@@ -1676,12 +1934,14 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
     context = prepared["context"]
     server = prepared["server"]
     tools = prepared["tools"]
+    memory_enabled = bool(prepared.get("memory"))
     active = _stream_begin(session_id)
 
     def events() -> Iterable[str]:
         completed = False
         pieces: list[str] = []
         trail: list[dict[str, Any]] = []
+        memory: dict[str, Any] | None = None
         try:
             # The user's turn is kept even if the answer fails or is stopped.
             record["messages"] = messages
@@ -1704,18 +1964,25 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                         yield f"event: tools\ndata: {json.dumps({'steps': value})}\n\n"
                     elif kind == "done":
                         trail = value.get("steps") or trail
+                        memory = value.get("memory") if memory_enabled else None
                         answer = _chat_save(
                             record,
                             messages,
                             str(value.get("answer") or "".join(pieces)),
                             trail=trail,
                             server=server,
+                            memory=memory,
                         )
                         completed = True
                         yield (
                             "event: done\ndata: "
                             + json.dumps(
-                                {"message": answer, "tool_steps": trail, "context": context}
+                                {
+                                    "message": answer,
+                                    "tool_steps": trail,
+                                    "context": context,
+                                    "memory": memory or {},
+                                }
                             )
                             + "\n\n"
                         )
@@ -1742,26 +2009,32 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                 temperature=temperature,
                 stop=active["stop"],
             ):
-                if kind == "token":
+                if kind == "memory":
+                    memory = value if memory_enabled else None
+                elif kind == "token":
                     pieces.append(str(value))
                     yield f"event: token\ndata: {json.dumps({'text': value})}\n\n"
                 elif kind == "stopped":
+                    memory = (value or {}).get("memory") if memory_enabled else None
                     answer = _chat_save(
                         record,
                         messages,
                         "".join(pieces),
                         stopped=True,
                         server=server,
+                        memory=memory,
                     )
                     completed = True
-                    yield f"event: stopped\ndata: {json.dumps({'message': answer, 'context': context})}\n\n"
+                    yield f"event: stopped\ndata: {json.dumps({'message': answer, 'context': context, 'memory': memory or {}})}\n\n"
                     return
                 elif kind == "done":
+                    memory = value.get("memory") if memory_enabled else None
                     answer = _chat_save(
                         record,
                         messages,
                         "".join(pieces),
                         server=server,
+                        memory=memory,
                     )
                     completed = True
                     yield (
@@ -1772,6 +2045,7 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                                 "tool_steps": [],
                                 "context": context,
                                 "usage": value.get("usage") or {},
+                                "memory": memory or {},
                             }
                         )
                         + "\n\n"
@@ -1791,6 +2065,7 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                         trail=trail,
                         stopped=True,
                         server=server,
+                        memory=memory,
                     )
                 except OSError:
                     pass
@@ -1813,18 +2088,55 @@ def chat_stop(session_id: str, request: Request, payload: dict[str, Any] | None 
     """Stop the one live generation for this session, even from a new page."""
 
     _mutation(request)
-    _chat_load(session_id)
+    record = _chat_load(session_id)
+    before = len(record.get("messages") or [])
     with _STREAMS_LOCK:
         row = _ACTIVE_STREAMS.get(session_id)
     if row is None:
         raise SiteError(404, "unknown_stream", "That stream is not running.")
     row["stop"].set()
     finished = bool(row["finished"].wait(15))
+    saved = _chat_load(session_id).get("messages") or []
+    new = saved[before:]
+    clean = bool(
+        new
+        and new[-1].get("role") == "assistant"
+        and not new[-1].get("stopped")
+    )
+    if clean:
+        return {
+            "stopped": False,
+            "stream_id": row["id"],
+            "finished": True,
+            "message": "The reply finished before the stop; it was saved as a normal answer.",
+        }
     return {
         "stopped": True,
         "stream_id": row["id"],
         "finished": finished,
         "message": "The generation is stopped; the partial reply is saved." if finished else "Stop requested; the stream is closing.",
+    }
+
+
+@router.get("/chat/memory")
+def chat_memory_state() -> dict[str, Any]:
+    """Whether this Chat turn may use memory, and the plain reason when not."""
+
+    server = serve_status()
+    store = memory_status()
+    if not server.get("running"):
+        available, reason = False, "no model server is running"
+    else:
+        available, reason = _chat_memory_state(server)
+    return {
+        "available": bool(available),
+        "reason": reason,
+        "path": store.get("path"),
+        "store_available": bool(store.get("available")),
+        "engine": server.get("engine"),
+        "memory_available": (server.get("health") or {}).get("memory_available")
+        if isinstance(server.get("health"), dict)
+        else None,
     }
 
 
@@ -1891,6 +2203,161 @@ def memory_status() -> dict[str, Any]:
     }
 
 
+@router.get("/memory/records")
+def memory_records(
+    q: str = "",
+    limit: int = Query(50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Read-only record list: the ids the page may ask to forget."""
+
+    status = memory_status()
+    if not status.get("available"):
+        code = "memory_corrupt" if status.get("integrity") == "corrupt" else "memory_unavailable"
+        raise SiteError(503, code, str(status.get("message") or "The memory store is not available."))
+    connection = sqlite3.connect(f"file:{_memory_path().as_posix()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        total = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM memory_record WHERE tombstoned = 0 AND status != 'tombstoned'"
+            ).fetchone()[0]
+        )
+        rows = connection.execute(
+            "SELECT r.id, r.kind, r.summary, r.raw_id, r.updated_at, "
+            "substr(r.content, 1, 280) AS preview, "
+            "(SELECT group_concat(rs.raw_id, ', ') FROM record_source rs WHERE rs.record_id = r.id) AS sources "
+            "FROM memory_record r WHERE r.tombstoned = 0 AND r.status != 'tombstoned' "
+            "AND (? = '' OR lower(r.id) LIKE ? OR lower(COALESCE(r.summary, '')) LIKE ? "
+            "OR lower(r.content) LIKE ?) ORDER BY r.updated_at DESC LIMIT ?",
+            (q, f"%{q.lower()}%", f"%{q.lower()}%", f"%{q.lower()}%", limit),
+        ).fetchall()
+    except sqlite3.Error as exc:
+        raise SiteError(503, "memory_corrupt", f"The record list cannot be read: {exc}") from None
+    finally:
+        connection.close()
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["source"] = item.pop("sources") or item.get("raw_id") or "none"
+        items.append(item)
+    return {"items": items, "total": total, "shown": len(items), "note": "Read only; delete needs the exact id typed."}
+
+
+@router.delete("/memory/records/{record_id}")
+def memory_delete(
+    record_id: str,
+    request: Request,
+    payload: dict[str, Any] | None = Body(default=None),
+) -> dict[str, Any]:
+    """Forget one record only after its exact id is typed as confirmation."""
+
+    _mutation(request)
+    confirm = str(_body(payload).get("confirm") or "")
+    if confirm != record_id:
+        raise SiteError(
+            400,
+            "confirm_required",
+            f"Type the exact record id {record_id!r} to confirm. Nothing was deleted.",
+            field="confirm",
+            action="Copy the id from the record row and type it again.",
+        )
+    path = _memory_path()
+    status = memory_status()
+    if not status.get("available"):
+        raise SiteError(503, "memory_unavailable", str(status.get("message") or "The store is not readable."))
+    connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        row = connection.execute(
+            "SELECT id, kind, raw_id, status, tombstoned, "
+            "(SELECT group_concat(raw_id, ', ') FROM record_source WHERE record_id = memory_record.id) AS sources "
+            "FROM memory_record WHERE id = ?",
+            (record_id,),
+        ).fetchone()
+        if row is None or int(row["tombstoned"] or 0) or row["status"] == "tombstoned":
+            raise SiteError(404, "unknown_record", f"No live memory record {record_id!r}.")
+        lexical = int(connection.execute("SELECT COUNT(*) FROM doc WHERE record_id = ?", (record_id,)).fetchone()[0])
+        vectors = int(connection.execute("SELECT COUNT(*) FROM vector_entry WHERE record_id = ?", (record_id,)).fetchone()[0])
+        kind = str(row["kind"])
+        source = str(row["sources"] or row["raw_id"] or "none")
+    finally:
+        connection.close()
+
+    # One write transaction on the store itself. The memory package's
+    # ``forget`` opens with ``open_memory``, which currently replays a schema
+    # for an older store and can fail before the delete; the site must still be
+    # able to remove a record. Keep the same observable rules: tombstone the
+    # row, delete the doc (the FTS trigger removes the lexical arm), and delete
+    # every vector arm for the id.
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        live = connection.execute(
+            "SELECT revision, meta, content_hash FROM memory_record "
+            "WHERE id = ? AND tombstoned = 0 AND status != 'tombstoned'",
+            (record_id,),
+        ).fetchone()
+        if live is None:
+            connection.rollback()
+            raise SiteError(404, "unknown_record", f"No live memory record {record_id!r}.")
+        revision = int(live[0] or 0) + 1
+        try:
+            meta = json.loads(live[1] or "{}")
+            if not isinstance(meta, dict):
+                meta = {}
+        except ValueError:
+            meta = {}
+        meta["tombstone_reason"] = "deleted from the Memory page"
+        timestamp = now_iso()
+        connection.execute("DELETE FROM doc WHERE record_id = ?", (record_id,))
+        connection.execute("DELETE FROM record_signature WHERE record_id = ?", (record_id,))
+        connection.execute("DELETE FROM record_source WHERE record_id = ?", (record_id,))
+        connection.execute("DELETE FROM vector_entry WHERE record_id = ?", (record_id,))
+        connection.execute(
+            "UPDATE memory_record SET content = '', summary = NULL, status = 'tombstoned', "
+            "tombstoned = 1, updated_at = ?, importance = 0.0, revision = ?, meta = ? WHERE id = ?",
+            (timestamp, revision, json.dumps(meta), record_id),
+        )
+        connection.execute(
+            "UPDATE record_revision SET content = NULL, summary = NULL "
+            "WHERE record_id = ? AND revision < ?",
+            (record_id, revision),
+        )
+        connection.execute(
+            "INSERT INTO record_revision(record_id, revision, created_at, content, summary, "
+            "confidence, reason, actor) VALUES (?, ?, ?, NULL, NULL, NULL, ?, 'site')",
+            (record_id, revision, timestamp, "deleted from the Memory page"),
+        )
+        connection.commit()
+        vectors_after = int(
+            connection.execute("SELECT COUNT(*) FROM vector_entry WHERE record_id = ?", (record_id,)).fetchone()[0]
+        )
+        lexical_after = int(
+            connection.execute("SELECT COUNT(*) FROM doc WHERE record_id = ?", (record_id,)).fetchone()[0]
+        )
+    except SiteError:
+        raise
+    except sqlite3.Error as exc:
+        connection.rollback()
+        raise SiteError(
+            503, "memory_delete_failed", f"The record was not deleted: {type(exc).__name__}: {exc}"
+        ) from None
+    finally:
+        connection.close()
+    return {
+        "removed": {
+            "id": record_id,
+            "kind": kind,
+            "source": source,
+            "lexical_rows": lexical,
+            "vector_rows": vectors,
+        },
+        "after": {"lexical_rows": lexical_after, "vector_rows": vectors_after},
+        "indexes_clear": lexical_after == 0 and vectors_after == 0,
+        "message": f"Removed {record_id} ({kind}) from lexical and vector search. Source: {source}.",
+    }
+
+
 @router.get("/memory/graph")
 def memory_graph(
     q: str = "",
@@ -1908,17 +2375,32 @@ def memory_graph(
     connection.row_factory = sqlite3.Row
     try:
         names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if "graph_nodes" not in names:
-            return {"items": [], "total": 0, "note": "The store has no graph_nodes table yet."}
+        if "graph_node" not in names:
+            return {
+                "items": [], "total": 0, "edges": 0,
+                "note": "The store has no graph_node table yet.",
+            }
+        total = int(connection.execute("SELECT COUNT(*) FROM graph_node").fetchone()[0])
+        edge_total = (
+            int(connection.execute("SELECT COUNT(*) FROM graph_edge").fetchone()[0])
+            if "graph_edge" in names
+            else 0
+        )
         rows = connection.execute(
-            "SELECT * FROM graph_nodes WHERE (? = '' OR lower(CAST(id AS TEXT)) LIKE ?) LIMIT ?",
-            (q, f"%{q.lower()}%", limit),
+            "SELECT * FROM graph_node WHERE (? = '' OR lower(CAST(id AS TEXT)) LIKE ? "
+            "OR lower(name) LIKE ? OR lower(type) LIKE ?) ORDER BY name LIMIT ?",
+            (q, f"%{q.lower()}%", f"%{q.lower()}%", f"%{q.lower()}%", limit),
         ).fetchall()
     except sqlite3.Error as exc:
         raise SiteError(503, "memory_corrupt", f"The graph cannot be read: {exc}") from None
     finally:
         connection.close()
-    return {"items": [dict(row) for row in rows], "total": len(rows)}
+    return {
+        "items": [dict(row) for row in rows],
+        "total": total,
+        "edges": edge_total,
+        "note": f"Read from graph_node: {total} nodes and {edge_total} edges in the store.",
+    }
 
 
 @router.get("/memory/graph/{node_id}")
@@ -2294,6 +2776,17 @@ def code_folders() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------- eval
+def _fixed_eval_count() -> int:
+    """The fixed set's real line count; never a hard-coded 300."""
+
+    path = config.PROJECT / "data" / "eval" / "fixed_v2.jsonl"
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            return sum(1 for line in handle if line.strip())
+    except OSError:
+        return 0
+
+
 def _eval_defaults() -> dict[str, Any]:
     models = _model_list()
     servable = next((item for item in models if item.get("servable")), None)
@@ -2330,6 +2823,10 @@ def _eval_defaults() -> dict[str, Any]:
             },
         ],
         "suites": ["fixed", "evalscope"],
+        "fixed": {
+            "path": str(config.PROJECT / "data" / "eval" / "fixed_v2.jsonl"),
+            "items": _fixed_eval_count(),
+        },
         "limits": [100, 500, 1000, 5000],
         "contexts": [4096, 8192, 16384, 32768, 65536, 131072, 256000],
         "server": server,

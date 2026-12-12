@@ -207,17 +207,30 @@ def context_warnings(context: int) -> list[str]:
 
 
 def python_exe() -> str:
-    """The torch-free project venv when it can import the backend, else this one."""
+    """A backend interpreter that also has FastEmbed, so memory is real.
+
+    The project venv is Python 3.15 on this machine and has no FastEmbed.  A
+    serving process started from it can run llama.cpp but must not report a
+    green memory: the store's BGE embedder cannot open.  The S1 venv is Python
+    3.12 with both the backend and FastEmbed; it is the first candidate that
+    satisfies both imports.  When no candidate has both, the fallback is the
+    current interpreter and serving's own probe reports memory false with the
+    real import error.
+    """
 
     global _PYTHON
     if _PYTHON:
         return _PYTHON
     candidates = [
+        Path(os.environ["BUBBA_SERVING_PYTHON"]) if os.environ.get("BUBBA_SERVING_PYTHON") else None,
         PROJECT / ".venv" / "Scripts" / "python.exe",
         PROJECT / ".venv" / "bin" / "python",
+        PROJECT.parent / f"{PROJECT.name}-s1-venv" / "Scripts" / "python.exe",
+        PROJECT.parent / f"{PROJECT.name}-s1-venv" / "bin" / "python",
+        Path(sys.executable),
     ]
     for candidate in candidates:
-        if candidate.is_file() and _can_import(candidate):
+        if candidate is not None and candidate.is_file() and _can_import(candidate):
             _PYTHON = str(candidate)
             return _PYTHON
     _PYTHON = sys.executable
@@ -227,7 +240,11 @@ def python_exe() -> str:
 def _can_import(python: Path) -> bool:
     try:
         done = subprocess.run(
-            [str(python), "-c", "import bubba.serving.llamacpp"],
+            [
+                str(python),
+                "-c",
+                "import bubba.serving.llamacpp; import fastembed",
+            ],
             cwd=str(PROJECT),
             capture_output=True,
             text=True,

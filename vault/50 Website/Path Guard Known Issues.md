@@ -12,14 +12,7 @@ path: TrainWebsite/tests/test_paths_guard.py
 
 ## Current state
 
-The full site run on 2026-12-12 was **718 passed, 14 skipped, 1 failed** in 203.73 s. The one failure is this guard: two fixed drive paths in untracked scripts from another workstream:
-
-| File | Line | Current |
-| --- | ---: | --- |
-| `scripts/measure_mix_lfm3.py` | 15 | Open; the interpreter and the command use a fixed `E:/BubbaAI/...` path |
-| `scripts/measure_serving_speed.py` | 48 | Open; `DEFAULT_OUT` is a fixed `E:/BubbaAIv2-tmp/...` path |
-
-No file edited in the site pass is an offender. The earlier guard failures below are fixed.
+The final site run on 2026-12-12 was **733 passed, 11 skipped, 1 failed**. The one failure is the path guard on four scripts from another owner's measurement work: `scripts/adopt_check.py:17`, `scripts/measure_refusal_arms.py:49`, `scripts/rate_arms.py:12` (all untracked) and `scripts/measure_memory_arms.py:48,54-57` (tracked at HEAD). They name fixed `E:/` and `F:/` paths. This pass did not edit or delete another owner's scripts. The site's own files are clean.
 
 ## Fixed by their owners
 
@@ -32,6 +25,12 @@ No file edited in the site pass is an offender. The earlier guard failures below
 | `scripts/overnight_proof.py` | A fixed `F:/` in a disk-usage fallback. | Fixed by its owner |
 | `scripts/chain_release.py` | Two fixed drive literals; the chain now reads every path from `configs/paths.json`. | Fixed by its owner |
 | `TrainWebsite/trainer/export.py` | A fixed drive path in a docstring. | Fixed by the trainer owner |
+| `scripts/measure_mix_lfm3.py` line 15 | A fixed `E:/BubbaAI/...` interpreter path. | Fixed by its owner before the final run |
+| `scripts/measure_serving_speed.py` line 48 | A fixed `E:/BubbaAIv2-tmp/...` default output. | Fixed by its owner before the final run |
+| `scripts/measure_memory_arms.py` lines 48, 54-57 | Fixed `E:/BubbaAIv2-tmp` and four `F:/bubba-cache/...` GGUF paths. | **Open**; tracked at HEAD, owned by the arm measurement |
+| `scripts/rate_arms.py` line 12 | A fixed `F:/bubba-cache/scratch/rate-arms` example in the docstring. | **Open**; untracked |
+| `scripts/adopt_check.py` line 17 | A fixed `F:/bubba-cache/scratch/rate-arms-20261212` example. | **Open**; untracked |
+| `scripts/measure_refusal_arms.py` line 49 | A fixed `E:/BubbaAIv2-tmp` temp root. | **Open**; untracked |
 
 ## What this pass did
 

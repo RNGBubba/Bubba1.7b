@@ -487,7 +487,7 @@ The website owner moves the Serve page onto this CLI and passes its `/health` th
 1. The site starts the backend's own CLI: `site_llamacpp.command` returns `[python, "-m", "bubba.serving", "--engine", "llamacpp", "--config", <config>, "--max-model-len", <limit>, "--port", <port>]`. It holds no llama-server flags. `TrainWebsite/app/llamacpp.py` remains in the tree but nothing imports it (checked with `rg` on 2026-12-12); it is dead code, not the start path.
 2. The site passes the backend's `/health` through unchanged. This server reports q8_0 key/value cache, one slot and the exact command; the page shows those fields from that body, not an old f16 copy.
 3. The site chooses the interpreter in `site_llamacpp.python_exe`: the project `.venv` when it can import `bubba.serving.llamacpp`, else the site's own interpreter. It then starts the backend CLI above. It no longer uses the trainer's runner for this.
-4. J-space stays in the site and the Python engine. The child cannot capture hidden states, so `--jspace` is refused here. Memory reaches this path from the configured store, but the Chat page still sends `memory:false` and has not been shown rendering `bubba_memory.sourced`; that display remains open for the site owner.
+4. J-space stays in the site and the Python engine. The child cannot capture hidden states, so `--jspace` is refused here. Memory reaches this path from the configured store. The Chat page now sends `memory:true` when the store and this health probe agree, and a browser turn rendered five record ids with the `sourced` badge; the unknown question rendered `unsourced` with `I do not know.`
 
 ## Reproduce
 

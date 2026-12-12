@@ -198,15 +198,33 @@ B.renderToolSteps = function renderToolSteps(steps) {
   return `<div class="tool-steps"><h4>Tool steps</h4>${steps.map((step) => `<div class="tool-step"><div class="spread"><strong class="mono">${B.esc(step.name || 'tool')}</strong><span class="pill">round ${B.esc(step.round || 1)}</span></div><div class="tiny faint">call ${B.esc(step.call_id || 'no id')}</div><pre>arguments: ${B.esc(JSON.stringify(step.arguments || {}, null, 2))}\nresult:\n${B.esc(step.output || '(no result)')}</pre></div>`).join('')}</div>`;
 };
 
+B.chatMemory = { available: false, reason: 'The memory probe has not answered.', path: '' };
+
+B.renderMemoryUsed = function renderMemoryUsed(memory, answer) {
+  const used = (memory && Array.isArray(memory.used)) ? memory.used : [];
+  if (!used.length) {
+    return '<div class="note warn" style="margin-top:8px"><strong>Unsourced.</strong> This answer used no memory record id.</div>';
+  }
+  const text = String(answer || '');
+  const sourced = used.some((record) => record.id && text.includes(record.id));
+  return `<div class="memory-used" style="margin-top:10px;border-top:1px solid var(--line-soft);padding-top:8px">
+    <div class="spread"><span class="small"><strong>Memory records used</strong> (${used.length})</span><span class="pill ${sourced ? 'good' : 'warn'}">${sourced ? 'sourced' : 'unsourced'}</span></div>
+    ${used.map((record) => `<div class="list-item" style="margin-top:6px"><div><strong class="mono">${B.esc(record.id || '')}</strong><small>source: ${B.esc(record.source || 'none')} - kind: ${B.esc(record.kind || 'unknown')}</small></div></div>`).join('')}
+    ${sourced ? '' : '<p class="tiny faint" style="margin:6px 0 0">The answer names none of these record ids, so it is marked unsourced.</p>'}
+  </div>`;
+};
+
 B.pages.chat = async function chatPage() {
-  const [sessions, models, server, memory, toolsState] = await Promise.all([
+  const [sessions, models, server, memory, memoryState, toolsState] = await Promise.all([
     B.api('/chat/sessions?limit=80'),
     B.api('/models'),
     B.safe(() => B.api('/serve/status'), { running: false }),
     B.safe(() => B.api('/memory/status'), { available: false }),
+    B.safe(() => B.api('/chat/memory'), { available: false, reason: 'The memory probe did not answer.', path: '' }),
     B.safe(() => B.api('/chat/tools'), { enabled: false, folder: '', folder_exists: false, engine: null, note: 'Tools are not available.', proved: false }),
   ]);
   B.chatTools = !!toolsState.enabled;
+  B.chatMemory = memoryState;
   const list = sessions.items || [];
   if (!B.chatSession || !list.some((item) => item.id === B.chatSession)) B.chatSession = list[0] ? list[0].id : null;
   const modelList = models.items || [];
@@ -236,13 +254,13 @@ B.pages.chat = async function chatPage() {
       <div class="chat">
         <div class="messages" id="messages"><div class="empty"><strong>${B.chatSession ? 'Loading the transcript...' : 'No messages yet.'}</strong><p>${B.chatSession ? '' : 'Choose New. The model must be running to answer.'}</p></div></div>
         <div class="composer">
-          <div class="messages-note">${memory.available ? 'Memory store is present.' : `Memory store is not present at <code>${B.esc(memory.path || 'store/memory.sqlite3')}</code>; turns cannot use it.`}</div>
+          <div class="messages-note">${memoryState.available ? 'Memory is on: serving can search the real store for this turn.' : `Memory is off. ${B.esc(memoryState.reason || 'Serving did not report a usable memory store.')}`}</div>
           <textarea class="textarea" id="chat-text" placeholder="${server.running ? 'Write a message...' : 'Start the model on Serve first.'}" ${!server.running || !B.chatSession ? 'disabled' : ''}></textarea>
           <div class="row" style="justify-content:space-between">
             <div class="row small">
               <label>Temp <input class="input" id="chat-temp" style="width:64px;padding:4px 6px" type="number" min="0" max="2" step="0.1" value="0.7"></label>
               <label>Max tokens <input class="input" id="chat-max" style="width:84px;padding:4px 6px" type="number" min="1" max="256000" step="1" value="1024"></label>
-              <label class="row"><input id="chat-memory" type="checkbox" disabled> use memory</label>
+              <label class="row"><input id="chat-memory" type="checkbox" ${memoryState.available ? 'checked' : 'disabled'}> use memory</label>
             </div>
             <div class="row"><button class="btn small" type="button" data-chat-stop disabled>Stop</button><button class="btn primary" type="button" data-chat-send ${!server.running || !B.chatSession ? 'disabled' : ''}>Send</button></div>
           </div>
@@ -273,7 +291,7 @@ B.pages.chat = async function chatPage() {
   const session = await B.api('/chat/sessions/' + encodeURIComponent(B.chatSession));
   B.chatState.session = session;
   const messages = session.messages || [];
-  B.$('#messages').innerHTML = messages.length ? messages.map((message) => `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span><div class="body">${B.esc(message.content || '')}</div>${message.stopped ? `<div class="note warn" style="margin-top:8px">Stopped${message.stop_reason ? ': ' + B.esc(message.stop_reason) : ''}. The partial reply was kept.</div>` : ''}${message.role === 'assistant' ? B.renderToolSteps(message.tool_steps) : ''}</div>`).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
+  B.$('#messages').innerHTML = messages.length ? messages.map((message) => `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span><div class="body">${B.esc(message.content || '')}</div>${message.stopped ? `<div class="note warn" style="margin-top:8px">Stopped${message.stop_reason ? ': ' + B.esc(message.stop_reason) : ''}. The partial reply was kept.</div>` : ''}${message.role === 'assistant' ? B.renderToolSteps(message.tool_steps) + B.renderMemoryUsed(message.memory, message.content) : ''}</div>`).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
   const box = B.$('#messages');
   box.scrollTop = box.scrollHeight;
   // A reload is a new page but not a new server stream.  If one is still
@@ -298,7 +316,7 @@ B.pages.chat = async function chatPage() {
       const response = await fetch(`/api/v2/chat/sessions/${encodeURIComponent(B.chatSession)}/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-TrainWebsite': '1' },
-        body: JSON.stringify({ content, model_id: (B.chatState.server || {}).model_id || null, temperature: Number(B.$('#chat-temp').value), max_tokens: Number(B.$('#chat-max').value), memory: false, tools: !!B.chatTools }),
+        body: JSON.stringify({ content, model_id: (B.chatState.server || {}).model_id || null, temperature: Number(B.$('#chat-temp').value), max_tokens: Number(B.$('#chat-max').value), memory: !!(B.chatMemory && B.chatMemory.available && (!B.$('#chat-memory') || B.$('#chat-memory').checked)), tools: !!B.chatTools }),
         signal: B.chatState.abort.signal,
       });
       if (!response.ok) {
@@ -519,18 +537,51 @@ function diffText(before, after) {
 }
 
 // --------------------------------------------------------------------- Memory
+B.memoryPendingDelete = '';
+B.memoryLastDelete = null;
+
 B.pages.memory = async function memoryPage() {
-  const status = await B.api('/memory/status');
-  let graph = null;
-  if (status.available) graph = await B.safe(() => B.api('/memory/graph?limit=50'), null);
+  const [status, graph, records] = await Promise.all([
+    B.api('/memory/status'),
+    B.safe(() => B.api('/memory/graph?limit=200'), null),
+    B.safe(() => B.api('/memory/records?limit=50'), { items: [], total: 0, note: 'The record list did not answer.' }),
+  ]);
   const root = B.$('#app');
+  const last = B.memoryLastDelete;
   root.innerHTML = `
+    ${last ? `<div class="note" style="margin-bottom:14px"><strong>Removed.</strong> ${B.esc(last.message || '')}</div>` : ''}
     <div class="grid two">
-      <article class="card"><div class="spread"><h3>Store</h3>${status.available ? '<span class="pill good">available</span>' : '<span class="pill warn">not usable</span>'}</div><div class="kv" style="margin-top:12px"><dt>Path</dt><dd class="mono small">${B.esc(status.path)}</dd><dt>Integrity</dt><dd>${B.esc(status.integrity)}</dd><dt>Tables</dt><dd>${Object.keys(status.tables || {}).length ? Object.entries(status.tables).map(([name, count]) => `${B.esc(name)} (${count})`).join(', ') : 'none read'}</dd></div>${status.message ? `<div class="note warn" style="margin-top:12px">${B.esc(status.message)}</div>` : ''}</article>
-      <article class="card"><div class="spread"><h3>Graph</h3><span class="pill">read only</span></div>${graph ? (graph.items && graph.items.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Node</th><th>Type</th></tr></thead><tbody>${graph.items.map((node) => `<tr><td class="mono">${B.esc(node.id || node.name || '')}</td><td>${B.esc(node.type || node.kind || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p style="margin-top:10px">The store is readable and the graph is empty. This page shows no invented node.</p>') : `<p style="margin-top:10px">The graph is not read while the store is unavailable. The expected path is above.</p>`}</article>
+      <article class="card"><div class="spread"><h3>Store</h3>${status.available ? '<span class="pill good">available</span>' : '<span class="pill warn">not usable</span>'}</div><div class="kv" style="margin-top:12px"><dt>Path</dt><dd class="mono small">${B.esc(status.path)}</dd><dt>Integrity</dt><dd>${B.esc(status.integrity)}</dd><dt>Records</dt><dd>${B.num(records.total)} live</dd><dt>Tables</dt><dd>${Object.keys(status.tables || {}).length ? Object.entries(status.tables).map(([name, count]) => `${B.esc(name)} (${count})`).join(', ') : 'none read'}</dd></div>${status.message ? `<div class="note warn" style="margin-top:12px">${B.esc(status.message)}</div>` : ''}</article>
+      <article class="card"><div class="spread"><h3>Graph</h3><span class="pill">read only</span></div>${graph ? `<div class="badge-row" style="margin-top:12px"><span class="pill good">${B.num(graph.total)} nodes</span><span class="pill">${B.num(graph.edges)} edges</span></div><p class="small faint" style="margin-top:8px">${B.esc(graph.note || 'Read from graph_node.')}</p>${graph.items && graph.items.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Node</th><th>Type</th><th>Name</th></tr></thead><tbody>${graph.items.slice(0, 200).map((node) => `<tr><td class="mono">${B.esc(node.id || '')}</td><td>${B.esc(node.type || '')}</td><td>${B.esc(node.name || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p style="margin-top:10px">The store is readable and graph_node is empty. This page shows no invented node.</p>'}` : `<p style="margin-top:10px">The graph is not read while the store is unavailable. The expected path is above.</p>`}</article>
     </div>
+    <section class="section"><div class="section-head"><div><h2>Records</h2><p>The ids and sources in the store. Delete needs the exact id typed.</p></div><span class="pill">${records.items.length} shown of ${records.total}</span></div>
+      ${records.items.length ? `<div class="table-wrap"><table><thead><tr><th>Id</th><th>Kind</th><th>Source</th><th>Preview</th><th></th></tr></thead><tbody>${records.items.map((record) => `<tr><td class="mono">${B.esc(record.id)}</td><td>${B.esc(record.kind)}</td><td class="mono small">${B.esc(record.source)}</td><td class="small">${B.esc(record.summary || record.preview || '')}</td><td><button class="btn small" type="button" data-memory-delete="${B.esc(record.id)}">Choose delete</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>No live record.</strong><p>The store is readable and returned no reusable rows.</p></div>'}
+      <div class="card" style="margin-top:14px"><h3>Delete one record</h3><p class="small">This removes the record from lexical and vector search in one transaction. It is never one click.</p><div class="form-grid" style="margin-top:10px"><div class="field wide"><label for="memory-delete-id">Record id</label><input class="input mono" id="memory-delete-id" readonly value="${B.esc(B.memoryPendingDelete)}"></div><div class="field wide"><label for="memory-confirm">Type that exact id</label><input class="input mono" id="memory-confirm" autocomplete="off" placeholder="Type the id shown above"></div></div><div class="row" style="margin-top:10px"><button class="btn danger" type="button" data-memory-delete-confirm ${B.memoryPendingDelete ? '' : 'disabled'}>Delete record</button><span class="small faint">Nothing is deleted until the typed id matches.</span></div><div id="memory-delete-result" style="margin-top:10px"></div></div>
+    </section>
     <section class="section"><div class="section-head"><div><h2>What is not built</h2><p>Honest open features, not fake buttons.</p></div></div><div class="grid three"><article class="card"><h3>J-Space capture</h3><p>Not built in this pass. A capture would need the card and a saved readout; no button pretends it ran.</p></article><article class="card"><h3>Graph RAG trace</h3><p>Not built in this pass. The trace reader and cancel route are open; the page does not invent a trace.</p></article><article class="card"><h3>Memory snapshot</h3><p>Not built in this pass. The store is read directly and no backup is written by this page.</p></article></div></section>
-    <section class="section"><div class="card"><h3>Rules this page keeps</h3><p>An integrity check runs before a read. A missing or corrupt store is reported with its path and no rows. A fact is never invented to fill a table.</p></div></section>`;
+    <section class="section"><div class="card"><h3>Rules this page keeps</h3><p>An integrity check runs before a read. A missing or corrupt store is reported with its path and no rows. A fact is never invented to fill a table. The graph reader reads <code>graph_node</code> and <code>graph_edge</code>, the tables the store has.</p></div></section>`;
+  B.$$('[data-memory-delete]', root).forEach((button) => button.addEventListener('click', () => {
+    B.memoryPendingDelete = button.dataset.memoryDelete; B.memoryLastDelete = null;
+    const input = B.$('#memory-delete-id'); if (input) input.value = B.memoryPendingDelete;
+    const confirm = B.$('#memory-confirm'); if (confirm) { confirm.value = ''; confirm.focus(); }
+    const go = B.$('[data-memory-delete-confirm]'); if (go) go.disabled = false;
+  }));
+  B.$('[data-memory-delete-confirm]')?.addEventListener('click', async () => {
+    const id = B.memoryPendingDelete;
+    const typed = (B.$('#memory-confirm')?.value || '').trim();
+    const box = B.$('#memory-delete-result');
+    if (!id) return;
+    if (typed !== id) {
+      if (box) box.innerHTML = '<div class="note warn">The typed id does not match. Nothing was deleted.</div>';
+      return;
+    }
+    try {
+      const result = await B.api('/memory/records/' + encodeURIComponent(id), { method: 'DELETE', body: JSON.stringify({ confirm: typed }) });
+      B.memoryLastDelete = result; B.memoryPendingDelete = '';
+      B.toast(result.message || 'Record removed.');
+      await B.pages.memory();
+    } catch (error) { if (box) box.innerHTML = B.errorHtml(error); }
+  });
 };
 
 // ----------------------------------------------------------------------- Eval
@@ -550,14 +601,14 @@ B.pages.eval = async function evalPage() {
   B.evalModel = selected;
   const root = B.$('#app');
   root.innerHTML = `
-    <div class="spread" style="margin-bottom:18px"><div class="badge-row"><span class="pill ${defaults.server && defaults.server.running ? 'good' : 'warn'}">${defaults.server && defaults.server.running ? 'server running' : 'server required'}</span><span class="pill">${jobs.items.length} eval jobs</span><span class="pill">${dashboard.running ? 'dashboard running' : 'dashboard stopped'}</span></div><button class="btn small" type="button" data-eval-refresh>Refresh</button></div>
+    <div class="spread" style="margin-bottom:18px"><div class="badge-row"><span class="pill ${defaults.server && defaults.server.running ? 'good' : 'warn'}">${defaults.server && defaults.server.running ? 'server running' : 'server required'}</span><span class="pill">${jobs.items.length} eval jobs</span><span class="pill">${dashboard.running ? 'dashboard running' : 'dashboard stopped'}</span><span class="pill">fixed set: ${B.num((defaults.fixed || {}).items || 0)} items</span><span class="pill">transport: ${B.esc(transport)}</span></div><button class="btn small" type="button" data-eval-refresh>Refresh</button></div>
     <div class="grid two">
       <article class="card"><div class="spread"><h3>Plan an eval</h3><span class="pill">one form</span></div><form id="eval-form" class="stack" style="margin-top:14px">
         <div class="form-grid"><div class="field"><label for="eval-transport">Transport</label><select class="select" id="eval-transport">${transports.length ? transports.map((item) => `<option value="${B.esc(item.id)}" ${item.id === transport ? 'selected' : ''}>${B.esc(item.label)}${item.ready ? '' : ' - not ready'}</option>`).join('') : '<option value="pytorch">PyTorch</option>'}</select><span class="hint">GGUF is the llama.cpp server we serve. PyTorch is the development engine.</span></div><div class="field wide"><label for="eval-model">Model</label><select class="select" id="eval-model">${modelsFor.length ? modelsFor.map((model) => `<option value="${B.esc(model.id)}" ${model.id === selected ? 'selected' : ''}>${B.esc(model.display_name)} - ${B.esc(model.status || (model.usable ? 'ready' : 'not ready'))}</option>`).join('') : '<option>No model</option>'}</select></div>
-        <div class="field"><label for="eval-suite">Suite</label><select class="select" id="eval-suite"><option value="fixed">Fixed set</option><option value="evalscope">EvalScope</option></select></div><div class="field"><label for="eval-limit">Limit</label><input class="input" id="eval-limit" type="number" min="1" value="100"></div>
+        <div class="field"><label for="eval-suite">Suite</label><select class="select" id="eval-suite"><option value="fixed">Fixed set (${B.num((defaults.fixed || {}).items || 0)} items)</option><option value="evalscope">EvalScope</option></select></div><div class="field"><label for="eval-limit">Limit</label><input class="input" id="eval-limit" type="number" min="1" value="${(defaults.fixed || {}).items || 100}"><span class="hint">The fixed set has ${B.num((defaults.fixed || {}).items || 0)} items; this is the whole set at that value.</span></div>
         <div class="field"><label for="eval-ctx">Context</label><input class="input" id="eval-ctx" type="number" min="4096" max="256000" value="8192"></div><div class="field"><label for="eval-batch">Batch</label><input class="input" id="eval-batch" type="number" min="1" value="1"></div>
         <div class="field"><label for="eval-seed">Seed</label><input class="input" id="eval-seed" type="number" value="42"></div></div>
-        <div class="note">The eval reuses the running server. It never starts a second model or takes the card from training. Start the chosen transport's model on Serve first.</div>
+        <div class="note">The eval reuses the running server. It never starts a second model or takes the card from training. Start the chosen transport's model on Serve first. ${transport === 'llamacpp' ? 'This is the GGUF llama.cpp transport.' : 'This is the PyTorch transport.'}</div>
         <div class="row"><button class="btn" type="button" data-eval-preview>Preview</button><button class="btn primary" type="submit" ${!modelsFor.length ? 'disabled' : ''}>Start eval</button></div>
         <div id="eval-preview"></div>
       </form></article>
