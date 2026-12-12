@@ -39,6 +39,9 @@ class MemoryConfig:
     # An automatic session with no record activity for this long is closed on a
     # pass, so its working memory can be promoted (ML-19). 0 disables it.
     session_idle_seconds: int = 3600
+    # A current procedure not used for this many days is stale. 0 disables the
+    # time rule; an outcome change marks it stale immediately.
+    procedure_stale_days: int = 90
 
     @classmethod
     def from_paths(
@@ -72,6 +75,7 @@ class MemoryConfig:
             db_path=store / "memory.sqlite3",
             embedder=str(settings.get("embedder") or ""),
             fusion=str(settings.get("fusion") or "safe"),
+            procedure_stale_days=int(settings.get("procedure_stale_days") or 90),
         )
 
     def ensure(self) -> None:

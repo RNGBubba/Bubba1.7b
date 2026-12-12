@@ -20,7 +20,7 @@ from ...config import ProjectPaths
 from .api import MemoryFabric
 from .config import MemoryConfig
 from .embeddings import BgeEmbedder, embed_documents
-from .real_corpus import RealChunk, iter_real_chunks
+from .real_corpus import CHUNK_CHARS, OVERLAP, RealChunk, iter_real_chunks
 
 BGE = "bge-small-en-v1.5"
 BATCH_SIZE = 32
@@ -74,6 +74,10 @@ def ingest_chunks(
     *,
     limit: int = 10_000,
     batch_size: int = BATCH_SIZE,
+    chunk_chars: int = CHUNK_CHARS,
+    overlap: int = OVERLAP,
+    keep_heading: bool = True,
+    required: bool = True,
 ) -> dict[str, Any]:
     """Write up to ``limit`` unique chunks and return measured facts."""
 
@@ -113,7 +117,7 @@ def ingest_chunks(
     finally:
         fabric.close()
     elapsed = time.perf_counter() - started
-    if written < limit:
+    if required and written < limit:
         raise RuntimeError(
             f"only {written} unique chunks were available; {limit} were requested"
         )
@@ -131,8 +135,9 @@ def ingest_chunks(
         "beyond_cap": 0,
         "store_bytes": store_bytes(config.store),
         "ingest_seconds": round(elapsed, 3),
-        "chunk_chars": 96,
-        "chunk_overlap": 16,
+        "chunk_chars": int(chunk_chars),
+        "chunk_overlap": int(overlap),
+        "keep_heading": bool(keep_heading),
         "source_files": len(source_paths),
     }
 
@@ -172,18 +177,43 @@ def build_store(
     store: Path | None = None,
     config_name: str = "memory-real.json",
     clear: bool = True,
+    chunk_chars: int = CHUNK_CHARS,
+    overlap: int = OVERLAP,
+    keep_heading: bool = True,
+    required: bool = True,
+    corpus_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Build a real store from scratch and return its manifest facts."""
+    """Build a real store from scratch and return its manifest facts.
+
+    ``corpus_root`` can point at a frozen copy of the source tree while
+    ``root`` still supplies the project config and guard paths. This is how
+    the chunk arms read one fixed corpus.
+    """
 
     root = Path(root).resolve()
+    corpus = Path(corpus_root).resolve() if corpus_root is not None else root
     if store is None:
         config = real_config(root)
     else:
         config = _config_for(root, store)
     if clear and config.store.exists():
         shutil.rmtree(config.store)
-    chunks = iter_real_chunks(root, dedupe=False)
-    result = ingest_chunks(config, chunks, limit=limit)
+    chunks = iter_real_chunks(
+        corpus,
+        dedupe=False,
+        chunk_chars=chunk_chars,
+        overlap=overlap,
+        keep_heading=keep_heading,
+    )
+    result = ingest_chunks(
+        config,
+        chunks,
+        limit=limit,
+        chunk_chars=chunk_chars,
+        overlap=overlap,
+        keep_heading=keep_heading,
+        required=required,
+    )
     result["config_name"] = config_name
     result["chunks_source"] = "vault, README, repo docs, code comments, plans, reports, toolbox"
     return result

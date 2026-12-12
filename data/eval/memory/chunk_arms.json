@@ -1,0 +1,1835 @@
+{
+  "ok": true,
+  "arms": {
+    "96-16": {
+      "arm": "96-16",
+      "chunk_chars": 96,
+      "chunk_overlap": 16,
+      "keep_heading": true,
+      "candidate_chunks": 13504,
+      "unique_chunks": 13481,
+      "records": 13481,
+      "bge_rows": 13481,
+      "store_bytes": 71992909,
+      "ingest_seconds": 717.615,
+      "source_files": 381,
+      "corpus_sha256": "e6793f9a7e88809922b480e5fbf327e1fdff0adbff7200fd23a3e2da1c78bf1b",
+      "store": "E:\\BubbaAIv2\\.cache\\chunk-arms\\96-16",
+      "load_seconds": 4.82,
+      "overall": {
+        "questions": 40,
+        "recall_at_5": 0.675,
+        "recall_at_20": 0.775,
+        "mrr": 0.5102
+      },
+      "same_words": {
+        "questions": 20,
+        "recall_at_5": 0.9,
+        "recall_at_20": 0.95,
+        "mrr": 0.6905
+      },
+      "different_words": {
+        "questions": 20,
+        "recall_at_5": 0.45,
+        "recall_at_20": 0.6,
+        "mrr": 0.3299
+      },
+      "questions": [
+        {
+          "id": "real-same-01",
+          "split": "same_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-same-02",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-03",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-04",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-05",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-06",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-07",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-08",
+          "split": "same_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-same-09",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-10",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-11",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-12",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-13",
+          "split": "same_words",
+          "first_relevant_rank": 7,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.1429
+        },
+        {
+          "id": "real-same-14",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-15",
+          "split": "same_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-same-16",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-17",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-18",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-19",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-20",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-21",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-22",
+          "split": "different_words",
+          "first_relevant_rank": 13,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.0769
+        },
+        {
+          "id": "real-diff-23",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-24",
+          "split": "different_words",
+          "first_relevant_rank": 4,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.25
+        },
+        {
+          "id": "real-diff-25",
+          "split": "different_words",
+          "first_relevant_rank": 9,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.1111
+        },
+        {
+          "id": "real-diff-26",
+          "split": "different_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-diff-27",
+          "split": "different_words",
+          "first_relevant_rank": 13,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.0769
+        },
+        {
+          "id": "real-diff-28",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-29",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-30",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-31",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-32",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-33",
+          "split": "different_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-diff-34",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-35",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-36",
+          "split": "different_words",
+          "first_relevant_rank": 4,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.25
+        },
+        {
+          "id": "real-diff-37",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-38",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-39",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-40",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        }
+      ]
+    },
+    "256-32": {
+      "arm": "256-32",
+      "chunk_chars": 256,
+      "chunk_overlap": 32,
+      "keep_heading": true,
+      "candidate_chunks": 6116,
+      "unique_chunks": 6103,
+      "records": 6103,
+      "bge_rows": 6103,
+      "store_bytes": 34933325,
+      "ingest_seconds": 505.94,
+      "source_files": 381,
+      "corpus_sha256": "e6793f9a7e88809922b480e5fbf327e1fdff0adbff7200fd23a3e2da1c78bf1b",
+      "store": "E:\\BubbaAIv2\\.cache\\chunk-arms\\256-32",
+      "load_seconds": 2.561,
+      "overall": {
+        "questions": 40,
+        "recall_at_5": 0.75,
+        "recall_at_20": 0.775,
+        "mrr": 0.4627
+      },
+      "same_words": {
+        "questions": 20,
+        "recall_at_5": 0.95,
+        "recall_at_20": 0.95,
+        "mrr": 0.5875
+      },
+      "different_words": {
+        "questions": 20,
+        "recall_at_5": 0.55,
+        "recall_at_20": 0.6,
+        "mrr": 0.338
+      },
+      "questions": [
+        {
+          "id": "real-same-01",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-02",
+          "split": "same_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-same-03",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-04",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-05",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-06",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-07",
+          "split": "same_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-same-08",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-09",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-10",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-11",
+          "split": "same_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-same-12",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-13",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-14",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-15",
+          "split": "same_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-same-16",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-17",
+          "split": "same_words",
+          "first_relevant_rank": 4,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.25
+        },
+        {
+          "id": "real-same-18",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-19",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-20",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-21",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-22",
+          "split": "different_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-diff-23",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-24",
+          "split": "different_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-diff-25",
+          "split": "different_words",
+          "first_relevant_rank": 7,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.1429
+        },
+        {
+          "id": "real-diff-26",
+          "split": "different_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-diff-27",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-28",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-29",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-30",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-31",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-32",
+          "split": "different_words",
+          "first_relevant_rank": 5,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.2
+        },
+        {
+          "id": "real-diff-33",
+          "split": "different_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-diff-34",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-35",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-36",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-37",
+          "split": "different_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-diff-38",
+          "split": "different_words",
+          "first_relevant_rank": 4,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.25
+        },
+        {
+          "id": "real-diff-39",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-40",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        }
+      ]
+    },
+    "512-64": {
+      "arm": "512-64",
+      "chunk_chars": 512,
+      "chunk_overlap": 64,
+      "keep_heading": true,
+      "candidate_chunks": 4096,
+      "unique_chunks": 4083,
+      "records": 4083,
+      "bge_rows": 4083,
+      "store_bytes": 24814157,
+      "ingest_seconds": 478.53,
+      "source_files": 381,
+      "corpus_sha256": "e6793f9a7e88809922b480e5fbf327e1fdff0adbff7200fd23a3e2da1c78bf1b",
+      "store": "E:\\BubbaAIv2\\.cache\\chunk-arms\\512-64",
+      "load_seconds": 2.631,
+      "overall": {
+        "questions": 40,
+        "recall_at_5": 0.65,
+        "recall_at_20": 0.8,
+        "mrr": 0.4833
+      },
+      "same_words": {
+        "questions": 20,
+        "recall_at_5": 0.8,
+        "recall_at_20": 0.9,
+        "mrr": 0.5609
+      },
+      "different_words": {
+        "questions": 20,
+        "recall_at_5": 0.5,
+        "recall_at_20": 0.7,
+        "mrr": 0.4058
+      },
+      "questions": [
+        {
+          "id": "real-same-01",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-02",
+          "split": "same_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-same-03",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-04",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-05",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-06",
+          "split": "same_words",
+          "first_relevant_rank": 5,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.2
+        },
+        {
+          "id": "real-same-07",
+          "split": "same_words",
+          "first_relevant_rank": 7,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.1429
+        },
+        {
+          "id": "real-same-08",
+          "split": "same_words",
+          "first_relevant_rank": 4,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.25
+        },
+        {
+          "id": "real-same-09",
+          "split": "same_words",
+          "first_relevant_rank": 11,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.0909
+        },
+        {
+          "id": "real-same-10",
+          "split": "same_words",
+          "first_relevant_rank": 5,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.2
+        },
+        {
+          "id": "real-same-11",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-12",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-13",
+          "split": "same_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-same-14",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-15",
+          "split": "same_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-same-16",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-17",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-18",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-19",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-20",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-21",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-22",
+          "split": "different_words",
+          "first_relevant_rank": 16,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.0625
+        },
+        {
+          "id": "real-diff-23",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-24",
+          "split": "different_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-diff-25",
+          "split": "different_words",
+          "first_relevant_rank": 8,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.125
+        },
+        {
+          "id": "real-diff-26",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-27",
+          "split": "different_words",
+          "first_relevant_rank": 19,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.0526
+        },
+        {
+          "id": "real-diff-28",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-29",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-30",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-31",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-32",
+          "split": "different_words",
+          "first_relevant_rank": 4,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.25
+        },
+        {
+          "id": "real-diff-33",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-34",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-35",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-36",
+          "split": "different_words",
+          "first_relevant_rank": 8,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.125
+        },
+        {
+          "id": "real-diff-37",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-38",
+          "split": "different_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-diff-39",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-40",
+          "split": "different_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        }
+      ]
+    },
+    "256-32-no-heading": {
+      "arm": "256-32-no-heading",
+      "chunk_chars": 256,
+      "chunk_overlap": 32,
+      "keep_heading": false,
+      "candidate_chunks": 6116,
+      "unique_chunks": 6103,
+      "records": 6103,
+      "bge_rows": 6103,
+      "store_bytes": 34040397,
+      "ingest_seconds": 382.456,
+      "source_files": 381,
+      "corpus_sha256": "e6793f9a7e88809922b480e5fbf327e1fdff0adbff7200fd23a3e2da1c78bf1b",
+      "store": "E:\\BubbaAIv2\\.cache\\chunk-arms\\256-32-no-heading",
+      "load_seconds": 2.042,
+      "overall": {
+        "questions": 40,
+        "recall_at_5": 0.45,
+        "recall_at_20": 0.7,
+        "mrr": 0.2968
+      },
+      "same_words": {
+        "questions": 20,
+        "recall_at_5": 0.35,
+        "recall_at_20": 0.7,
+        "mrr": 0.2422
+      },
+      "different_words": {
+        "questions": 20,
+        "recall_at_5": 0.55,
+        "recall_at_20": 0.7,
+        "mrr": 0.3513
+      },
+      "questions": [
+        {
+          "id": "real-same-01",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-02",
+          "split": "same_words",
+          "first_relevant_rank": 11,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.0909
+        },
+        {
+          "id": "real-same-03",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-same-04",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-05",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-06",
+          "split": "same_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-same-07",
+          "split": "same_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-same-08",
+          "split": "same_words",
+          "first_relevant_rank": 10,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.1
+        },
+        {
+          "id": "real-same-09",
+          "split": "same_words",
+          "first_relevant_rank": 8,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.125
+        },
+        {
+          "id": "real-same-10",
+          "split": "same_words",
+          "first_relevant_rank": 15,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.0667
+        },
+        {
+          "id": "real-same-11",
+          "split": "same_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-same-12",
+          "split": "same_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-same-13",
+          "split": "same_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-same-14",
+          "split": "same_words",
+          "first_relevant_rank": 5,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.2
+        },
+        {
+          "id": "real-same-15",
+          "split": "same_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-same-16",
+          "split": "same_words",
+          "first_relevant_rank": 7,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.1429
+        },
+        {
+          "id": "real-same-17",
+          "split": "same_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-same-18",
+          "split": "same_words",
+          "first_relevant_rank": 19,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.0526
+        },
+        {
+          "id": "real-same-19",
+          "split": "same_words",
+          "first_relevant_rank": 15,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.0667
+        },
+        {
+          "id": "real-same-20",
+          "split": "same_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-21",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-22",
+          "split": "different_words",
+          "first_relevant_rank": 4,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.25
+        },
+        {
+          "id": "real-diff-23",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-24",
+          "split": "different_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-diff-25",
+          "split": "different_words",
+          "first_relevant_rank": 4,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.25
+        },
+        {
+          "id": "real-diff-26",
+          "split": "different_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-diff-27",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-28",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-29",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-30",
+          "split": "different_words",
+          "first_relevant_rank": 2,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.5
+        },
+        {
+          "id": "real-diff-31",
+          "split": "different_words",
+          "first_relevant_rank": null,
+          "hit_at_5": false,
+          "hit_at_20": false,
+          "reciprocal_rank": 0.0
+        },
+        {
+          "id": "real-diff-32",
+          "split": "different_words",
+          "first_relevant_rank": 6,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.1667
+        },
+        {
+          "id": "real-diff-33",
+          "split": "different_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-diff-34",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-35",
+          "split": "different_words",
+          "first_relevant_rank": 3,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.3333
+        },
+        {
+          "id": "real-diff-36",
+          "split": "different_words",
+          "first_relevant_rank": 20,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.05
+        },
+        {
+          "id": "real-diff-37",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-38",
+          "split": "different_words",
+          "first_relevant_rank": 7,
+          "hit_at_5": false,
+          "hit_at_20": true,
+          "reciprocal_rank": 0.1429
+        },
+        {
+          "id": "real-diff-39",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        },
+        {
+          "id": "real-diff-40",
+          "split": "different_words",
+          "first_relevant_rank": 1,
+          "hit_at_5": true,
+          "hit_at_20": true,
+          "reciprocal_rank": 1.0
+        }
+      ]
+    }
+  },
+  "adopted": {
+    "arm": "256-32",
+    "chunk_chars": 256,
+    "chunk_overlap": 32,
+    "keep_heading": true,
+    "reason": "different-words R@5 rose and same-words R@5 did not fall",
+    "baseline": "96-16"
+  },
+  "when": "2026-12-12T12:36:31",
+  "questions": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions.json",
+  "corpus": {
+    "root": "E:\\BubbaAIv2\\.cache\\chunk-snapshots\\20261212T075457",
+    "sha256": "e6793f9a7e88809922b480e5fbf327e1fdff0adbff7200fd23a3e2da1c78bf1b",
+    "file_count": 388,
+    "files": [
+      "vault/00 Start Here/00 Start Here.md",
+      "vault/00 Start Here/Decisions Log.md",
+      "vault/00 Start Here/Glossary.md",
+      "vault/00 Start Here/How to Run It.md",
+      "vault/00 Start Here/What This Is.md",
+      "vault/10 Architecture/10 Architecture.md",
+      "vault/10 Architecture/Serving.md",
+      "vault/10 Architecture/The Adapter and Sidecars.md",
+      "vault/10 Architecture/The Base and Its Layers.md",
+      "vault/10 Architecture/The Wrapper.md",
+      "vault/10 Architecture/The llama.cpp Serving Path.md",
+      "vault/20 Trainer/20 Trainer.md",
+      "vault/20 Trainer/Config Keys.md",
+      "vault/20 Trainer/Hardware Budget.md",
+      "vault/20 Trainer/Run Lifecycle.md",
+      "vault/20 Trainer/The Adapter Path.md",
+      "vault/20 Trainer/The Base Cache Defect.md",
+      "vault/20 Trainer/The Training Loop.md",
+      "vault/20 Trainer/Trainer Overview.md",
+      "vault/30 Memory/30 Memory.md",
+      "vault/30 Memory/Facts and Dates.md",
+      "vault/30 Memory/Memory Tiers.md",
+      "vault/30 Memory/Retrieval.md",
+      "vault/30 Memory/S0 Baseline 2026-12-12.md",
+      "vault/30 Memory/S1 Fusion and Embedder 2026-12-12.md",
+      "vault/30 Memory/S2 Paraphrase and Reranker 2026-12-12.md",
+      "vault/30 Memory/S3 Conditional Fusion, Live 49 and Expansion 2026-12-12.md",
+      "vault/30 Memory/S4 Live Writable Store 2026-12-12.md",
+      "vault/30 Memory/S5 Real Content Memory 2026-12-12.md",
+      "vault/30 Memory/S6 Procedural Memory 2026-12-12.md",
+      "vault/30 Memory/S7 Chunk Rule 2026-12-12.md",
+      "vault/30 Memory/Store Layout and Honesty.md",
+      "vault/30 Memory/The Graph.md",
+      "vault/40 Data/40 Data.md",
+      "vault/40 Data/Build Scripts.md",
+      "vault/40 Data/Data Areas and Licences.md",
+      "vault/40 Data/The Mix.md",
+      "vault/50 Website/50 Website.md",
+      "vault/50 Website/Page Audit 2026-12-12.md",
+      "vault/50 Website/Pages and API.md",
+      "vault/50 Website/Pages/Chat.md",
+      "vault/50 Website/Pages/Code.md",
+      "vault/50 Website/Pages/Eval.md",
+      "vault/50 Website/Pages/Memory.md",
+      "vault/50 Website/Pages/Serve.md",
+      "vault/50 Website/Pages/Settings.md",
+      "vault/50 Website/Pages/Start.md",
+      "vault/50 Website/Pages/Train.md",
+      "vault/50 Website/Parity 2026-12-12.md",
+      "vault/50 Website/Path Guard Known Issues.md",
+      "vault/50 Website/Running the Site.md",
+      "vault/50 Website/Site Rebuild Plan.md",
+      "vault/50 Website/Site Rebuild Results 2026-12-12.md",
+      "vault/60 Testing/60 Testing.md",
+      "vault/60 Testing/Gates.md",
+      "vault/60 Testing/Test Run 2026-12-12.md",
+      "vault/60 Testing/Test Suite.md",
+      "vault/70 Operations/70 Operations.md",
+      "vault/70 Operations/Backup and Secrets.md",
+      "vault/70 Operations/Drives and Folders.md",
+      "vault/70 Operations/The Move.md",
+      "vault/80 Release/80 Release.md",
+      "vault/80 Release/Licence.md",
+      "vault/80 Release/Release Plan.md",
+      "vault/90 Log/2026-12-12 Chat Tools and VRAM.md",
+      "vault/90 Log/2026-12-12 Night Plan Proof.md",
+      "vault/90 Log/2026-12-12 Overnight Safety.md",
+      "vault/90 Log/2026-12-12 Release Chain.md",
+      "vault/90 Log/2026-12-12 S0 Memory Baseline.md",
+      "vault/90 Log/2026-12-12 S1 Fusion and Embedder.md",
+      "vault/90 Log/2026-12-12 S2 Paraphrase and Reranker.md",
+      "vault/90 Log/2026-12-12 S3 Conditional Fusion and Live 49.md",
+      "vault/90 Log/2026-12-12 Site Rebuild.md",
+      "vault/90 Log/2026-12-12 The New Home.md",
+      "vault/90 Log/2026-12-12 Trainer Phase 2 Close.md",
+      "vault/90 Log/2026-12-12 Trainer Phase 2.md",
+      "vault/90 Log/90 Log.md",
+      "vault/Templates/Decision Template.md",
+      "vault/Templates/Note Template.md",
+      "vault/Templates/Templates.md",
+      "INVENTORY.md",
+      "README.md",
+      "TrainWebsite/CONTRACT.md",
+      "bubba-ai-the-end-goal-and-the-plan-to-it.md",
+      "plans/bubba-mix-v2.md",
+      "reports/overnight_backups.md",
+      "toolbox/README.md",
+      "toolbox/docs/q7-notes.txt",
+      "toolbox/docs/zz-other.txt",
+      "TrainWebsite/app/__init__.py",
+      "TrainWebsite/app/atomicio.py",
+      "TrainWebsite/app/chat.py",
+      "TrainWebsite/app/chatview.py",
+      "TrainWebsite/app/codeguard.py",
+      "TrainWebsite/app/codetask.py",
+      "TrainWebsite/app/codeview.py",
+      "TrainWebsite/app/config.py",
+      "TrainWebsite/app/datasets.py",
+      "TrainWebsite/app/estimate.py",
+      "TrainWebsite/app/evalpage.py",
+      "TrainWebsite/app/evalscope.py",
+      "TrainWebsite/app/fixed_eval.py",
+      "TrainWebsite/app/history.py",
+      "TrainWebsite/app/internals.py",
+      "TrainWebsite/app/jobs.py",
+      "TrainWebsite/app/llamacpp.py",
+      "TrainWebsite/app/locations.py",
+      "TrainWebsite/app/lockfile.py",
+      "TrainWebsite/app/main.py",
+      "TrainWebsite/app/metrics.py",
+      "TrainWebsite/app/modelnames.py",
+      "TrainWebsite/app/modelnotes.py",
+      "TrainWebsite/app/overview.py",
+      "TrainWebsite/app/runform.py",
+      "TrainWebsite/app/schemas.py",
+      "TrainWebsite/app/serving.py",
+      "TrainWebsite/app/site_api.py",
+      "TrainWebsite/app/site_datasets.py",
+      "TrainWebsite/app/site_jobs.py",
+      "TrainWebsite/app/site_llamacpp.py",
+      "TrainWebsite/app/site_models.py",
+      "TrainWebsite/app/site_standin.py",
+      "TrainWebsite/app/site_store.py",
+      "TrainWebsite/app/site_tools.py",
+      "TrainWebsite/app/snapshots.py",
+      "TrainWebsite/common/__init__.py",
+      "TrainWebsite/common/local_data.py",
+      "TrainWebsite/common/paths.py",
+      "TrainWebsite/common/splits.py",
+      "TrainWebsite/console.py",
+      "TrainWebsite/tests/_lock_holder.py",
+      "TrainWebsite/tests/_status_writer.py",
+      "TrainWebsite/tests/conftest.py",
+      "TrainWebsite/tests/test_atomic_write.py",
+      "TrainWebsite/tests/test_chat_model.py",
+      "TrainWebsite/tests/test_chat_page.py",
+      "TrainWebsite/tests/test_chat_stop.py",
+      "TrainWebsite/tests/test_chat_tools.py",
+      "TrainWebsite/tests/test_chat_view.py",
+      "TrainWebsite/tests/test_code_page.py",
+      "TrainWebsite/tests/test_codeview.py",
+      "TrainWebsite/tests/test_contract.py",
+      "TrainWebsite/tests/test_data_tools.py",
+      "TrainWebsite/tests/test_datasets.py",
+      "TrainWebsite/tests/test_datasets_errors.py",
+      "TrainWebsite/tests/test_estimate.py",
+      "TrainWebsite/tests/test_eval_gguf.py",
+      "TrainWebsite/tests/test_eval_page.py",
+      "TrainWebsite/tests/test_evalscope.py",
+      "TrainWebsite/tests/test_export_base_roots.py",
+      "TrainWebsite/tests/test_export_geometry.py",
+      "TrainWebsite/tests/test_export_log.py",
+      "TrainWebsite/tests/test_fixed_eval.py",
+      "TrainWebsite/tests/test_guards.py",
+      "TrainWebsite/tests/test_internals_api.py",
+      "TrainWebsite/tests/test_internals_cancel.py",
+      "TrainWebsite/tests/test_internals_history_api.py",
+      "TrainWebsite/tests/test_internals_jobs.py",
+      "TrainWebsite/tests/test_internals_jspace_api.py",
+      "TrainWebsite/tests/test_internals_rag_api.py",
+      "TrainWebsite/tests/test_internals_rag_cancel.py",
+      "TrainWebsite/tests/test_internals_rag_trace.py",
+      "TrainWebsite/tests/test_internals_store.py",
+      "TrainWebsite/tests/test_jobs_app.py",
+      "TrainWebsite/tests/test_kv_precision.py",
+      "TrainWebsite/tests/test_llamacpp_engine.py",
+      "TrainWebsite/tests/test_local_datasets.py",
+      "TrainWebsite/tests/test_logits_keep.py",
+      "TrainWebsite/tests/test_merge_loop.py",
+      "TrainWebsite/tests/test_merge_safety.py",
+      "TrainWebsite/tests/test_model_notes.py",
+      "TrainWebsite/tests/test_models.py",
+      "TrainWebsite/tests/test_overview.py",
+      "TrainWebsite/tests/test_paths_guard.py",
+      "TrainWebsite/tests/test_project_graph.py",
+      "TrainWebsite/tests/test_run_form_controls.py",
+      "TrainWebsite/tests/test_runs_delete.py",
+      "TrainWebsite/tests/test_serve_llamacpp.py",
+      "TrainWebsite/tests/test_serving_context.py",
+      "TrainWebsite/tests/test_serving_page.py",
+      "TrainWebsite/tests/test_shared_paths.py",
+      "TrainWebsite/tests/test_site_rebuild.py",
+      "TrainWebsite/tests/test_snapshots.py",
+      "TrainWebsite/tests/test_startup.py",
+      "TrainWebsite/tests/test_status_lock.py",
+      "TrainWebsite/tests/test_theme.py",
+      "TrainWebsite/tests/test_train_guard.py",
+      "TrainWebsite/tests/test_trainer_signals.py",
+      "TrainWebsite/trainer/baseguard.py",
+      "TrainWebsite/trainer/checkbase.py",
+      "TrainWebsite/trainer/compat.py",
+      "TrainWebsite/trainer/data.py",
+      "TrainWebsite/trainer/doctor.py",
+      "TrainWebsite/trainer/export.py",
+      "TrainWebsite/trainer/internals.py",
+      "TrainWebsite/trainer/kvgen.py",
+      "TrainWebsite/trainer/lora.py",
+      "TrainWebsite/trainer/memory_limit.py",
+      "TrainWebsite/trainer/merge_stream.py",
+      "TrainWebsite/trainer/model_profile.py",
+      "TrainWebsite/trainer/nightplan.py",
+      "TrainWebsite/trainer/preflight.py",
+      "TrainWebsite/trainer/preflight_report.py",
+      "TrainWebsite/trainer/pretokenize.py",
+      "TrainWebsite/trainer/rag_trace.py",
+      "TrainWebsite/trainer/recordbase.py",
+      "TrainWebsite/trainer/recover.py",
+      "TrainWebsite/trainer/rollback.py",
+      "TrainWebsite/trainer/runresult.py",
+      "TrainWebsite/trainer/train.py",
+      "bubba/__init__.py",
+      "bubba/__main__.py",
+      "bubba/budgets.py",
+      "bubba/cli.py",
+      "bubba/cognition/__init__.py",
+      "bubba/cognition/cognitive_router.py",
+      "bubba/cognition/compression.py",
+      "bubba/cognition/gnn.py",
+      "bubba/cognition/jspace/__init__.py",
+      "bubba/cognition/jspace/hooks.py",
+      "bubba/cognition/jspace/interventions.py",
+      "bubba/cognition/jspace/jacobian.py",
+      "bubba/cognition/jspace/lens.py",
+      "bubba/cognition/memory/__init__.py",
+      "bubba/cognition/memory/api.py",
+      "bubba/cognition/memory/bench.py",
+      "bubba/cognition/memory/cli.py",
+      "bubba/cognition/memory/config.py",
+      "bubba/cognition/memory/consolidation.py",
+      "bubba/cognition/memory/contradictions.py",
+      "bubba/cognition/memory/daemon.py",
+      "bubba/cognition/memory/db.py",
+      "bubba/cognition/memory/dedupe.py",
+      "bubba/cognition/memory/embeddings.py",
+      "bubba/cognition/memory/graph.py",
+      "bubba/cognition/memory/graphrag.py",
+      "bubba/cognition/memory/guard.py",
+      "bubba/cognition/memory/integrity.py",
+      "bubba/cognition/memory/lexical.py",
+      "bubba/cognition/memory/mcp_server.py",
+      "bubba/cognition/memory/normalize.py",
+      "bubba/cognition/memory/raw_store.py",
+      "bubba/cognition/memory/readiness.py",
+      "bubba/cognition/memory/real_corpus.py",
+      "bubba/cognition/memory/real_store.py",
+      "bubba/cognition/memory/records.py",
+      "bubba/cognition/memory/retrieval.py",
+      "bubba/cognition/memory/vault_mirror.py",
+      "bubba/cognition/runtime.py",
+      "bubba/cognition/workspace.py",
+      "bubba/config.py",
+      "bubba/data_pipeline/__init__.py",
+      "bubba/data_pipeline/__main__.py",
+      "bubba/data_pipeline/pipeline.py",
+      "bubba/evaluation/__init__.py",
+      "bubba/evaluation/harness.py",
+      "bubba/evaluation/memory_eval.py",
+      "bubba/evaluation/memory_s1.py",
+      "bubba/evaluation/memory_s2.py",
+      "bubba/evaluation/memory_s3.py",
+      "bubba/log.py",
+      "bubba/minhash.py",
+      "bubba/modeling/__init__.py",
+      "bubba/modeling/families.py",
+      "bubba/modeling/router.py",
+      "bubba/release_manifest.py",
+      "bubba/serving/__init__.py",
+      "bubba/serving/__main__.py",
+      "bubba/serving/backend.py",
+      "bubba/serving/kv.py",
+      "bubba/serving/llama_lifecycle.py",
+      "bubba/serving/llamacpp.py",
+      "bubba/serving/memory.py",
+      "bubba/serving/names.py",
+      "bubba/serving/prompts.py",
+      "bubba/serving/quant.py",
+      "bubba/serving/safe_gen.py",
+      "bubba/serving/server.py",
+      "bubba/serving/smoke.py",
+      "bubba/serving/stream.py",
+      "bubba/serving/tool_loop.py",
+      "bubba/tokenizer/__init__.py",
+      "bubba/tool_calls.py",
+      "bubba/training/__init__.py",
+      "bubba/training/data.py",
+      "bubba/util.py",
+      "scripts/_bootstrap.py",
+      "scripts/adopt_check.py",
+      "scripts/backup_memory.py",
+      "scripts/backup_workspace.py",
+      "scripts/build_mix_sample.py",
+      "scripts/build_mix_v2.py",
+      "scripts/build_real_memory.py",
+      "scripts/chain_release.py",
+      "scripts/check_eval_set.py",
+      "scripts/eval_memory.py",
+      "scripts/eval_memory_s1.py",
+      "scripts/eval_memory_s2.py",
+      "scripts/eval_memory_s3.py",
+      "scripts/eval_real_memory.py",
+      "scripts/evalscope_bench.py",
+      "scripts/fetch_llama_cpp.py",
+      "scripts/freeze_corpus.py",
+      "scripts/make_eval_set.py",
+      "scripts/measure_chunk_arms.py",
+      "scripts/measure_llamacpp.py",
+      "scripts/measure_memory_arms.py",
+      "scripts/measure_mix.py",
+      "scripts/measure_mix_lfm3.py",
+      "scripts/measure_real_capacity.py",
+      "scripts/measure_refusal_arms.py",
+      "scripts/measure_serving_speed.py",
+      "scripts/night_plan_run.py",
+      "scripts/overnight_kill.py",
+      "scripts/overnight_proof.py",
+      "scripts/proof_harness.py",
+      "scripts/prove_memory_readiness.py",
+      "scripts/prove_memory_restart.py",
+      "scripts/prove_procedure.py",
+      "scripts/prove_procedure_serving.py",
+      "scripts/prove_real_serving.py",
+      "scripts/rate_arms.py",
+      "scripts/reembed_live_bge.py",
+      "scripts/retire_embedder_shard.py",
+      "scripts/run_eval.py",
+      "scripts/run_evaluation.py",
+      "scripts/serve_model.py",
+      "scripts/tool_rows.py",
+      "scripts/verify_memory_write.py",
+      "tests/conftest.py",
+      "tests/serving_helpers.py",
+      "tests/test_api_links.py",
+      "tests/test_backup.py",
+      "tests/test_chain_seams.py",
+      "tests/test_compression.py",
+      "tests/test_data_programme.py",
+      "tests/test_entry_points.py",
+      "tests/test_evaluation.py",
+      "tests/test_gnn.py",
+      "tests/test_graph_lows.py",
+      "tests/test_graph_temporal.py",
+      "tests/test_graphrag.py",
+      "tests/test_jspace_lows.py",
+      "tests/test_logging.py",
+      "tests/test_mcp.py",
+      "tests/test_memory.py",
+      "tests/test_memory_durability.py",
+      "tests/test_memory_eval.py",
+      "tests/test_memory_fusion.py",
+      "tests/test_memory_index.py",
+      "tests/test_memory_integrity.py",
+      "tests/test_memory_lows.py",
+      "tests/test_memory_procedures.py",
+      "tests/test_memory_readiness.py",
+      "tests/test_memory_real_store.py",
+      "tests/test_memory_rows.py",
+      "tests/test_memory_s1.py",
+      "tests/test_memory_s2.py",
+      "tests/test_memory_s3.py",
+      "tests/test_memory_writable.py",
+      "tests/test_night_plan.py",
+      "tests/test_overnight.py",
+      "tests/test_reaudit_fixes.py",
+      "tests/test_run_eval_collapse.py",
+      "tests/test_run_eval_proxy.py",
+      "tests/test_runtime_links.py",
+      "tests/test_secrets_hygiene.py",
+      "tests/test_serving.py",
+      "tests/test_serving_backend.py",
+      "tests/test_serving_bind.py",
+      "tests/test_serving_concurrency.py",
+      "tests/test_serving_kv.py",
+      "tests/test_serving_kv_unit.py",
+      "tests/test_serving_live_store.py",
+      "tests/test_serving_llama_lifecycle.py",
+      "tests/test_serving_llamacpp.py",
+      "tests/test_serving_memory.py",
+      "tests/test_serving_stream.py",
+      "tests/test_serving_stream_backend.py",
+      "tests/test_serving_tool_choice.py",
+      "tests/test_serving_tool_loop.py",
+      "tests/test_serving_truth.py",
+      "tests/test_shard_retire.py",
+      "tests/test_store_guard.py",
+      "tests/test_tokenizer.py",
+      "tests/test_tool_calls.py",
+      "tests/test_trainer_build.py",
+      "tests/test_web_routing.py"
+    ],
+    "snapshot_json": "E:\\BubbaAIv2\\data\\eval\\memory\\corpus_snapshot.json"
+  }
+}

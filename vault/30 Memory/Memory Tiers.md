@@ -29,9 +29,18 @@ Semantic memory is the only tier the graph reads. A note can be edited; a fact c
 
 ## Procedural memory
 
-Name, trigger, steps and success count. Found by exact trigger, not by meaning. It has zero rows today.
+A named procedure has a name, a task, ordered steps, an outcome, a confidence, a source, a last-used time, a use count and a stale mark. A version number and `superseded_by`/`superseded_at` keep the old version with a date. It is built, not planned: on 2026-12-12 the live store has **1 active procedure** (`prc_dc0d3956caa8931c`) and **0 stale** rows.
 
-Zero rows is a state, not a gap in the code: the tables, the reader, the tests and this note exist. The plan requires it as part of the done line, and it is.
+The writer is `MemoryFabric.save_procedure`. It writes a `procedural` memory record and the procedure row in one transaction. The reader runs in the turn path: `MemoryFabric.search` matches a current procedure by normalized trigger or name, prepends its record, and updates `last_used_at` and `use_count`. In the live proof the served answer named the procedure and all five ordered steps; the procedure record was in the prompt as the first record.
+
+Rules:
+
+- **One current row per normalized name.** Casefold and collapsed whitespace are the normalization. The same name and body returns the same row; a changed body creates version 2 and marks version 1 `superseded` with a date. An outcome change also marks the old row stale.
+- **Stale, never current.** A procedure not used for `procedure_stale_days` (90) is marked stale, with `stale_reason`; an outcome change marks the earlier row stale at once. Stale rows are excluded from `current_procedures` and from `search`.
+- **Erase needs confirmation.** `erase_procedure(name, confirm=True)` refuses without the exact bool, then removes every version's record, document, lexical rows and BGE vector and writes a tombstone. It uses the same confirmation rule as `forget`.
+- **The reader is exact, not semantic.** It matches the normalized trigger or the procedure name. A paraphrase that names neither does not find the procedure; the normal record fallback is separate. This is a known limit, not a silent success.
+
+The live writer proof and the served proof are in [[S6 Procedural Memory 2026-12-12]]. The table is `procedure`; the record kind is `procedural`; the erase proof is in `tests/test_memory_procedures.py`.
 
 ## Retention
 
@@ -43,6 +52,6 @@ Zero rows is a state, not a gap in the code: the tables, the reader, the tests a
 
 ## What is not built
 
-- The real embedder. See [[Retrieval]].
-- Facts with all four dates wired through the write path. The columns exist; the writer is the S3 step.
+- A semantic matcher for procedure triggers. The current reader is by name or exact normalized trigger.
+- A background stale scheduler. Staleness is applied by `expire_stale_procedures` on the read/search path; the age threshold is stored in both memory configs.
 - A per-project graph. Today the graph is shared by every project, and the API says so in one line.

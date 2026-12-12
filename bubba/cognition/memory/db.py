@@ -19,7 +19,7 @@ from .guard import assert_not_live_store, guard_enabled
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 # Bump this when a migration is added below.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _migration_1(connection: sqlite3.Connection) -> None:
@@ -28,8 +28,45 @@ def _migration_1(connection: sqlite3.Connection) -> None:
     return None
 
 
+def _migration_2(connection: sqlite3.Connection) -> None:
+    """Add the procedural fields to an existing store in place.
+
+    SQLite cannot add a column with ``IF NOT EXISTS``, so each name is checked
+    against ``PRAGMA table_info``. Every column is additive and has a default.
+    A v1 store with a procedure row keeps the row and gets the new fields.
+    """
+
+    columns = {
+        "task": "TEXT NOT NULL DEFAULT ''",
+        "outcome": "TEXT NOT NULL DEFAULT 'unknown'",
+        "confidence": "REAL NOT NULL DEFAULT 0.5",
+        "record_id": "TEXT",
+        "last_used_at": "TEXT",
+        "use_count": "INTEGER NOT NULL DEFAULT 0",
+        "stale": "INTEGER NOT NULL DEFAULT 0",
+        "stale_reason": "TEXT",
+        "superseded_by": "TEXT",
+        "superseded_at": "TEXT",
+        "created_at": "TEXT NOT NULL DEFAULT ''",
+    }
+    present = {row[1] for row in connection.execute("PRAGMA table_info(procedure)")}
+    for name, definition in columns.items():
+        if name not in present:
+            connection.execute(f"ALTER TABLE procedure ADD COLUMN {name} {definition}")
+    # Old rows had no created_at. The update time is the best available date,
+    # and keeping it prevents an old row from looking infinitely stale.
+    connection.execute(
+        "UPDATE procedure SET created_at = updated_at WHERE created_at = ''"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_procedure_current "
+        "ON procedure(name, stale, superseded_by)"
+    )
+
+
 MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
     1: _migration_1,
+    2: _migration_2,
 }
 
 

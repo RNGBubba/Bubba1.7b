@@ -17,6 +17,10 @@ Retrieval turns a question into a small, sourced pack of evidence under a hard t
 5. **Pack.** Fit the 12 under a token budget, best item last, so the model reads the strongest evidence closest to the question.
 6. **Write back.** One record, and any new fact that has a source.
 
+## Procedures in the turn path
+
+Before the three channels, `MemoryFabric.search` checks the current procedures for a normalized trigger or name match. On a match it prepends the procedure's `procedural` record, so the serving prompt carries `PROCEDURE: <name>` and the ordered `1.`…`n.` steps as the first record. The reader then updates `last_used_at` and `use_count`. Stale or superseded rows are never prepended. This is a name/trigger match, not a meaning match; see [[S6 Procedural Memory 2026-12-12]].
+
 ## The budgets
 
 | Budget | Tokens | Rule |
@@ -59,4 +63,4 @@ S2's 40 no-shared-word paraphrases are the honest test of meaning search. The le
 
 The safe fusion protects every keyword-only top-20 hit. A symmetric protection of the vector-only top 20 was trialled on 2026-12-12 and cost 5.0 recall points at 20, because that channel's top 20 is mostly noise. **Keyword-first is accepted** (2026-12-12): 99.29% against 94.33% (hash) and 90.78% (BGE). The symmetric rule is not built. [[S1 Fusion and Embedder 2026-12-12]] has the trial and the measured cost.
 
-S5 measured retrieval on a different thing: **40 real project questions** against the separate 10,000-record real store. The gold is a file and a full heading, not a record id. Overall **R@5 62.5%, R@20 85.0%, MRR 0.5225**; the 20 questions that reuse document words score **80/95%**, and the 20 paraphrases score **45/75%**. This is the honest split for a store built from 96-character chunks: one heading is many records, and a hit at k is any gold chunk in the top k. The 222-record benchmark numbers above are not comparable to this set. [[S5 Real Content Memory 2026-12-12]] has the table and the misses.
+S5 measured retrieval on a different thing: **40 real project questions** against the separate real store. The gold is a file and a full heading, not a record id. S5's historical 96/16 store scored **R@5 70.0%, R@20 85.0%, MRR 0.5619**; same words **90/95%**, different words **50/75%**. S7 then measured four chunk rules on one frozen source snapshot, the same questions, embedder and ranking, adopted **256/32 with the heading kept**, and rebuilt the store. The rebuilt **6,103**-record store scores **R@5 75.0%, R@20 77.5%, MRR 0.4627**; same words **95/95%**, different words **55/60%**. The gain is in different-word R@5, not R@20. This is the honest split: one heading is many records, and a hit at k is any gold chunk in the top k. The 223-record benchmark numbers above are not comparable to this set. [[S5 Real Content Memory 2026-12-12]] has the historical table; [[S7 Chunk Rule 2026-12-12]] has the four arms and the final store.

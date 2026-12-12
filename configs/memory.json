@@ -1,5 +1,6 @@
 {
   "embedder": "bge-small-en-v1.5",
   "fusion": "vector_first",
+  "procedure_stale_days": 90,
   "note": "The live memory root. BGE is the only live embedder. Vector-first won on 2026-12-12: store R@20 stayed 1.0 and paraphrase R@20 rose from 0.70 (conditional) to 0.775. The store path is always <memory_root>/store, set once by serving-llamacpp.json."
 }

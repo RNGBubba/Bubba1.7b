@@ -199,12 +199,21 @@ def _windows(body: str, size: int = CHUNK_CHARS, overlap: int = OVERLAP) -> Iter
 
 
 def _make_chunk(
-    ordinal: int, path: str, heading: str, body: str
+    ordinal: int,
+    path: str,
+    heading: str,
+    body: str,
+    *,
+    keep_heading: bool = True,
 ) -> RealChunk:
     normalized = normalize_text(body)
     body_hash = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
     label = f"{path}#{heading}"
-    header = f"[source: {path} | heading: {heading}]\n"
+    header = (
+        f"[source: {path} | heading: {heading}]\n"
+        if keep_heading
+        else f"[source: {path}]\n"
+    )
     return RealChunk(
         ordinal=ordinal,
         path=path,
@@ -250,14 +259,29 @@ def _source_files(root: Path) -> list[Path]:
     return sorted(files, key=priority)
 
 
-def iter_real_chunks(root: Path, *, dedupe: bool = True) -> Iterator[RealChunk]:
+def iter_real_chunks(
+    root: Path,
+    *,
+    dedupe: bool = True,
+    chunk_chars: int = CHUNK_CHARS,
+    overlap: int = OVERLAP,
+    keep_heading: bool = True,
+) -> Iterator[RealChunk]:
     """Yield chunks in stable path/heading/offset order.
 
     ``dedupe=False`` yields duplicate bodies so the ingest can count and
-    report them. The default remains the unique stream used by the question
-    and capacity checks.
+    report them. ``chunk_chars`` and ``overlap`` are the measured rule; the
+    defaults are the adopted 96/16 rule. ``keep_heading=False`` drops the
+    heading from the text but keeps it in ``meta()`` so a hit stays traceable
+    and the same gold heading can still be checked.
     """
 
+    size = int(chunk_chars)
+    step_overlap = int(overlap)
+    if size < MIN_CHUNK_CHARS:
+        raise ValueError(f"chunk_chars must be at least {MIN_CHUNK_CHARS}")
+    if step_overlap < 0 or step_overlap >= size:
+        raise ValueError("overlap must be at least 0 and smaller than chunk_chars")
     seen: set[str] = set()
     ordinal = 0
     for path in _source_files(root):
@@ -271,8 +295,14 @@ def iter_real_chunks(root: Path, *, dedupe: bool = True) -> Iterator[RealChunk]:
         else:
             sections = _markdown_sections(text)
         for heading, body in sections:
-            for window in _windows(body):
-                chunk = _make_chunk(ordinal + 1, relative, heading, window)
+            for window in _windows(body, size=size, overlap=step_overlap):
+                chunk = _make_chunk(
+                    ordinal + 1,
+                    relative,
+                    heading,
+                    window,
+                    keep_heading=keep_heading,
+                )
                 if dedupe:
                     if chunk.body_hash in seen:
                         continue
@@ -281,13 +311,54 @@ def iter_real_chunks(root: Path, *, dedupe: bool = True) -> Iterator[RealChunk]:
                 yield chunk
 
 
-def chunk_count(root: Path, limit: int | None = None, *, dedupe: bool = True) -> int:
+def chunk_count(
+    root: Path,
+    limit: int | None = None,
+    *,
+    dedupe: bool = True,
+    chunk_chars: int = CHUNK_CHARS,
+    overlap: int = OVERLAP,
+    keep_heading: bool = True,
+) -> int:
     count = 0
-    for _chunk in iter_real_chunks(root, dedupe=dedupe):
+    for _chunk in iter_real_chunks(
+        root,
+        dedupe=dedupe,
+        chunk_chars=chunk_chars,
+        overlap=overlap,
+        keep_heading=keep_heading,
+    ):
         count += 1
         if limit is not None and count >= limit:
             break
     return count
+
+
+def corpus_digest(root: Path) -> dict[str, object]:
+    """Hash the exact source files used by the real corpus.
+
+    The digest covers the relative path and bytes of every file that
+    ``_source_files`` accepts, so a chunk experiment can prove it read one
+    frozen snapshot rather than a tree another owner was editing.
+    """
+
+    root = Path(root).resolve()
+    digest = hashlib.sha256()
+    files: list[str] = []
+    for path in _source_files(root):
+        relative = path.relative_to(root).as_posix()
+        data = path.read_bytes()
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(data)
+        digest.update(b"\0")
+        files.append(relative)
+    return {
+        "root": str(root),
+        "sha256": digest.hexdigest(),
+        "files": files,
+        "file_count": len(files),
+    }
 
 
 __all__ = [
@@ -297,5 +368,6 @@ __all__ = [
     "OVERLAP",
     "RealChunk",
     "chunk_count",
+    "corpus_digest",
     "iter_real_chunks",
 ]

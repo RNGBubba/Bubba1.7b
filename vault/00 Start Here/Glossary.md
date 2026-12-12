@@ -24,7 +24,7 @@ Every term this project invents or borrows, in plain words, so a new reader can 
 - **J-Space**: the readout tools for looking inside a model: logit lens, one Jacobian row and a steering test.
 - **KV cache**: the stored attention keys and values that make generation fast. Its size grows with the context window.
 - **Merge**: copy an adapter into a full model folder. The adapter is never merged into the released base file.
-- **Procedural memory**: named steps with a trigger and a success count. Found by exact trigger. It has zero rows today; the tables and reader are wired.
+- **Procedural memory**: a named task with ordered steps, outcome, confidence, last-used time and a stale mark. Found by normalized trigger or name in the turn path. The live store has one current procedure and zero stale; see [[S6 Procedural Memory 2026-12-12]].
 - **QLoRA**: 4-bit quantised base plus LoRA adapters. It keeps a 1.7B model inside 12 GB of video memory.
 - **RAG**: retrieval-augmented generation. Find records first, then answer with them.
 - **Run**: one training job, with its own folder, config, metrics and checkpoints.

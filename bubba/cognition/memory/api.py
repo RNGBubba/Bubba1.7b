@@ -19,6 +19,7 @@ import json
 import re
 from collections.abc import Iterable, Sequence
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +54,7 @@ from .integrity import IntegrityService
 from .lexical import LexicalIndex
 from .raw_store import RawStore
 from .records import KINDS, RecordStore
-from .retrieval import EvidenceItem, EvidencePack, Retriever, render_evidence_pack
+from .retrieval import EvidenceItem, EvidencePack, Hit, Retriever, render_evidence_pack
 from .vault_mirror import VaultMirror
 
 VERSION = "0.1.0"
@@ -455,7 +456,56 @@ class MemoryFabric:
     def search(
         self, query: str, limit: int = 20, kinds: Iterable[str] | None = None
     ) -> list[dict[str, Any]]:
-        return [hit.to_dict() for hit in self.retriever.search(query, limit=limit, kinds=kinds)]
+        """Hybrid records, with a matching current procedure first.
+
+        A procedure is a memory record too, so the serving reader needs no new
+        branch: its record is put at the front of this list, and the prompt
+        builder carries the name and ordered steps in the normal block.
+        """
+
+        kind_filter = None if kinds is None else tuple(kinds)
+        hits = self.retriever.search(query, limit=limit, kinds=kind_filter)
+        allowed_procedures = kind_filter is None or "procedural" in set(kind_filter)
+        if not allowed_procedures:
+            return [hit.to_dict() for hit in hits]
+        if self.expire_stale_procedures():
+            # Expiry changes the record status, so rerun the record search once
+            # rather than returning a stale hit from the old candidate list.
+            hits = self.retriever.search(query, limit=limit, kinds=kind_filter)
+        procedure_hits: list[Hit] = []
+        for procedure in self.records.match_procedures(query):
+            record = self.records.get(str(procedure.get("record_id") or ""))
+            if record is None or record["tombstoned"] or record["status"] not in (
+                "active",
+                "disputed",
+            ):
+                continue
+            procedure_hits.append(
+                Hit(
+                    record_id=record["id"],
+                    kind=record["kind"],
+                    content=record["content"],
+                    summary=record.get("summary"),
+                    confidence=float(record["confidence"]),
+                    importance=float(record["importance"]),
+                    status=record["status"],
+                    created_at=record["created_at"],
+                    updated_at=record["updated_at"],
+                    tags=list(record.get("tags") or []),
+                    source_ids=[source["raw_id"] for source in record["sources"]],
+                    score=1.0,
+                    channels=["procedure"],
+                )
+            )
+            self.records.mark_procedure_used(str(procedure["id"]))
+        if not procedure_hits:
+            return [hit.to_dict() for hit in hits]
+        procedure_ids = {hit.record_id for hit in procedure_hits}
+        ordinary = [hit for hit in hits if hit.record_id not in procedure_ids]
+        ordered = procedure_hits + ordinary
+        # Keep the old vector-first union for ordinary searches, but the caller
+        # asked for at least ``limit`` and a procedure must not be pushed out.
+        return [hit.to_dict() for hit in ordered[: max(limit, len(procedure_hits))]]
 
     def pack(
         self,
@@ -880,13 +930,247 @@ class MemoryFabric:
         trigger: str | None = None,
         preconditions: Sequence[str] = (),
     ) -> str:
+        """Compatibility writer for a bare procedure row."""
+
         return self.records.add_procedure(name, steps, trigger, preconditions)
+
+    @staticmethod
+    def _procedure_text(
+        name: str,
+        steps: Sequence[str],
+        task: str,
+        outcome: str,
+        confidence: float,
+        trigger: str | None,
+        source: str | None = None,
+    ) -> str:
+        lines = [
+            f"PROCEDURE: {name}",
+            f"TASK: {task}",
+            f"OUTCOME: {outcome}",
+            f"CONFIDENCE: {confidence:.2f}",
+        ]
+        if trigger:
+            lines.append(f"TRIGGER: {trigger}")
+        if source:
+            lines.append(f"SOURCE: {source}")
+        lines.append("STEPS:")
+        lines.extend(f"{index}. {step}" for index, step in enumerate(steps, start=1))
+        return "\n".join(lines)
+
+    def save_procedure(
+        self,
+        name: str,
+        steps: Sequence[str],
+        *,
+        task: str,
+        outcome: str,
+        confidence: float = 0.5,
+        trigger: str | None = None,
+        preconditions: Sequence[str] = (),
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        """Save a procedure from a finished task and keep one current version.
+
+        The procedure row is the rule table. The procedural memory record is
+        the searchable arm that the serving prompt already reads. Same
+        normalised name plus same body is a duplicate; same name plus a change
+        creates a version and marks the old row with a date. An outcome change
+        also marks the old row stale.
+        """
+
+        clean_name = str(name or "").strip()
+        if not clean_name:
+            raise ValueError("procedure name must not be empty")
+        if not str(task or "").strip():
+            raise ValueError("procedure task must not be empty")
+        if not str(outcome or "").strip():
+            raise ValueError("procedure outcome must not be empty")
+        if not 0.0 <= float(confidence) <= 1.0:
+            raise ValueError("confidence must be in [0, 1]")
+        clean_steps = [str(step).strip() for step in steps if str(step).strip()]
+        if not clean_steps:
+            raise ValueError("procedure needs at least one non-empty step")
+        clean_preconditions = [
+            str(item).strip() for item in preconditions if str(item).strip()
+        ]
+        key = self.records.procedure_key(clean_name)
+        with self.transaction():
+            current = next(
+                (
+                    row
+                    for row in self.records.current_procedures()
+                    if self.records.procedure_key(str(row["name"])) == key
+                ),
+                None,
+            )
+            if current is not None:
+                same = (
+                    list(current["steps"]) == clean_steps
+                    and str(current["task"]) == str(task).strip()
+                    and str(current["outcome"]) == str(outcome).strip()
+                    and float(current["confidence"]) == float(confidence)
+                    and str(current.get("trigger") or "") == str(trigger or "")
+                )
+                if same:
+                    return {
+                        "created": False,
+                        "duplicate": True,
+                        "procedure_id": current["id"],
+                        "record_id": current.get("record_id"),
+                        "version": int(current["version"]),
+                        "superseded": None,
+                    }
+            version = self.records.next_procedure_version(clean_name)
+            content = self._procedure_text(
+                clean_name,
+                clean_steps,
+                str(task).strip(),
+                str(outcome).strip(),
+                float(confidence),
+                trigger,
+                source=source,
+            )
+            observed = self.observe(
+                content,
+                kind="procedural",
+                tags=("procedure",),
+                summary=f"Procedure: {clean_name}",
+                meta={
+                    "procedure_name": clean_name,
+                    "task": str(task).strip(),
+                    "outcome": str(outcome).strip(),
+                    "confidence": float(confidence),
+                    "trigger": trigger,
+                    "version": version,
+                    "corpus": "procedural-memory",
+                },
+                source=source,
+                extract=False,
+                check_near=False,
+            )
+            procedure_id = self.records.insert_procedure(
+                name=clean_name,
+                version=version,
+                trigger=trigger,
+                steps=clean_steps,
+                preconditions=clean_preconditions,
+                task=str(task).strip(),
+                outcome=str(outcome).strip(),
+                confidence=float(confidence),
+                record_id=observed["record_id"],
+            )
+            superseded: dict[str, Any] | None = None
+            if current is not None:
+                outcome_changed = str(current["outcome"]) != str(outcome).strip()
+                reason = "outcome changed" if outcome_changed else "steps changed"
+                self.records.supersede_procedure(
+                    current["id"],
+                    procedure_id,
+                    stale=outcome_changed,
+                    reason=reason,
+                )
+                superseded = {
+                    "procedure_id": current["id"],
+                    "version": int(current["version"]),
+                    "stale": outcome_changed,
+                    "reason": reason,
+                }
+            return {
+                "created": True,
+                "duplicate": False,
+                "procedure_id": procedure_id,
+                "record_id": observed["record_id"],
+                "version": version,
+                "superseded": superseded,
+            }
 
     def record_procedure_outcome(self, procedure_id: str, success: bool) -> None:
         self.records.record_procedure_outcome(procedure_id, success)
 
     def procedures(self) -> list[dict[str, Any]]:
         return self.records.procedures()
+
+    def current_procedures(self) -> list[dict[str, Any]]:
+        return self.records.current_procedures()
+
+    def mark_procedure_stale(self, name_or_id: str, reason: str = "manual") -> dict[str, Any]:
+        rows = [
+            row
+            for row in self.records.procedures()
+            if row["id"] == str(name_or_id)
+            or self.records.procedure_key(str(row["name"]))
+            == self.records.procedure_key(str(name_or_id))
+        ]
+        current = [row for row in rows if row["stale"] == 0 and not row["superseded_by"]]
+        if not current:
+            raise KeyError(f"no current procedure {name_or_id!r}")
+        for row in current:
+            self.records.mark_procedure_stale(str(row["id"]), reason)
+        return {"stale": len(current), "reason": reason}
+
+    def expire_stale_procedures(self, stale_after_days: int | None = None) -> int:
+        """Mark current procedures not used within the configured time stale."""
+
+        days = self.config.procedure_stale_days if stale_after_days is None else int(stale_after_days)
+        if days <= 0:
+            return 0
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        expired = 0
+        for procedure in self.records.current_procedures():
+            stamp = procedure.get("last_used_at") or procedure.get("created_at") or procedure.get("updated_at")
+            if not stamp:
+                continue
+            try:
+                used = datetime.strptime(str(stamp), "%Y-%m-%dT%H:%M:%SZ").replace(
+                    tzinfo=timezone.utc
+                )
+            except ValueError:
+                continue
+            if used < cutoff:
+                self.records.mark_procedure_stale(
+                    str(procedure["id"]), f"not used for {days} days"
+                )
+                expired += 1
+        return expired
+
+    def erase_procedure(self, name_or_id: str, *, confirm: bool = False) -> dict[str, Any]:
+        """Erase every version by name, or one version by id, and every arm."""
+
+        if confirm is not True:
+            raise PermissionError(
+                "erase_procedure requires explicit confirmation (confirm=True); "
+                "nothing was deleted"
+            )
+        all_rows = self.records.procedures()
+        target = next(
+            (row for row in all_rows if row["id"] == str(name_or_id)),
+            None,
+        )
+        key = self.records.procedure_key(
+            str(target["name"]) if target is not None else str(name_or_id)
+        )
+        rows = [
+            row
+            for row in all_rows
+            if self.records.procedure_key(str(row["name"])) == key
+        ]
+        if not rows:
+            raise KeyError(f"no procedure {name_or_id!r}")
+        record_ids = [str(row["record_id"]) for row in rows if row.get("record_id")]
+        with self.transaction():
+            for record_id in record_ids:
+                try:
+                    self.forget(
+                        record_id,
+                        reason="procedure erased",
+                        purge_raw=True,
+                        confirm=True,
+                    )
+                except KeyError:
+                    continue
+            deleted = self.records.delete_procedure_rows([str(row["id"]) for row in rows])
+        return {"procedure_rows": deleted, "records": len(record_ids)}
 
     # -- upkeep -------------------------------------------------------------
 

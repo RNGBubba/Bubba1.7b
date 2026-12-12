@@ -7,6 +7,8 @@ updated: 2026-12-12
 
 # S5 Real Content Memory
 
+> **Historical after S7 (2026-12-12).** S7 measured the chunk rule on the same 40 questions and adopted **256/32 with the heading kept**. The real store is now **6,103 records / 34,933,325 bytes**, not the 10,000 records / 96-char chunks below. The S5 capacity table and the old real-store recall stay as the historical 96/16 measurement; do not apply them to the current store. See [[S7 Chunk Rule 2026-12-12]].
+
 S5 turns memory from a 222-record proof into a separate, measurable store of this project's real words. It corrects the capacity table, writes 40 real questions, proves a restart and one answer through the serving path, adds a BGE readiness probe, and closes the three named cleanups. The live 222-record store is unchanged.
 
 ## 1. Two stores, two jobs
@@ -131,12 +133,12 @@ Result: `data/eval/memory/readiness_proof.json`; proof command `E:/BubbaAIv2-s1-
 
 ## 9. Tests and boundaries
 
-- `tests/test_memory_real_store.py`: **2 passed**; 40 questions, gold headings, all chunks carry path and heading, unique body.
+- `tests/test_memory_real_store.py`: **3 passed** now (2 at S5; the S7 chunk-rule test is the third); 40 questions, gold headings, all chunks carry path and heading, unique body.
 - `tests/test_memory_readiness.py`: **2 passed**.
 - `tests/test_memory_writable.py`: **8 passed** (includes batch vector append; 50-add path uses the normal `observe`).
 - `tests/test_memory_s3.py`: **7 passed**; the real `Retriever`/`run_questions` test drives `evaluate_s3` and the report-wiring test covers the arm field.
 - S1: **5 passed** under the S1 venv (includes the shared-class test).
-- Scoped memory suite: the seven files without S1/S2/S3/rows: **80 passed** in 28.86 s at the final run.
+- Scoped memory suite: the seven files without S1/S2/S3/rows: **81 passed** in 30.09 s after S6/S7; the S5 run was 80.
 - S2: **8 passed** under the S1 venv; `tests/test_store_guard.py`: **6 passed** after adding `bubba/__main__.py` for `python -m bubba`.
 - The live 222 store was not written by any S5 command. The real store is a separate root. `E:/BubbaAI/store` was neither read for writing nor removed.
 - Caches, temp stores and logs stayed on `E:`. No GPU memory was used for BGE; the serving model is the separate serving owner's path.
@@ -154,4 +156,4 @@ The build is a snapshot. The real store was written at 06:29 on 2026-12-12; the 
 4. **Capacity snapshot detail** — the 222 and 2,000 stores are current-tree prefixes; the 10,000 store is the copy built at 06:29. The only source edit after that copy is this S5 log, so the three rows share the S4/docs source but are not byte-identical snapshots. Treat the table as size scaling, not a controlled content experiment.
 5. **Review/doc audit** — the review agent read this pass before the doc audit; the findings and fixes are at the start of this section.
 
-Linked: [[30 Memory]], [[S4 Live Writable Store 2026-12-12]], [[Retrieval]], [[Store Layout and Honesty]], [[60 Testing]].
+Linked: [[30 Memory]], [[S4 Live Writable Store 2026-12-12]], [[S6 Procedural Memory 2026-12-12]], [[S7 Chunk Rule 2026-12-12]], [[Retrieval]], [[Store Layout and Honesty]], [[60 Testing]].

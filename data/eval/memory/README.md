@@ -1,6 +1,8 @@
-# Memory evaluation: S0, S1, S2, S3, S4 and S5
+# Memory evaluation: S0, S1, S2, S3, S4, S5, S6 and S7
 
-> **S5 current state (2026-12-12):** the live proof store is still `E:/BubbaAIv2/store/memory.sqlite3`; BGE is the live embedder and **vector-first** is the live rule. The separate real content store is `E:/BubbaAIv2/real-store/store/memory.sqlite3` (`configs/memory-real.json`): **10,000** records, **10,000** BGE rows, **53,768,269** bytes, built in **464.5 s** from vault, README, repo docs, code comments and plans with 96-character chunks and 16 overlap. It skipped **11** exact duplicate bodies and left **2,591** chunks beyond the cap. On the **40** real project questions it scores **R@5 70.0%, R@20 85.0%, MRR 0.5619** overall; same-words **90/95%**, different-words **50/75%**. The corrected 50-add capacity table is **126.7/99.7/105.6 ms** median add and **13.5/22.0/75.7 ms** median search at 222/2,000/10,000; the old 230.8/175.8 ms pair is withdrawn. The restart load is **0.855 s**, the readiness probe is green, and one real serving answer is recorded with `rec_real_793311268fd5464d` (the answer names the earlier architecture record `rec_real_59961e06a6fe6d9c`). The full S5 note is [[S5 Real Content Memory 2026-12-12]].
+> **S6/S7 current state (2026-12-12):** the live proof store is `E:/BubbaAIv2/store/memory.sqlite3`; BGE is the live embedder and **vector-first** is the live rule. It has **223 active records, 223 BGE rows and one current procedure** (`prc_dc0d3956caa8931c` / `rec_367e229dab420b31`, five ordered steps, 0 stale). The writer moved active records **222 → 223** after a verified backup; the served answer named the procedure and all five steps. The separate real content store was rebuilt with the adopted **256/32** rule from one frozen 388-file snapshot (`e6793f9a…`): **6,103** records, **6,103** BGE rows, **34,933,325** bytes; the arm build was **505.940 s** and the final rebuild **303.560 s**, with **13** duplicate bodies skipped and **0** beyond the cap. Final **40**-question recall is **R@5 75.0%, R@20 77.5%, MRR 0.4627**; same words **95/95%**, different words **55/60%**. Restart load **0.663 s** with a gold top hit; one served answer on the rebuilt store names a used record. The full notes are [[S6 Procedural Memory 2026-12-12]] and [[S7 Chunk Rule 2026-12-12]].
+>
+> **S5 historical (2026-12-12):** the 10,000-record, 96/16 store, **R@5 70.0%, R@20 85.0%, MRR 0.5619** (same **90/95%**, different **50/75%**), **464.5 s** build, **11** duplicate bodies and **2,591** beyond the cap. The corrected 50-add capacity table is **126.7/99.7/105.6 ms** median add and **13.5/22.0/75.7 ms** median search at 222/2,000/10,000; it was not re-run for the S7 store. The old restart load was **0.855 s** and one real serving answer used `rec_real_793311268fd5464d`. The full S5 note is [[S5 Real Content Memory 2026-12-12]].
 >
 > The S4 state was: the live store is `E:/BubbaAIv2/store/memory.sqlite3`; BGE is the live embedder and **vector-first** is the live rule. The S0-S3 sections below are the historical measurements on the old tree. S4 moved the verified 222-record store, proved 1.000 store R@20 and `S0-SEM-038` rank 1 on v2, and measured vector-first at **1.000 store R@20 / 0.775 paraphrase R@20** against conditional's **1.000 / 0.700**. The full S4 note is [[S4 Live Writable Store 2026-12-12]].
 
@@ -326,13 +328,17 @@ E:\BubbaAIv2-s1-venv\Scripts\python.exe -m pytest tests\test_memory_s2.py --base
 `5 passed` in 0.65 s on 2026-12-12. The S2-close mixed session was `30 passed` in 103.71 s
 (19 eval/fusion + 4 S1 + 7 S2); with S3 the pieces are 24 + 4 + 8 = 36, but the
 mixed session was not rerun. The current scoped memory suite (7 files, no S1,
-S2, S3 or rows) is **80 passed** in 33.02 s; it includes the 24 eval/fusion tests
-and the 7 writable/confirmation tests. The graph suite was `14 passed` in 10.49 s; the site path guard was
-`2 passed` in 0.42 s after the live script stopped hard-coding its cache drive.
-`test_memory_rows.py` needs `pyarrow`, which the S0 environment does not have.
-The full project suite was not rerun in the S0, S1, S2 or S3 pass. A broad
-`pytest -k memory` in the S0 venv collects unrelated torch modules and stops on
-`ModuleNotFoundError: torch`; use the scoped command.
+S2, S3 or rows) is **81 passed** in 30.09 s; it includes the 24 eval/fusion tests,
+the procedure migration test and the 7 writable/confirmation tests. The procedure
+file is **7 passed**; the rebuilt-store file is **3 passed**; readiness is **2
+passed**; those three files are **12 passed in 30.91 s**. The seventh procedure test caught an id-only erase that left the
+superseded row behind. The graph suite was
+`14 passed` in 10.49 s; the site path guard was `2 passed` in 0.42 s after the
+live script stopped hard-coding its cache drive. `test_memory_rows.py` needs
+`pyarrow`, which the S0 environment does not have. The full project suite was
+not rerun in the S0-S7 passes. A broad `pytest -k memory` in the S0 venv collects
+unrelated torch modules and stops on `ModuleNotFoundError: torch`; use the scoped
+command.
 
 ## The embedder cost
 

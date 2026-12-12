@@ -6,6 +6,7 @@ model cache, the store is read from disk, and no record is re-embedded.
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import time
@@ -21,13 +22,20 @@ QUESTIONS = ROOT / "data" / "eval" / "memory" / "real_questions.json"
 OUT = ROOT / "data" / "eval" / "memory" / "restart_proof.json"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--question-id",
+        default="real-same-03",
+        help="a question from real_questions.json",
+    )
+    args = parser.parse_args(argv)
     if ROOT.name != "BubbaAIv2":
         raise SystemExit(f"refusing: {ROOT} is not the BubbaAIv2 project root")
     question = next(
         item
         for item in json.loads(QUESTIONS.read_text(encoding="utf-8"))["questions"]
-        if item["id"] == "real-same-16"
+        if item["id"] == args.question_id
     )
     started = time.perf_counter()
     fabric, config = load_real_fabric(ROOT)

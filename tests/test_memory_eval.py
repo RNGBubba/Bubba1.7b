@@ -166,7 +166,7 @@ def test_vector_read_path_does_not_write_the_shard(config: EvalConfig, live_snap
 
 def test_state_questions_match_the_store(live_snapshot) -> None:
     connection, _provenance, _snapshot = live_snapshot
-    assert state_value(connection, "procedure_count") == "0"
+    assert state_value(connection, "procedure_count") == "1"
     assert state_value(connection, "working_slot_count") == "0"
     assert state_value(connection, "open_session_count") == "1"
     assert state_value(connection, "open_session_label") == "agent"

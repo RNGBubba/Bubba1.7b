@@ -181,10 +181,24 @@ CREATE TABLE IF NOT EXISTS procedure(
   trigger TEXT,
   steps TEXT NOT NULL DEFAULT '[]',
   preconditions TEXT NOT NULL DEFAULT '[]',
+  task TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL DEFAULT 'unknown',
+  confidence REAL NOT NULL DEFAULT 0.5,
+  record_id TEXT,
   success_count INTEGER NOT NULL DEFAULT 0,
   failure_count INTEGER NOT NULL DEFAULT 0,
+  last_used_at TEXT,
+  use_count INTEGER NOT NULL DEFAULT 0,
+  stale INTEGER NOT NULL DEFAULT 0,
+  stale_reason TEXT,
+  superseded_by TEXT,
+  superseded_at TEXT,
+  created_at TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
+-- The index is created by migration 2 after an older store gets the new
+-- columns. Keeping it in this script would run before the migration and fail
+-- on a v1 store, which has a procedure table but no `stale` column.
 
 CREATE TABLE IF NOT EXISTS evidence_pack(
   id TEXT PRIMARY KEY,

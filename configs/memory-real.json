@@ -2,5 +2,6 @@
   "store_dir": "real-store/store",
   "embedder": "bge-small-en-v1.5",
   "fusion": "vector_first",
+  "procedure_stale_days": 90,
   "note": "Real project content store, separate from the live 222-record store. The serving root for this profile is E:/BubbaAIv2/real-store, so MemoryReader reads real-store/store/memory.sqlite3. The live configs/memory.json and E:/BubbaAIv2/store are unchanged."
 }

@@ -27,9 +27,9 @@ inbox/                  files to ingest
 reports/                generated reports
 ```
 
-Measured 2026-12-12: `store/` exists in the new folder with the live **222-record BGE store**; `inbox/` and `reports/` exist but hold no memory data. The old `E:/BubbaAI/store` copy still exists and is not written by v2. The one live path value is `memory_root` in `configs/serving-llamacpp.json`; `MemoryReader` appends `store/memory.sqlite3`.
+Measured 2026-12-12: `store/` exists in the new folder with the live **223-active-record BGE store** (224 `memory_record` rows including one tombstone, 223 BGE rows, one procedure); `inbox/` and `reports/` exist but hold no memory data. The old `E:/BubbaAI/store` copy still exists and is not written by v2. The one live path value is `memory_root` in `configs/serving-llamacpp.json`; `MemoryReader` appends `store/memory.sqlite3`.
 
-The separate real content store has the same layout under `E:/BubbaAIv2/real-store/store/`; its config is `configs/memory-real.json` (`store_dir: "real-store/store"`). It holds **10,000** records and 10,000 BGE rows (53,768,269 bytes) with the same database, raw and vector layout. It is not the live 222 store and no serving config points at it. See [[S5 Real Content Memory 2026-12-12]].
+The separate real content store has the same layout under `E:/BubbaAIv2/real-store/store/`; its config is `configs/memory-real.json` (`store_dir: "real-store/store"`). S7 rebuilt it with the adopted **256/32** chunk rule from one frozen source snapshot: **6,103** records and 6,103 BGE rows (**34,933,325** bytes) with the same database, raw and vector layout. It is not the live 223 store and no serving config points at it. See [[S7 Chunk Rule 2026-12-12]].
 
 ## The guard
 

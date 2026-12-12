@@ -578,6 +578,26 @@ class RecordStore:
 
     # -- procedures ---------------------------------------------------------
 
+    @staticmethod
+    def procedure_key(name: str) -> str:
+        """The one name rule: case and repeated whitespace do not matter."""
+
+        return " ".join(str(name or "").strip().casefold().split())
+
+    @staticmethod
+    def _decode_procedure(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+        procedure = dict(row)
+        procedure["steps"] = json.loads(procedure.get("steps") or "[]")
+        procedure["preconditions"] = json.loads(procedure.get("preconditions") or "[]")
+        procedure["confidence"] = float(procedure.get("confidence") or 0.0)
+        return procedure
+
+    def procedure(self, procedure_id: str) -> dict[str, Any] | None:
+        row = self.con.execute(
+            "SELECT * FROM procedure WHERE id = ?", (str(procedure_id),)
+        ).fetchone()
+        return self._decode_procedure(row) if row is not None else None
+
     def add_procedure(
         self,
         name: str,
@@ -585,24 +605,64 @@ class RecordStore:
         trigger: str | None = None,
         preconditions: Sequence[str] = (),
     ) -> str:
-        if not name.strip():
+        """Compatibility writer for a bare table row; the rich path is API.save_procedure."""
+
+        return self.insert_procedure(
+            name=name,
+            version=self.next_procedure_version(name),
+            trigger=trigger,
+            steps=steps,
+            preconditions=preconditions,
+            task="",
+            outcome="unknown",
+            confidence=0.5,
+            record_id=None,
+        )
+
+    def next_procedure_version(self, name: str) -> int:
+        key = self.procedure_key(name)
+        rows = self.con.execute("SELECT name, version FROM procedure").fetchall()
+        versions = [
+            int(row["version"])
+            for row in rows
+            if self.procedure_key(str(row["name"])) == key
+        ]
+        return max(versions, default=0) + 1
+
+    def insert_procedure(
+        self,
+        *,
+        name: str,
+        version: int,
+        trigger: str | None,
+        steps: Sequence[str],
+        preconditions: Sequence[str],
+        task: str,
+        outcome: str,
+        confidence: float,
+        record_id: str | None,
+    ) -> str:
+        if not self.procedure_key(name):
             raise ValueError("procedure name must not be empty")
-        row = self.con.execute(
-            "SELECT MAX(version) AS version FROM procedure WHERE name = ?", (name,)
-        ).fetchone()
-        version = int(row["version"] or 0) + 1
         procedure_id = new_id("prc")
+        timestamp = now_iso()
         self.con.execute(
-            "INSERT INTO procedure(id, name, version, trigger, steps, preconditions, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO procedure(id, name, version, trigger, steps, preconditions, task, "
+            "outcome, confidence, record_id, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 procedure_id,
-                name,
-                version,
+                str(name).strip(),
+                int(version),
                 trigger,
                 json_dumps(list(steps)),
                 json_dumps(list(preconditions)),
-                now_iso(),
+                task,
+                outcome,
+                float(confidence),
+                record_id,
+                timestamp,
+                timestamp,
             ),
         )
         return procedure_id
@@ -614,15 +674,116 @@ class RecordStore:
             (now_iso(), procedure_id),
         )
 
+    def mark_procedure_used(self, procedure_id: str) -> None:
+        self.con.execute(
+            "UPDATE procedure SET use_count = use_count + 1, last_used_at = ?, "
+            "updated_at = ? WHERE id = ?",
+            (now_iso(), now_iso(), str(procedure_id)),
+        )
+
+    def _set_record_superseded(
+        self, record_id: str | None, *, stale: bool, reason: str
+    ) -> None:
+        """Hide the old procedure record from every ordinary retrieval path."""
+
+        if not record_id:
+            return
+        row = self.con.execute(
+            "SELECT meta FROM memory_record WHERE id = ?", (str(record_id),)
+        ).fetchone()
+        if row is None:
+            return
+        meta = json.loads(row["meta"] or "{}") if row["meta"] else {}
+        meta["procedure_stale"] = bool(stale)
+        meta["procedure_stale_reason"] = reason
+        self.con.execute(
+            "UPDATE memory_record SET status = 'superseded', updated_at = ?, meta = ? "
+            "WHERE id = ?",
+            (now_iso(), json_dumps(meta), str(record_id)),
+        )
+
+    def mark_procedure_stale(self, procedure_id: str, reason: str) -> dict[str, Any]:
+        procedure = self.procedure(procedure_id)
+        if procedure is None:
+            raise KeyError(f"no procedure {procedure_id!r}")
+        self.con.execute(
+            "UPDATE procedure SET stale = 1, stale_reason = ?, updated_at = ? WHERE id = ?",
+            (str(reason), now_iso(), str(procedure_id)),
+        )
+        self._set_record_superseded(
+            procedure.get("record_id"), stale=True, reason=str(reason)
+        )
+        return self.procedure(procedure_id) or procedure
+
+    def supersede_procedure(
+        self,
+        old_id: str,
+        new_id: str,
+        *,
+        stale: bool,
+        reason: str,
+    ) -> None:
+        old = self.procedure(old_id)
+        if old is None:
+            raise KeyError(f"no procedure {old_id!r}")
+        self.con.execute(
+            "UPDATE procedure SET superseded_by = ?, superseded_at = ?, stale = ?, "
+            "stale_reason = ?, updated_at = ? WHERE id = ?",
+            (
+                str(new_id),
+                now_iso(),
+                1 if stale else 0,
+                str(reason),
+                now_iso(),
+                str(old_id),
+            ),
+        )
+        self._set_record_superseded(old.get("record_id"), stale=stale, reason=reason)
+
     def procedures(self) -> list[dict[str, Any]]:
-        rows = self.con.execute("SELECT * FROM procedure ORDER BY name, version DESC").fetchall()
-        result = []
-        for row in rows:
-            procedure = dict(row)
-            procedure["steps"] = json.loads(procedure["steps"])
-            procedure["preconditions"] = json.loads(procedure["preconditions"])
-            result.append(procedure)
-        return result
+        rows = self.con.execute(
+            "SELECT * FROM procedure ORDER BY name, version DESC"
+        ).fetchall()
+        return [self._decode_procedure(row) for row in rows]
+
+    def current_procedures(self) -> list[dict[str, Any]]:
+        rows = self.con.execute(
+            "SELECT * FROM procedure WHERE stale = 0 AND superseded_by IS NULL "
+            "ORDER BY confidence DESC, updated_at DESC"
+        ).fetchall()
+        return [self._decode_procedure(row) for row in rows]
+
+    def match_procedures(self, query: str) -> list[dict[str, Any]]:
+        """A strong name or trigger match, never a fuzzy near-duplicate."""
+
+        text = normalize_text(str(query or "")).casefold()
+        if not text:
+            return []
+        terms = {word for word in text.replace("_", " ").split() if len(word) > 2}
+        matches: list[dict[str, Any]] = []
+        for procedure in self.current_procedures():
+            if not procedure.get("record_id"):
+                continue
+            name = normalize_text(str(procedure.get("name") or "")).casefold()
+            trigger = normalize_text(str(procedure.get("trigger") or "")).casefold()
+            name_terms = {word for word in name.split() if len(word) > 2}
+            if name and len(name) >= 4 and (name in text or text in name):
+                matches.append(procedure)
+            elif trigger and len(trigger) >= 6 and (trigger in text or text in trigger):
+                matches.append(procedure)
+            elif len(name_terms) >= 2 and name_terms.issubset(terms):
+                matches.append(procedure)
+        return matches
+
+    def delete_procedure_rows(self, procedure_ids: Sequence[str]) -> int:
+        ids = [str(item) for item in procedure_ids if item]
+        if not ids:
+            return 0
+        placeholders = ",".join("?" for _ in ids)
+        cursor = self.con.execute(
+            f"DELETE FROM procedure WHERE id IN ({placeholders})", ids
+        )
+        return int(cursor.rowcount)
 
     # -- stats --------------------------------------------------------------
 

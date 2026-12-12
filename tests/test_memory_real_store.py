@@ -23,6 +23,32 @@ def test_real_config_points_away_from_the_live_store() -> None:
     assert config.fusion == "vector_first"
 
 
+def test_the_chunk_rule_accepts_a_measured_size_and_a_heading_drop(
+    tmp_path: Path,
+) -> None:
+    note = tmp_path / "vault" / "note.md"
+    note.parent.mkdir(parents=True)
+    note.write_text(
+        "# Procedure\n\n" + "The capacity measurement must be warm and repeated. " * 8,
+        encoding="utf-8",
+    )
+    chunks = list(
+        iter_real_chunks(
+            tmp_path,
+            dedupe=False,
+            chunk_chars=64,
+            overlap=16,
+            keep_heading=False,
+        )
+    )
+    assert chunks
+    assert all(len(chunk.body) <= 64 for chunk in chunks)
+    assert all("[source: " in chunk.text for chunk in chunks)
+    assert all("heading:" not in chunk.text for chunk in chunks)
+    assert all(chunk.meta()["heading"] == "Procedure" for chunk in chunks)
+    assert all(chunk.meta()["path"] == "vault/note.md" for chunk in chunks)
+
+
 def test_real_chunks_have_a_path_heading_and_unique_body() -> None:
     assert CHUNK_CHARS == 96
     assert OVERLAP == 16

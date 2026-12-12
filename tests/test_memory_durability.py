@@ -17,7 +17,7 @@ import pytest
 from bubba.cognition.memory.api import MemoryFabric
 from bubba.cognition.memory.config import MemoryConfig
 from bubba.cognition.memory.consolidation import PassLock
-from bubba.cognition.memory.db import SCHEMA_PATH, connect, migrate, schema_version
+from bubba.cognition.memory.db import SCHEMA_PATH, SCHEMA_VERSION, connect, migrate, schema_version
 from bubba.config import ProjectPaths
 
 
@@ -39,17 +39,46 @@ def test_schema_version_is_recorded_and_a_reopen_is_a_noop(tmp_path: Path) -> No
     db_path = tmp_path / "memory.sqlite3"
     connection = connect(db_path)
     try:
-        assert schema_version(connection) == 1
+        assert schema_version(connection) == SCHEMA_VERSION
         row = connection.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
-        assert row["value"] == "1"
+        assert row["value"] == str(SCHEMA_VERSION)
     finally:
         connection.close()
 
     again = connect(db_path)
     try:
-        assert schema_version(again) == 1
+        assert schema_version(again) == SCHEMA_VERSION
     finally:
         again.close()
+
+
+def test_a_v1_procedure_row_gets_the_new_fields_in_place(tmp_path: Path) -> None:
+    db_path = tmp_path / "v1.sqlite3"
+    connection = sqlite3.connect(str(db_path), isolation_level=None)
+    connection.row_factory = sqlite3.Row
+    try:
+        connection.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        connection.execute(
+            "CREATE TABLE procedure("
+            "id TEXT PRIMARY KEY, name TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, "
+            "trigger TEXT, steps TEXT NOT NULL DEFAULT '[]', "
+            "preconditions TEXT NOT NULL DEFAULT '[]', success_count INTEGER NOT NULL DEFAULT 0, "
+            "failure_count INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)"
+        )
+        connection.execute(
+            "INSERT INTO procedure(id, name, version, steps, updated_at) "
+            "VALUES ('prc_old', 'old procedure', 1, '[]', '2026-01-01T00:00:00Z')"
+        )
+        connection.execute("PRAGMA user_version = 1")
+        assert migrate(connection) == SCHEMA_VERSION
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(procedure)")}
+        assert {"task", "outcome", "confidence", "last_used_at", "stale", "record_id"}.issubset(columns)
+        row = connection.execute("SELECT * FROM procedure WHERE id = 'prc_old'").fetchone()
+        assert row["task"] == ""
+        assert row["outcome"] == "unknown"
+        assert row["created_at"] == "2026-01-01T00:00:00Z"
+    finally:
+        connection.close()
 
 
 def test_a_store_without_a_version_upgrades_in_place(tmp_path: Path) -> None:
@@ -61,12 +90,12 @@ def test_a_store_without_a_version_upgrades_in_place(tmp_path: Path) -> None:
         connection.execute("INSERT INTO meta(key, value) VALUES ('keep', 'yes')")
         assert schema_version(connection) == 0
 
-        assert migrate(connection) == 1
-        assert schema_version(connection) == 1
+        assert migrate(connection) == SCHEMA_VERSION
+        assert schema_version(connection) == SCHEMA_VERSION
         kept = connection.execute("SELECT value FROM meta WHERE key = 'keep'").fetchone()
         assert kept["value"] == "yes"
         # A second migration is a no-op, not an error.
-        assert migrate(connection) == 1
+        assert migrate(connection) == SCHEMA_VERSION
     finally:
         connection.close()
 
