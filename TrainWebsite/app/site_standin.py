@@ -26,6 +26,22 @@ def _write(path: Path, payload: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
+def _checkpoint(folder: Path, step: int) -> None:
+    """A complete checkpoint, so the restart screen can list it and resume.
+
+    The payload is not a real adapter; the path and the two files are what the
+    site's checkpoint route checks.  A real trainer run is the only proof for
+    the weights themselves.
+    """
+
+    root = folder / "checkpoints" / f"step_{step:06d}"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / ".stand-in").write_text("test-only checkpoint\n", encoding="utf-8")
+    (root / "adapter.safetensors").write_bytes(b"stand-in adapter")
+    _write(root / "adapter.json", {"step": step, "stand_in": True})
+    _write(root / "state.json", {"step": step, "stand_in": True})
+
+
 def train(folder: Path, steps: int, delay: float) -> int:
     status = {"state": "running", "step": 0, "loss": None, "message": "stand-in running", "updated_at": time.time()}
     _write(folder / "status.json", status)
@@ -39,6 +55,7 @@ def train(folder: Path, steps: int, delay: float) -> int:
         loss = round(2.0 - step / max(steps, 1), 6)
         status.update({"step": step, "loss": loss, "message": "stand-in running", "updated_at": time.time()})
         _write(folder / "status.json", status)
+        _checkpoint(folder, step)
         with metrics.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps({"step": step, "loss": loss}) + "\n")
     _write(folder / "status.json", {**status, "state": "completed", "message": "stand-in completed", "updated_at": time.time()})

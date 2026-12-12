@@ -630,6 +630,61 @@ def clean_stale_temps(run_dir: Path) -> int:
     return removed
 
 
+def missing_base_file(model_path: Path) -> str | None:
+    """The weight file this run needs, when it is no longer on disk.
+
+    The base is memory-mapped, so the run keeps going after the file is
+    renamed or removed.  Check the path the weights came from before every
+    step: a vanished file must stop the run with a plain reason, not a later
+    read error or a half-written checkpoint.
+    """
+
+    index = model_path / "model.safetensors.index.json"
+    if index.is_file():
+        try:
+            payload = json.loads(index.read_text(encoding="utf-8"))
+            names = (payload.get("weight_map") or {}).values()
+            for name in names:
+                candidate = model_path / str(name)
+                if not candidate.is_file():
+                    return str(candidate)
+        except (OSError, ValueError):
+            return str(index)
+        return None
+    single = model_path / "model.safetensors"
+    return None if single.is_file() else str(single)
+
+
+def stop_if_base_missing(
+    run_dir: Path,
+    model_path: Path,
+    step: int,
+    run_id: str,
+    total_steps: int,
+) -> bool:
+    """Stop before a step when the weights are gone; write the plain reason."""
+
+    missing = missing_base_file(model_path)
+    if not missing:
+        return False
+    reason = f"the model file {missing} is gone at step {step}; the run stopped"
+    LOG.error("%s", reason)
+    append_metric(
+        run_dir,
+        {"type": "status", "state": "failed", "message": reason, "step": step},
+    )
+    set_status(
+        run_dir,
+        "failed",
+        reason,
+        run_id=run_id,
+        step=step,
+        max_steps=total_steps,
+        error=reason,
+    )
+    return True
+
+
 def save_checkpoint(
     model: Any,
     optimizer: torch.optim.Optimizer,
@@ -1317,6 +1372,8 @@ def _run(config_path: Path, result: RunResult) -> int:
 
     try:
         for step in range(start_step, total_steps):
+            if stop_if_base_missing(run_dir, model_path, step, run_id, total_steps):
+                return 2
             if (run_dir / STOP).exists():
                 LOG.info("stop requested at step %s", step)
                 append_metric(

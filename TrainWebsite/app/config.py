@@ -21,7 +21,7 @@ from . import atomicio, modelnames, modelnotes
 
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT.parent
-RUNS = ROOT / "runs"
+RUNS = Path(os.environ.get("BUBBA_RUNS") or (ROOT / "runs"))
 DATA = ROOT / "data"
 DATA_JOBS = DATA / "jobs"
 OUT_EXPORTS = ROOT / "exports"

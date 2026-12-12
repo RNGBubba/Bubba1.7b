@@ -425,7 +425,7 @@ B.renderTrainTab = function renderTrainTab() {
           <div id="preview-box" style="margin-top:12px"><p>Choose a dataset and press Preview. A bad format returns a plain error; it does not start a run.</p></div>
           <hr class="subtle-hr">
           <h4>Estimate facts</h4>
-          <div class="kv"><dt>Card</dt><dd>${defaults.gpu && defaults.gpu.name ? B.esc(defaults.gpu.name) : 'not reported'}</dd><dt>Free on E:</dt><dd>${B.bytes(defaults.free_bytes)}</dd><dt>Card lease</dt><dd>${defaults.lease ? B.esc(defaults.lease.kind + ' ' + defaults.lease.id) : 'free'}</dd><dt>Merge policy</dt><dd>finished only</dd></div>
+          <div class="kv"><dt>Card</dt><dd>${defaults.gpu && defaults.gpu.name ? B.esc(defaults.gpu.name) : 'not reported'}</dd><dt>Free on ${B.esc(defaults.free_drive || 'the run drive')}</dt><dd>${B.bytes(defaults.free_bytes)}</dd><dt>Card lease</dt><dd>${defaults.lease ? B.esc(defaults.lease.kind + ' ' + defaults.lease.id) : 'free'}</dd><dt>Merge policy</dt><dd>finished only</dd></div>
         </article>
       </div>`;
     const form = B.$('#train-form');
@@ -485,7 +485,7 @@ B.renderTrainTab = function renderTrainTab() {
     body.innerHTML = `
       <div class="grid two">
         <article class="card"><h3>Import a folder</h3><p>The folder may be anywhere outside the site install. Reference keeps it where it is; copy makes a managed copy.</p>
-          <form id="import-form" class="stack" style="margin-top:12px"><div class="field"><label for="import-path">Folder path</label><input class="input" id="import-path" placeholder="E:/Datasets/my-data" required></div><div class="field"><label for="import-mode">Mode</label><select class="select" id="import-mode"><option value="reference">Reference (never deleted on disk)</option><option value="copy">Managed copy</option></select></div><div class="row"><button class="btn primary" type="submit">Import</button></div></form>
+          <form id="import-form" class="stack" style="margin-top:12px"><div class="field"><label for="import-path">Folder path</label><input class="input" id="import-path" placeholder="E:/Datasets/my-data" required></div><div class="field"><label for="import-mode">Mode</label><select class="select" id="import-mode"><option value="reference">Reference (never deleted on disk)</option><option value="copy">Managed copy</option></select></div><div class="row"><button class="btn primary" type="submit">Import</button></div><div id="import-error" hidden></div></form>
           <hr class="subtle-hr"><h4>Hugging Face</h4><form id="hf-form" class="inline-form"><div class="field"><label for="hf-q">Search</label><input class="input" id="hf-q" placeholder="TinyStories"></div><button class="btn" type="submit">Search</button></form><div id="hf-results" class="stack" style="margin-top:10px"><p class="small faint">Search is read-only. Download is not built in this pass; the page says so instead of pretending.</p></div>
         </article>
         <article class="card"><div class="spread"><h3>Datasets</h3><span class="pill">${datasets.items.length}</span></div><div id="dataset-list" style="margin-top:12px">${datasets.items.length ? datasets.items.map((item) => `<div class="list-item"><div><strong>${B.esc(item.name)}</strong><small>${B.esc(item.format)} - ${B.bytes(item.bytes)} - ${B.esc(item.managed ? 'managed copy' : 'reference')}</small><br><small class="mono">${B.esc(item.path)}</small></div><div class="row"><button class="btn small" type="button" data-dataset-preview="${B.esc(item.id)}">Preview</button><button class="btn danger small" type="button" data-dataset-delete="${B.esc(item.id)}">Forget</button></div></div>`).join('') : `<div class="empty"><strong>No dataset yet.</strong><p>Import a folder with .jsonl, .parquet, .json, .txt, .csv or .arrow.</p></div>`}</div></article>
@@ -493,10 +493,15 @@ B.renderTrainTab = function renderTrainTab() {
       <div class="section"><div class="section-head"><div><h2>Preview</h2><p>A bad format is a plain error. The run does not start.</p></div></div><div id="dataset-preview-box"><p class="muted">Choose Preview on a dataset.</p></div></div>`;
     B.$('#import-form').addEventListener('submit', async (event) => {
       event.preventDefault();
+      const errorBox = B.$('#import-error');
+      if (errorBox) { errorBox.hidden = true; errorBox.innerHTML = ''; }
       try {
         await B.post('/datasets/import', { path: B.$('#import-path').value, mode: B.$('#import-mode').value });
         B.toast('Dataset imported.'); B.pages.train();
-      } catch (error) { B.toast(error.message, true); }
+      } catch (error) {
+        B.toast(error.message, true);
+        if (errorBox) { errorBox.hidden = false; errorBox.innerHTML = B.errorHtml(error); }
+      }
     });
     B.$('#hf-form').addEventListener('submit', async (event) => {
       event.preventDefault();

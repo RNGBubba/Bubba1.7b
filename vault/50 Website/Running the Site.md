@@ -60,7 +60,7 @@ TrainWebsite/logs/               server and serving logs
 .cache/llamacpp/                 the backend's lock, scratch folder and llama-server.log
 ```
 
-`BUBBA_SITE_DATA` points the rebuilt API at another site-data folder for tests. It is not a production setting.
+`BUBBA_SITE_DATA` points the rebuilt API at another site-data folder for tests. It is not a production setting. `BUBBA_RUNS` moves the run and job root; the default is `TrainWebsite/runs`. The low-disk break proof used `BUBBA_RUNS=F:/bubba-cache/scratch/break-disk/runs` to point the real preflight at a nearly full F:.
 
 ## Rules
 

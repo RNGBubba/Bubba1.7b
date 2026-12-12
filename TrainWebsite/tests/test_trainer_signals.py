@@ -38,6 +38,54 @@ def test_a_nan_step_writes_nothing_and_counts_the_skip():
     assert all(math.isfinite(row["loss"]) for row in written)
 
 
+def test_a_missing_weight_stops_the_run_with_a_failed_status(tmp_path):
+    import json
+
+    model = tmp_path / "model"
+    model.mkdir()
+    weights = model / "model.safetensors"
+    weights.write_text("weights\n", encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    weights.unlink()
+    assert train.stop_if_base_missing(run, model, 2, "run-1", 3) is True
+    status = json.loads((run / "status.json").read_text(encoding="utf-8"))
+    assert status["state"] == "failed"
+    assert status["step"] == 2
+    assert "model.safetensors" in status["message"]
+    metrics = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines()]
+    assert metrics[-1]["state"] == "failed"
+
+
+def test_a_removed_weight_file_is_named_before_the_next_step(tmp_path):
+    model = tmp_path / "model"
+    model.mkdir()
+    (model / "config.json").write_text("{}\n", encoding="utf-8")
+    weights = model / "model.safetensors"
+    weights.write_text("weights\n", encoding="utf-8")
+    assert train.missing_base_file(model) is None
+    weights.unlink()
+    missing = train.missing_base_file(model)
+    assert missing is not None and missing.endswith("model.safetensors")
+
+
+def test_a_missing_shard_is_named(tmp_path):
+    import json
+
+    model = tmp_path / "model"
+    model.mkdir()
+    (model / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {"a": "shard-a.safetensors", "b": "shard-b.safetensors"}}),
+        encoding="utf-8",
+    )
+    (model / "shard-a.safetensors").write_text("a\n", encoding="utf-8")
+    (model / "shard-b.safetensors").write_text("b\n", encoding="utf-8")
+    assert train.missing_base_file(model) is None
+    (model / "shard-b.safetensors").unlink()
+    missing = train.missing_base_file(model)
+    assert missing is not None and missing.endswith("shard-b.safetensors")
+
+
 def test_a_spike_is_flagged_against_the_average():
     assert train.is_loss_spike(9.0, 2.0, 10) is True
     assert train.is_loss_spike(3.0, 2.0, 10) is False

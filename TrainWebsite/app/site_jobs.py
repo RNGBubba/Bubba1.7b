@@ -270,12 +270,28 @@ def _finish(job: dict[str, Any], exit_code: int | None, reason: str = "") -> dic
             state = "stopped"
             why = "stop requested"
         if state == "failed":
-            if not why and exit_code is not None:
+            # A trainer that saw a broken condition (a model file pulled away)
+            # writes the plain reason to its status first.  Use it instead of
+            # the generic exit-code line.  A hard kill leaves the last running
+            # status and its step, so name the step the process died at.
+            status_message = str(status.get("message") or "").strip()
+            status_step = status.get("step")
+            if status_state == "failed" and status_message:
+                why = status_message
+            elif status_step is not None and current.get("kind") == "train":
+                why = (
+                    f"the process is gone at step {status_step}; "
+                    f"last status: {status_message or 'not recorded'}"
+                )
+            elif not why and exit_code is not None:
                 why = f"the process exited with code {exit_code} before writing a completed status"
             why = why or "the process disappeared before writing a completed status"
         current["state"] = state
         current["ended_at"] = now_iso()
         current["terminal"] = {"state": state, "exit_code": exit_code, "reason": why}
+        if state in {"failed", "stopped"}:
+            # Keep the last complete checkpoint visible on the failure card.
+            current["terminal"]["checkpoint"] = _last_checkpoint(current)
         current["error"] = None if state == "finished" else {"code": state, "message": why}
         if state == "finished":
             # This pass fixed the policy: only a clean finish may merge.  A

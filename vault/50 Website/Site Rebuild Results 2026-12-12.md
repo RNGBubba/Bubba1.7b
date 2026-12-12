@@ -170,16 +170,18 @@ The failed pre-fix job `20261212-053541-6ec0` also scored 1/1 but was marked fai
 
 ## The break pass
 
+The four breaks and the card split are in [[Break Pass 2026-12-12]]. Measured 2026-12-12:
+
 | Break | Result |
 | --- | --- |
-| Kill a run mid-training | The stand-in process is killed; recovery marks it failed with a reason, not running. Test passes. |
-| Remove a model file while the site points at it | The model becomes `incomplete`; serve start returns 409. Test passes. |
-| Fill a small test disk | The free-space precondition is tested with a controlled low-space value. It returns 507/409 before writing. No physical small volume was filled. |
-| Feed a bad dataset | Preview returns `400 dataset_format`; no run starts. Test passes. |
+| Kill a run mid-training | The site machine is proven with the stand-in: killed at step 1, after a restart the failed card names the step, keeps `step_000001` and offers Resume. The real trainer kill is **open**; it needs the card. |
+| Pull the model file mid-run | At rest, the model becomes `incomplete` and serve start returns 409. Mid-run, the trainer now checks the weight path before each step, writes `failed` with the file and step, and the site uses that message; tests pass. The real pull is **open**; another training run held the card and the trainer's second-run guard refused the CPU attempt before step 1. |
+| Fill the disk | A real preflight on F: with **1.60 GB free** showed its own refusal text; the run list stayed at **0**. The 44,010,487,296-byte scratch file was deleted; F: read 45.4 GB free at deletion (`df` showed 43 GB). No VHD or admin mount was needed. |
+| Feed a bad dataset | The Dataset tab shows `The data cannot be used: broken.jsonl: line 1 is not valid JSON: ...` inline; no run is created. |
 | Every page answers | All eight return 200 from the real server and from the test client. |
 | Old routes still used by carried tests | `/api` keeps the old shapes; `/api/v2` is separate. Targeted old tests pass. |
 
-Nothing in the break pass killed a real process, wrote weights or started a real training run. The test data is under `E:/BubbaAIv2-test-tmp`.
+No real training step ran. The real CPU attempt (`break-model-134200`) was refused by the trainer's second-run guard because pids 7084 and 11092 were active; the attempt is `failed` with that reason, and the hard-linked live model was not touched. The serve breaks are not run. The pass is **not closed**.
 
 ## Review findings
 

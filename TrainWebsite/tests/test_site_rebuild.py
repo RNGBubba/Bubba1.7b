@@ -883,6 +883,14 @@ def test_d38_legacy_folders_are_counted_but_never_rows(client, site_env):
     assert body["legacy_hidden"] >= 1
 
 
+def test_the_free_space_label_names_the_run_drive(client):
+    defaults = client.get("/api/v2/train/defaults").json()
+    assert defaults["free_drive"] == (config.RUNS.drive or "the run drive")
+    page = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
+    assert "Free on ${B.esc(defaults.free_drive || 'the run drive')}" in page
+    assert "Free on E:" not in page
+
+
 def test_d39_model_training_runs_is_present(client):
     model = client.get("/api/v2/models").json()["items"][0]
     assert "training" in model
@@ -891,15 +899,94 @@ def test_d39_model_training_runs_is_present(client):
 
 
 # ---------------------------------------------------------------- break pass
-def test_break_kill_mid_run_reports_failed(client):
+def test_break_kill_mid_run_keeps_a_checkpoint_and_names_the_step(client):
     job = _start(client)
     pid = job["pid"]
-    time.sleep(0.35)
+    deadline = time.monotonic() + 2.0
+    kept = []
+    while time.monotonic() < deadline:
+        kept = client.get(f"/api/v2/train/runs/{job['id']}/checkpoints").json()["items"]
+        if kept:
+            break
+        time.sleep(0.05)
+    assert kept, "the stand-in wrote no complete checkpoint before the kill"
     psutil.Process(pid).kill()
     final = _wait(client, job["id"], {"failed", "stopped", "finished"}, timeout=8)
     assert final["state"] == "failed", final
     assert final["error"]["code"] == "failed"
-    assert final["terminal"]["reason"]
+    assert "step" in final["terminal"]["reason"]
+    assert final["terminal"]["checkpoint"]
+    after = client.get(f"/api/v2/train/runs/{job['id']}/checkpoints").json()["items"]
+    assert after and after[0]["step"] >= 1
+    page = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
+    assert "data-resume-run" in page and "Resume from this checkpoint" in page
+
+
+def test_a_trainer_failure_reason_reaches_the_job(client, site_env):
+    job = site_jobs.create("doctor", state="running")
+    folder = site_jobs._folder(job["id"], "doctor")
+    message = "the model file F:/models/m1/model.safetensors is gone at step 1; the run stopped"
+    (folder / "status.json").write_text(
+        json.dumps({"state": "failed", "step": 1, "message": message}), encoding="utf-8"
+    )
+    site_jobs._finish(job, 2)
+    after = site_jobs.load(job["id"])
+    assert after["state"] == "failed"
+    assert after["terminal"]["reason"] == message
+
+
+def test_a_non_train_job_keeps_its_exit_code_reason(client, site_env):
+    job = site_jobs.create("doctor", state="running")
+    folder = site_jobs._folder(job["id"], "doctor")
+    (folder / "status.json").write_text(
+        json.dumps({"state": "running", "step": 3, "message": "doctor running"}), encoding="utf-8"
+    )
+    site_jobs._finish(job, 2)
+    after = site_jobs.load(job["id"])
+    assert "is gone at step" not in after["terminal"]["reason"]
+    assert "exited with code 2" in after["terminal"]["reason"]
+
+
+def test_a_stand_in_checkpoint_is_hidden_from_a_real_job(client, site_env):
+    job = site_jobs.create("train", state="failed")
+    root = config.RUNS / job["id"] / "checkpoints" / "step_000001"
+    root.mkdir(parents=True)
+    (root / "adapter.safetensors").write_bytes(b"fake")
+    (root / "state.json").write_text('{"step":1}\n', encoding="utf-8")
+    (root / ".stand-in").write_text("test-only\n", encoding="utf-8")
+    body = client.get(f"/api/v2/train/runs/{job['id']}/checkpoints").json()
+    assert body["items"] == []
+
+
+def test_break_broken_dataset_names_the_file_and_the_parse_line(client, site_env):
+    bad = site_env.root / "broken.jsonl"
+    bad.write_text('{"broken":\n', encoding="utf-8")
+    response = client.post(
+        "/api/v2/datasets/preview", json={"source": {"path": str(bad)}, "limit": 5}
+    )
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "dataset_format"
+    assert "broken.jsonl" in error["message"]
+    assert "data line 1 is not valid JSON" in error["message"]
+    assert client.get("/api/v2/train/runs").json()["items"] == []
+    page = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
+    assert "import-error" in page and "B.errorHtml(error)" in page
+
+
+def test_the_run_root_can_be_moved_for_a_small_disk_proof(tmp_path):
+    target = tmp_path / "runs"
+    env = {**os.environ, "BUBBA_RUNS": str(target)}
+    result = subprocess.run(
+        [sys.executable, "-c", "from app import config; print(config.RUNS)"],
+        cwd=str(config.ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert Path(result.stdout.strip()).resolve() == target.resolve()
 
 
 def test_break_removed_model_file_is_incomplete_and_refused(client, site_env):

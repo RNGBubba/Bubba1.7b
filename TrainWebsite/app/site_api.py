@@ -396,6 +396,7 @@ def _defaults() -> dict[str, Any]:
         "merge_policy": "finished_only",
         "gpu": gpu,
         "free_bytes": _free(config.RUNS),
+        "free_drive": config.RUNS.drive or "the run drive",
         "lease": site_jobs.blocking(),
         "model_ready": bool([item for item in models if item.get("usable")]),
         "dataset_ready": bool(datasets),
@@ -841,6 +842,8 @@ def train_checkpoints(run_id: str) -> dict[str, Any]:
             if not path.is_dir() or not (path / "adapter.safetensors").is_file():
                 continue
             if not (path / "state.json").is_file():
+                continue
+            if (path / ".stand-in").is_file() and not job.get("stand_in"):
                 continue
             try:
                 state = json.loads((path / "state.json").read_text(encoding="utf-8"))

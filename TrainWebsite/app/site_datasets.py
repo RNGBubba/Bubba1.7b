@@ -123,8 +123,9 @@ def _iter_rows(path: Path, limit: int = 20) -> Iterator[Any]:
                     continue
                 try:
                     yield json.loads(line)
-                except ValueError:
-                    yield {"__parse_error__": line[:200]}
+                except ValueError as exc:
+                    reason = getattr(exc, "msg", str(exc))
+                    yield {"__parse_error__": f"data line {index + 1} is not valid JSON ({reason})"}
     elif suffix == ".json":
         try:
             payload = json.loads(path.read_text(encoding="utf-8", errors="replace"))
@@ -208,9 +209,10 @@ def inspect_source(path: Path, limit: int = 20) -> dict[str, Any]:
         if len(rows) >= limit:
             break
     if not rows:
+        detail = issues[0] if issues else "the first row is not usable"
         raise SiteError(
             400, "dataset_format",
-            "The data has no text or messages field. The first row is not usable.",
+            f"The data cannot be used: {detail}.",
             action="Use a 'text' column or a 'messages' list with role and content.",
             details={"files": [item.name for item in files[:5]], "issues": issues[:5]},
         )
