@@ -24,7 +24,7 @@ Serve the base:
 .\.venv\Scripts\python.exe -m bubba.serving --engine llamacpp --port 8090
 ```
 
-It reads `configs/serving-llamacpp.json`, starts `llama-server` from `E:\BubbaAI\tools\llama-b13132-cuda12`, waits for `/health`, and proxies `/v1/*` on loopback. It needs no torch. On 2026-12-12 the full serving group was **54 passed, 0 skipped** twice (**93.06 s** and **112.37 s**); the live-store test runs as a real child under the S1 venv.
+It reads `configs/serving-llamacpp.json`, starts `llama-server` from `E:\BubbaAI\tools\llama-b13132-cuda12`, waits for `/health`, and proxies `/v1/*` on loopback. It needs no torch. Measured 2026-12-12 on the RTX 3060: the full serving group was **54 passed, 0 skipped** twice (**93.06 s** and **112.37 s**); the live-store test runs as a real child under the S1 venv. The record is [Serving Full Pass](vault/90%20Log/2026-12-12%20Serving%20Full%20Pass.md).
 
 The exact install, start, test and failure steps: [How to Run It](vault/00%20Start%20Here/How%20to%20Run%20It.md) (every command). The eight pages and the browser proofs: [Running the Site](vault/50%20Website/Running%20the%20Site.md) (start and stop). The serving path and its measured answers: [The llama.cpp Serving Path](vault/10%20Architecture/The%20llama.cpp%20Serving%20Path.md) (memory in the prompt).
 
