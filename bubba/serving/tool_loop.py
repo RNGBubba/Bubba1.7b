@@ -62,6 +62,59 @@ READ_SPEC: dict[str, Any] = {
 }
 
 
+def _matches(value: Any, expected: str) -> bool:
+    """Whether a JSON value has the type a schema property names."""
+
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    if expected == "object":
+        return isinstance(value, Mapping)
+    if expected == "array":
+        return isinstance(value, list)
+    return True
+
+
+def _article(expected: str) -> str:
+    return "an" if expected and expected[0] in "aeiou" else "a"
+
+
+def validate_arguments(arguments: Mapping[str, Any], schema: Mapping[str, Any]) -> str | None:
+    """Why ``arguments`` do not fit ``schema``, or ``None`` when they do.
+
+    The subset the tools use: an object at the top, ``properties`` with a type
+    and an optional enum, ``required``, and ``additionalProperties: false``.
+    A nested object or array is accepted as a value when its top-level type is
+    right; its inside is not checked, because no tool here takes one.
+    """
+
+    if schema.get("type", "object") != "object":
+        return "the schema is not for an object"
+    properties = schema.get("properties") or {}
+    for key in schema.get("required") or []:
+        if key not in arguments:
+            return f"{key} is required"
+    if schema.get("additionalProperties") is False:
+        for key in arguments:
+            if key not in properties:
+                return f"{key} is not a known argument"
+    for key, spec in properties.items():
+        if key not in arguments:
+            continue
+        expected = str((spec or {}).get("type") or "")
+        if not _matches(arguments[key], expected):
+            return f"{key} must be {_article(expected)} {expected}"
+        options = (spec or {}).get("enum")
+        if options is not None and arguments[key] not in options:
+            return f"{key} must be one of {', '.join(str(option) for option in options)}"
+    return None
+
+
 class ToolLoopError(RuntimeError):
     """The loop could not finish."""
 
@@ -115,6 +168,15 @@ class ToolBox:
 
     def specs(self) -> list[dict[str, Any]]:
         return list(self._specs)
+
+    def schema_for(self, name: str) -> dict[str, Any] | None:
+        """The parameter schema of the named tool, or ``None`` for no such tool."""
+
+        for spec in self._specs:
+            function = spec.get("function") or {}
+            if function.get("name") == name:
+                return dict(function.get("parameters") or {})
+        return None
 
     def run(self, name: str, arguments: dict[str, Any]) -> str:
         try:
@@ -232,13 +294,32 @@ class ToolLoop:
                 function = call.get("function") or {}
                 name = str(function.get("name") or "")
                 arguments = self._arguments(function.get("arguments"))
-                output = self.toolbox.run(name, arguments)
+                if arguments is None:
+                    # A missing, invalid or non-object value is a bad call, not
+                    # an empty object: a tool with no required keys must not run.
+                    output = (
+                        "refused: arguments do not match the schema: "
+                        "arguments must be a JSON object"
+                    )
+                    step_arguments: dict[str, Any] = {}
+                else:
+                    schema = self.toolbox.schema_for(name)
+                    problem = (
+                        validate_arguments(arguments, schema) if schema is not None else None
+                    )
+                    if problem:
+                        # The tool is not called: the model gets the field and
+                        # the reason as data, and may correct the call within the cap.
+                        output = f"refused: arguments do not match the schema: {problem}"
+                    else:
+                        output = self.toolbox.run(name, arguments)
+                    step_arguments = arguments
                 steps.append(
                     ToolStep(
                         round=round_index,
                         call_id=str(call.get("id") or ""),
                         name=name,
-                        arguments=arguments,
+                        arguments=step_arguments,
                         output=output,
                     )
                 )
@@ -255,16 +336,18 @@ class ToolLoop:
         )
 
     @staticmethod
-    def _arguments(raw: Any) -> dict[str, Any]:
+    def _arguments(raw: Any) -> dict[str, Any] | None:
+        """The decoded object, or ``None`` when the value is not a JSON object."""
+
         if isinstance(raw, dict):
             return raw
         if not isinstance(raw, str) or not raw.strip():
-            return {}
+            return None
         try:
             value = json.loads(raw)
         except json.JSONDecodeError:
-            return {}
-        return value if isinstance(value, dict) else {}
+            return None
+        return value if isinstance(value, dict) else None
 
     def _ask(self, messages: list[dict[str, Any]], *, stream: bool, tool_choice: Any) -> dict[str, Any]:
         payload = {
@@ -294,15 +377,8 @@ class ToolLoop:
         }
 
     def _stream(self, payload: dict[str, Any]) -> dict[str, Any]:
-        connection = self._connection()
+        connection, reply = self._open(payload)
         try:
-            connection.request(
-                "POST",
-                "/v1/chat/completions",
-                body=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-            )
-            reply = connection.getresponse()
             if reply.status != 200:
                 raise ToolLoopError(f"the server answered {reply.status}: {reply.read()[:400]!r}")
             content: list[str] = []
@@ -344,7 +420,14 @@ class ToolLoop:
             "finish_reason": finish,
         }
 
-    def _post(self, payload: dict[str, Any]) -> tuple[int, str]:
+    def _open(self, payload: dict[str, Any]) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
+        """Send one request and return its open connection and reply.
+
+        The caller owns both and closes the connection. One request body, one
+        place to send it: the buffered and the streaming answers differ only in
+        how they read the reply.
+        """
+
         connection = self._connection()
         try:
             connection.request(
@@ -353,10 +436,15 @@ class ToolLoop:
                 body=json.dumps(payload).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
             )
-            reply = connection.getresponse()
-            return reply.status, reply.read().decode("utf-8", "replace")
+            return connection, connection.getresponse()
         except (OSError, http.client.HTTPException) as exc:
+            connection.close()
             raise ToolLoopError(f"the server call failed: {type(exc).__name__}: {exc}") from exc
+
+    def _post(self, payload: dict[str, Any]) -> tuple[int, str]:
+        connection, reply = self._open(payload)
+        try:
+            return reply.status, reply.read().decode("utf-8", "replace")
         finally:
             connection.close()
 

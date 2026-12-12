@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import http.client
 import json
-import shutil
 import socket
 import threading
 import time
 from pathlib import Path
 
 import pytest
+from serving_helpers import engine_present
 
 from bubba.serving.llamacpp import (
     DEFAULT_CONFIG,
@@ -167,19 +167,9 @@ def _tool_payload(choice: object, *, stream: bool) -> dict:
 # -- the real engine ---------------------------------------------------------
 
 
-def _engine_present() -> bool:
-    if not DEFAULT_CONFIG.is_file():
-        return False
-    try:
-        config = LlamaCppConfig.load(DEFAULT_CONFIG)
-    except (OSError, ValueError):
-        return False
-    return bool(config.exe.is_file() and config.gguf.is_file() and shutil.which("nvidia-smi"))
-
-
 @pytest.mark.cuda
 @pytest.mark.slow
-@pytest.mark.skipif(not _engine_present(), reason="no llama-server, GGUF or CUDA")
+@pytest.mark.skipif(not engine_present(), reason="no llama-server, GGUF or CUDA")
 def test_one_real_answer_and_a_second_start_is_refused() -> None:
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     app = LlamaCppApp(config, 4096, port=0)
@@ -223,7 +213,7 @@ def test_one_real_answer_and_a_second_start_is_refused() -> None:
 
 @pytest.mark.cuda
 @pytest.mark.slow
-@pytest.mark.skipif(not _engine_present(), reason="no llama-server, GGUF or CUDA")
+@pytest.mark.skipif(not engine_present(), reason="no llama-server, GGUF or CUDA")
 def test_a_busy_proxy_port_leaves_no_model_running() -> None:
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     holder = socket.socket()
@@ -242,7 +232,7 @@ def test_a_busy_proxy_port_leaves_no_model_running() -> None:
 
 @pytest.mark.cuda
 @pytest.mark.slow
-@pytest.mark.skipif(not _engine_present(), reason="no llama-server, GGUF or CUDA")
+@pytest.mark.skipif(not engine_present(), reason="no llama-server, GGUF or CUDA")
 def test_stop_without_a_serve_loop_does_not_hang() -> None:
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     app = LlamaCppApp(config, 4096, port=0)
@@ -286,7 +276,7 @@ def _chat(base_url: str, question: str, *, max_tokens: int) -> tuple[int, dict]:
 
 @pytest.mark.cuda
 @pytest.mark.slow
-@pytest.mark.skipif(not _engine_present(), reason="no llama-server, GGUF or CUDA")
+@pytest.mark.skipif(not engine_present(), reason="no llama-server, GGUF or CUDA")
 def test_a_tool_call_comes_back_parsed_and_tool_choice_is_enforced() -> None:
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     app = LlamaCppApp(config, 8192, port=0)

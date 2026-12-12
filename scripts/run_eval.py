@@ -1,14 +1,22 @@
 """Score a model on the fixed eval, and say how much of the score is noise.
 
-    python scripts/run_eval.py --gguf <the Q6_K GGUF under gguf_root>
+    python scripts/run_eval.py --gguf <the GGUF we ship>
+    python scripts/run_eval.py --hf <a HuggingFace folder or repo id>
 
 The eval is ``data/eval/fixed_v2.jsonl``: 300 held-out items over five areas,
 each with a prompt, a check and a word cap. ``fixed_v1.jsonl`` still runs, so an
 old score can be compared with a new one on the same items.
 
-The prompt is the one the model sees in normal chat: the item goes in as a user
-turn through the model's own chat template, which llama-server applies on
-``/v1/chat/completions``. ``--raw-prompt`` sends the bare text to ``/completion``
+Two transports, one set of items, one scorer, one report shape:
+
+* ``--gguf`` starts the shipped path: ``LlamaCppApp`` from
+  ``bubba/serving/llamacpp.py`` and the config in ``configs/serving-llamacpp.json``.
+  The questions reach the model through llama-server's own chat template.
+* ``--hf`` loads the Python engine on the card with ``transformers``.
+
+``--base-url`` points either transport at an already-running proxy; the tests
+use it with a fake server, so the scoring, the collapse record and the exit
+code need no card. ``--raw-prompt`` sends the bare text to ``/completion``
 instead, which is what the harness did before commit fc2bc7e, and exists only to
 show the difference. ``--show-prompt`` prints both forms for the first item.
 
@@ -16,8 +24,9 @@ Two seeds are asked, and the report gives the score of each, the spread between
 them, and the noise band: the larger of the spread and the 95% interval of a
 binomial count at this set size. A move smaller than the band is not a move.
 
-This is measurement only: it starts ``llama-server`` on the GPU, asks, scores,
-and writes ``reports/eval_<model>_<date>.json``.
+This is measurement only: it starts one model, asks, scores, and writes
+``reports/eval_<model>_<date>.json``. A collapsed answer is a failed item in the
+report and makes the exit code 1; the other items still run.
 """
 
 from __future__ import annotations
@@ -27,14 +36,15 @@ import hashlib
 import json
 import math
 import re
-import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 from collections import Counter
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -43,7 +53,13 @@ PROJECT = Path(__file__).resolve().parent.parent
 # the answer check below is imported from the project's serving package.
 if str(PROJECT) not in sys.path:
     sys.path.insert(0, str(PROJECT))
-SERVER = PROJECT / "tools" / "llama-b13132-cuda12" / "llama-server.exe"
+from bubba.serving.llamacpp import (
+    DEFAULT_CONFIG,
+    LlamaCppApp,
+    LlamaCppConfig,
+    wait_for_proxy,
+)
+
 EVAL = PROJECT / "data" / "eval" / "fixed_v2.jsonl"
 AREAS = ("coding", "reasoning", "memory", "tool", "agentic")
 TIMEOUT = 300
@@ -70,11 +86,11 @@ def _template_record(template: str, source: str, **extra) -> dict:
     return record
 
 
-def _props_template(port: int) -> str:
+def _props_template(base_url: str) -> str:
     """The chat template llama-server applies, from its own /props answer."""
 
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/props", timeout=10) as reply:
+        with urllib.request.urlopen(f"{base_url.rstrip('/')}/props", timeout=10) as reply:
             props = json.loads(reply.read())
     except (urllib.error.URLError, OSError, json.JSONDecodeError):
         return ""
@@ -88,12 +104,12 @@ def _props_template(port: int) -> str:
     return ""
 
 
-def _applied_template(port: int, messages: list[dict[str, str]]) -> str:
+def _applied_template(base_url: str, messages: list[dict[str, str]]) -> str:
     """The exact text llama-server builds for these messages, from /apply-template."""
 
     body = json.dumps({"messages": messages}).encode()
     request = urllib.request.Request(
-        f"http://127.0.0.1:{port}/apply-template",
+        f"{base_url.rstrip('/')}/apply-template",
         data=body,
         headers={"Content-Type": "application/json"},
     )
@@ -105,20 +121,45 @@ def _applied_template(port: int, messages: list[dict[str, str]]) -> str:
     return str(payload.get("prompt") or "")
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+def _device_name() -> str:
+    """The card's name, without importing torch: the GGUF path has no torch."""
+
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    names = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    return names[0] if names else "unknown"
 
 
-def _wait(port: int, deadline: float) -> bool:
-    while time.time() < deadline:
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2):
-                return True
-        except (urllib.error.URLError, OSError):
-            time.sleep(1.0)
-    return False
+_CHAR_REPEAT = re.compile(r"(\S)\1{15,}")
+_WORD_REPEAT = re.compile(r"\b(\w+)(?:\s+\1\b){7,}", re.IGNORECASE)
+
+
+def _collapse_text(answer: str) -> str | None:
+    """Why a proxy answer is one repeated token, or ``None``.
+
+    The Python path has the generated token ids and uses the trainer's rule.
+    The chat reply has text only, so this is the same defect seen in text: one
+    character 16 or more times **that ends the answer**, or one word eight or
+    more times in a row (the base's measured answer was `` Paris####...``). A
+    long punctuation run inside a code answer, such as ``print('-' * 40)``, has
+    text after it and is not a collapse.
+    """
+
+    text = answer.rstrip()
+    match = _CHAR_REPEAT.search(text)
+    if match is not None and match.end() == len(text):
+        return "one character repeated 16 or more times at the end"
+    if _WORD_REPEAT.search(text):
+        return "one word repeated eight or more times in a row"
+    return None
 
 
 def _loops(answer: str) -> bool:
@@ -281,8 +322,8 @@ def score(item: dict, answer: str) -> dict:
     return {"pass": not reasons, "reasons": reasons, "notes": notes, "words": words}
 
 
-def ask(port: int, item: dict, cap: int, seed: int, temperature: float, raw: bool) -> str:
-    """One answer on the gguf arm.
+def ask(base_url: str, item: dict, cap: int, seed: int, temperature: float, raw: bool) -> str:
+    """One answer from the proxy at ``base_url``.
 
     ``raw`` posts the bare prompt to /completion, which is the old harness and is
     kept only to show what the bug did. The normal path posts the item as a user
@@ -301,7 +342,7 @@ def ask(port: int, item: dict, cap: int, seed: int, temperature: float, raw: boo
                 "stream": False,
             }
         ).encode()
-        url = f"http://127.0.0.1:{port}/completion"
+        url = f"{base_url.rstrip('/')}/completion"
     else:
         body = json.dumps(
             {
@@ -314,7 +355,7 @@ def ask(port: int, item: dict, cap: int, seed: int, temperature: float, raw: boo
                 "stream": False,
             }
         ).encode()
-        url = f"http://127.0.0.1:{port}/v1/chat/completions"
+        url = f"{base_url.rstrip('/')}/v1/chat/completions"
     request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as reply:
         payload = json.loads(reply.read())
@@ -423,16 +464,23 @@ def _noise(passes: list[dict], total: int) -> dict:
     }
 
 
-def _run_pass(port: int, items: list[dict], seed: int, temperature: float, raw: bool) -> dict:
-    """Ask every item once and score it."""
+def _score_answers(
+    items: list[dict], answers: list[str], collapse_rows: list[dict]
+) -> dict:
+    """Score one answer per item. The only scoring loop; both transports use it."""
 
+    collapsed_ids = {row["id"] for row in collapse_rows}
     per_area: dict[str, dict[str, int]] = {}
     failures: list[dict] = []
     passed = 0
     noted = 0
-    for item in items:
-        answer = ask(port, item, int(item.get("max_words") or 60), seed, temperature, raw)
-        verdict = score(item, answer)
+    for item, answer in zip(items, answers, strict=True):
+        if item.get("id") in collapsed_ids:
+            # A collapsed answer is a failed item, not a miss to explain. The
+            # text is in collapse_failures; here it is scored like any failure.
+            verdict = {"pass": False, "reasons": ["collapsed"], "notes": []}
+        else:
+            verdict = score(item, answer)
         area = item.get("area") or item.get("category") or "other"
         bucket = per_area.setdefault(area, {"pass": 0, "total": 0})
         bucket["total"] += 1
@@ -452,21 +500,78 @@ def _run_pass(port: int, items: list[dict], seed: int, temperature: float, raw: 
         if verdict["notes"]:
             noted += 1
     return {
-        "seed": seed,
-        "temperature": temperature,
         "score": passed,
         "total": len(items),
         "per_area": per_area,
         "notes": noted,
+        "collapsed": len(collapse_rows),
         "failures": failures,
     }
+
+
+def _run_pass(
+    base_url: str, items: list[dict], seed: int, temperature: float, raw: bool
+) -> tuple[dict, list[dict]]:
+    """Ask every item once; return the pass and its collapse rows."""
+
+    answers: list[str] = []
+    collapse_rows: list[dict] = []
+    for item in items:
+        answer = ask(base_url, item, int(item.get("max_words") or 60), seed, temperature, raw)
+        reason = _collapse_text(answer)
+        if reason:
+            collapse_rows.append(
+                {"id": item.get("id"), "reason": reason, "answer": answer[:600]}
+            )
+            answers.append("")
+            continue
+        answers.append(answer)
+    entry = {
+        "seed": seed,
+        "temperature": temperature,
+        **_score_answers(items, answers, collapse_rows),
+    }
+    return entry, collapse_rows
+
+
+def _run_proxy(
+    base_url: str, items: list[dict], seeds: list[int], temperature: float, raw: bool
+) -> tuple[list[dict], list[dict]]:
+    """Every seed on a running proxy; the one loop both proxy paths use."""
+
+    passes: list[dict] = []
+    collapse_rows: list[dict] = []
+    for seed in seeds:
+        entry, collapsed = _run_pass(base_url, items, seed, temperature, raw)
+        collapse_rows.extend(collapsed)
+        print(f"seed {seed}: {entry['score']}/{entry['total']}", flush=True)
+        passes.append(entry)
+    return passes, collapse_rows
+
+
+def _print_prompt(base_url: str, first: dict) -> None:
+    """Print both prompt forms and the template for one item."""
+
+    applied = _applied_template(base_url, _messages(first))
+    print("item:", first["id"])
+    print("--- raw prompt, what /completion used to receive ---")
+    print(repr(first["prompt"]))
+    print("--- templated prompt, what /v1/chat/completions sends ---")
+    print(repr(applied))
+    print("--- template, from /props ---")
+    print(repr(_props_template(base_url)))
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="score a GGUF on the fixed eval")
     parser.add_argument("--gguf", type=Path, default=None)
     parser.add_argument(
-        "--hf", default=None, help="a HuggingFace folder or repo id, for a model with no GGUF"
+        "--hf", default=None, help="the Python engine: a HuggingFace folder or repo id"
+    )
+    parser.add_argument(
+        "--base-url",
+        default=None,
+        help="an already-running llama.cpp proxy; the fake-server tests use this",
     )
     parser.add_argument("--eval", type=Path, default=EVAL)
     parser.add_argument("--out", type=Path, default=None)
@@ -503,14 +608,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--ngl",
         type=int,
-        default=99,
-        help="layers to offload to the card; a 7B f16 file needs less than 99 on a 12 GB card",
+        default=None,
+        help="override the config's GPU layers; a 7B f16 file needs fewer than 999",
     )
     parser.add_argument("--ctx", type=int, default=4096, help="server context window")
     args = parser.parse_args(argv)
 
-    if not args.gguf and not args.hf:
-        parser.error("give --gguf or --hf")
+    if not args.gguf and not args.hf and not args.base_url:
+        parser.error("give --gguf, --hf or --base-url")
     items = [
         json.loads(line)
         for line in args.eval.read_text(encoding="utf-8").splitlines()
@@ -524,17 +629,45 @@ def main(argv: list[str] | None = None) -> int:
         print("temperature 0: the seeds give the same answers, so one pass is enough")
         seeds = seeds[:1]
 
-    try:
-        import torch
-    except ImportError:
-        print("torch is not installed", file=sys.stderr)
-        return 2
-    if not torch.cuda.is_available():
-        print("no CUDA device: this eval is for the card, not the CPU", file=sys.stderr)
-        return 2
-    print(f"device=cuda gpu={torch.cuda.get_device_name(0)}")
+    started = time.time()
+
+    if args.base_url:
+        base_url = args.base_url.rstrip("/")
+        template = _template_record(
+            _props_template(base_url),
+            "llama.cpp proxy /props chat_template",
+            add_generation_prompt=True,
+        )
+        if args.show_prompt:
+            _print_prompt(base_url, items[0])
+            return 0
+        passes, collapse_rows = _run_proxy(
+            base_url, items, seeds, temperature, args.raw_prompt
+        )
+        return _finish(
+            args,
+            items,
+            passes,
+            "llama.cpp proxy",
+            _device_name(),
+            template,
+            seeds,
+            temperature,
+            collapse_rows=collapse_rows,
+            wall_s=time.time() - started,
+        )
 
     if args.hf:
+        try:
+            import torch
+        except ImportError:
+            print("torch is not installed", file=sys.stderr)
+            return 2
+        if not torch.cuda.is_available():
+            print("no CUDA device: the Python engine needs the card", file=sys.stderr)
+            return 2
+        device_name = torch.cuda.get_device_name(0)
+        print(f"device=cuda gpu={device_name}")
         passes = []
         template = {}
         collapse_rows: list[dict] = []
@@ -543,112 +676,79 @@ def main(argv: list[str] | None = None) -> int:
                 args.hf, items, seed, temperature, four_bit=bool(args.hf_4bit)
             )
             collapse_rows.extend(collapsed)
-            by_id = {row["id"]: row for row in collapsed}
-            per_area: dict[str, dict[str, int]] = {}
-            failures: list[dict] = []
-            passed = 0
-            noted = 0
-            for item, answer in zip(items, answers, strict=True):
-                if item.get("id") in by_id:
-                    # A collapsed answer is a failed item, not a miss to explain.
-                    verdict = {"pass": False, "reasons": ["collapsed"], "notes": []}
-                else:
-                    verdict = score(item, answer)
-                area = item.get("area") or item.get("category") or "other"
-                bucket = per_area.setdefault(area, {"pass": 0, "total": 0})
-                bucket["total"] += 1
-                if verdict["pass"]:
-                    bucket["pass"] += 1
-                    passed += 1
-                else:
-                    failures.append(
-                        {
-                            "id": item["id"],
-                            "area": area,
-                            "reasons": verdict["reasons"],
-                            "notes": verdict["notes"],
-                            "answer": answer[:600],
-                        }
-                    )
-                if verdict["notes"]:
-                    noted += 1
-            passes.append(
-                {
-                    "seed": seed,
-                    "temperature": temperature,
-                    "score": passed,
-                    "total": len(items),
-                    "per_area": per_area,
-                    "notes": noted,
-                    "collapsed": len(collapsed),
-                    "failures": failures,
-                }
-            )
+            entry = {
+                "seed": seed,
+                "temperature": temperature,
+                **_score_answers(items, answers, collapsed),
+            }
+            print(f"seed {seed}: {entry['score']}/{entry['total']}", flush=True)
+            passes.append(entry)
         return _finish(
-            args, items, passes, args.hf, torch, template, seeds, temperature,
+            args,
+            items,
+            passes,
+            args.hf,
+            device_name,
+            template,
+            seeds,
+            temperature,
             collapse_rows=collapse_rows,
+            wall_s=time.time() - started,
         )
 
-    port = _free_port()
-    process = subprocess.Popen(
-        [
-            str(SERVER),
-            "-m",
-            str(args.gguf),
-            "-ngl",
-            str(args.ngl),
-            "-c",
-            str(args.ctx),
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--seed",
-            str(seeds[0]),
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    print(f"device={_device_name()}")
+    config = LlamaCppConfig.load(DEFAULT_CONFIG, gguf=args.gguf)
+    if args.ngl is not None:
+        config = replace(config, n_gpu_layers=args.ngl)
+    app = LlamaCppApp(config, args.ctx, port=0)
+    thread: threading.Thread | None = None
     try:
-        if not _wait(port, time.time() + TIMEOUT):
-            print(f"llama-server did not become ready for {args.gguf.name}", file=sys.stderr)
-            return 2
+        app.start()
+        thread = threading.Thread(target=app.serve_forever, daemon=True)
+        thread.start()
+        wait_for_proxy(app.base_url, timeout=TIMEOUT)
+        base_url = app.base_url
         template = _template_record(
-            _props_template(port), "gguf /props chat_template", add_generation_prompt=True
+            _props_template(base_url), "gguf /props chat_template", add_generation_prompt=True
         )
         if args.show_prompt:
-            first = items[0]
-            applied = _applied_template(port, _messages(first))
-            print("item:", first["id"])
-            print("--- raw prompt, what /completion used to receive ---")
-            print(repr(first["prompt"]))
-            print("--- templated prompt, what /v1/chat/completions sends ---")
-            print(repr(applied))
-            print("--- template, from /props ---")
-            print(repr(_props_template(port)))
+            _print_prompt(base_url, items[0])
             return 0
-        passes = []
-        for seed in seeds:
-            entry = _run_pass(port, items, seed, temperature, args.raw_prompt)
-            print(
-                f"seed {seed}: {entry['score']}/{entry['total']}",
-                flush=True,
-            )
-            passes.append(entry)
+        passes, collapse_rows = _run_proxy(
+            base_url, items, seeds, temperature, args.raw_prompt
+        )
     finally:
-        process.terminate()
-        try:
-            process.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            process.kill()
+        app.stop()
+        if thread is not None:
+            thread.join(timeout=30)
 
-    return _finish(args, items, passes, args.gguf.name, torch, template, seeds, temperature)
+    return _finish(
+        args,
+        items,
+        passes,
+        args.gguf.name,
+        _device_name(),
+        template,
+        seeds,
+        temperature,
+        collapse_rows=collapse_rows,
+        wall_s=time.time() - started,
+    )
 
 
 def _finish(
-    args, items, passes, model_name, torch, template, seeds, temperature, collapse_rows=None
+    args,
+    items,
+    passes,
+    model_name,
+    device_name,
+    template,
+    seeds,
+    temperature,
+    collapse_rows=None,
+    wall_s: float = 0.0,
 ) -> int:
-    """Print the summary and write the report. Both paths end here.
+    """Print the summary and write the report. Every transport ends here.
 
     A collapsed answer (the base with its cache on) is recorded, scored as a
     failure and counted out loud. The run's exit code fails when any appeared,
@@ -658,6 +758,7 @@ def _finish(
     collapse_rows = list(collapse_rows or [])
 
     total = len(items)
+    per_item_s = wall_s / (total * len(passes)) if total and passes else 0.0
     noise = _noise(passes, total)
     best = max(passes, key=lambda entry: entry["score"])
     areas = sorted({item.get("area") or item.get("category") or "other" for item in items})
@@ -678,8 +779,10 @@ def _finish(
         "eval": str(args.eval),
         "seeds": seeds,
         "temperature": temperature,
-        "device": torch.cuda.get_device_name(0),
+        "device": device_name,
         "date": date.today().isoformat(),
+        "wall_s": round(wall_s, 2),
+        "per_item_s": round(per_item_s, 3),
         "prompt": {
             "shape": "one user turn through the model's chat template",
             "endpoint": "/completion (raw)" if args.raw_prompt else "/v1/chat/completions",
@@ -701,6 +804,7 @@ def _finish(
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(line, flush=True)
+    print(f"wall {wall_s:.1f}s, {per_item_s:.2f}s per item", flush=True)
     if best.get("notes"):
         print(
             f"notes: {best['notes']} answers repeated a phrase or ran long (not counted as misses)"

@@ -22,16 +22,6 @@ sys.modules[SPEC.name] = run_eval
 SPEC.loader.exec_module(run_eval)
 
 
-class _Cuda:
-    @staticmethod
-    def get_device_name(index: int) -> str:
-        return "fake card"
-
-
-class _Torch:
-    cuda = _Cuda()
-
-
 def _args(tmp_path: Path) -> SimpleNamespace:
     return SimpleNamespace(
         eval=tmp_path / "eval.jsonl",
@@ -69,17 +59,29 @@ def test_a_collapsed_answer_keeps_its_id_and_fails_the_run(tmp_path: Path, capsy
         {"id": "q1", "area": "reasoning", "reasons": ["collapsed"], "notes": [], "answer": ""}
     ]
     code = run_eval._finish(
-        _args(tmp_path), items, _pass(failures), "fake", _Torch(), {}, [42], 0.0,
+        _args(tmp_path),
+        items,
+        _pass(failures),
+        "fake",
+        "fake card",
+        {},
+        [42],
+        0.0,
         collapse_rows=rows,
+        wall_s=1.5,
     )
     assert code == 1
     printed = capsys.readouterr().out
     assert "COLLAPSED: 1 answer(s)" in printed
     assert "q1" in printed
+    assert "wall 1.5s, 0.75s per item" in printed
     report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     assert report["collapsed"] == 1
     assert report["collapse_failures"] == rows
     assert report["failures"][0]["id"] == "q1"
+    assert report["device"] == "fake card"
+    assert report["wall_s"] == 1.5
+    assert report["per_item_s"] == 0.75
 
 
 def test_a_clean_run_returns_zero(tmp_path: Path) -> None:
@@ -88,7 +90,7 @@ def test_a_clean_run_returns_zero(tmp_path: Path) -> None:
     passes[0]["score"] = 1
     passes[0]["total"] = 1
     code = run_eval._finish(
-        _args(tmp_path), items, passes, "fake", _Torch(), {}, [42], 0.0, collapse_rows=[]
+        _args(tmp_path), items, passes, "fake", "fake card", {}, [42], 0.0, collapse_rows=[]
     )
     assert code == 0
     report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))

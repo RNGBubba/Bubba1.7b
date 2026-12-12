@@ -104,13 +104,21 @@ The argument fragments between those frames join to `{"location":"Paris","unit":
 
 `tool_choice` is enforced, not ignored. The same weather question with `tool_choice` naming `get_time` returned a `get_time` call with `{"timezone":"Europe/Paris"}`; `"required"` returned the weather call; `"none"` returned `finish_reason: "stop"` and the raw `<tool_call>` markup as text in `content`.
 
-The site may rely on: a parsed `tool_calls` array with `function.name` and a JSON string in `function.arguments`; the stream's `index` and `id` fields, the name in the first fragment and the arguments split after it; the closing `finish_reason: "tool_calls"`; and `tool_choice` being honored for a named function, `"required"` and `"none"`. It may not rely on `"none"` stopping the model from writing tool-call text: it can still appear in `content`. This pass did not test arguments that break the schema, so the caller must validate the decoded object before it runs anything.
+The site may rely on: a parsed `tool_calls` array with `function.name` and a JSON string in `function.arguments`; the stream's `index` and `id` fields, the name in the first fragment and the arguments split after it; the closing `finish_reason: "tool_calls"`; and `tool_choice` being honored for a named function, `"required"` and `"none"`. It may not rely on `"none"` stopping the model from writing tool-call text: it can still appear in `content`. The loop below validates the decoded object before it runs anything.
 
 The test `tests/test_serving_llamacpp.py::test_a_tool_call_comes_back_parsed_and_tool_choice_is_enforced` sends the same request, checks the parsed name and JSON arguments on both paths, and checks that naming `get_time` returns `get_time`.
 
 ## The tool loop
 
 `bubba/serving/tool_loop.py` runs the calls the server parses. `ToolBox` holds `list_files` and `read_file`, both confined to one folder. `ToolLoop` sends the request, runs each call, appends the result as a `role: tool` message with the `tool_call_id`, and asks again until the model answers in text. It stops after four rounds and raises `ToolLoopExhausted`; a final answer cut by `max_tokens` raises `ToolLoopError`, not a short "answer".
+
+The loop's request, first round, exact:
+
+```json
+{"messages":[{"role":"user","content":"Read notes/secret.txt with the read_file tool and tell me the access code."}],"tools":[{"type":"function","function":{"name":"list_files","description":"List the files and folders in a folder under the tool folder.","parameters":{"type":"object","properties":{"folder":{"type":"string","description":"Folder relative to the tool folder; use . for the top"}},"required":["folder"],"additionalProperties":false}}},{"type":"function","function":{"name":"read_file","description":"Read a small text file under the tool folder.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"File path relative to the tool folder"}},"required":["path"],"additionalProperties":false}}}],"tool_choice":"auto","temperature":0.0,"max_tokens":256,"stream":false}
+```
+
+`messages` grows after the call: the user turn, then the assistant message carrying `tool_calls`, then one `role: tool` message per call with its id and result. `tool_choice` is `"auto"` after the first round (and on every round when the caller does not force one).
 
 The two file tools stay inside `ToolBox.root`. An absolute, drive-relative or UNC path, and any relative path that resolves outside the root, returns `refused: '<path>' is outside the tool folder` before the file is touched. A missing file returns `error: no such file: ...`; a missing folder returns `error: no such folder: ...`; a directory passed to `read_file` returns `error: not a file: ...`; a tool that raises returns `error: <Type>: <message>`. All of these are text in the tool result, so the model sees the failure as data.
 
@@ -157,9 +165,85 @@ The model's answers, whole:
 
 The loop cap has its own test with a fake server (`test_the_loop_stops_after_max_rounds`), and a `length` finish is an error (`test_a_truncated_final_answer_is_an_error`).
 
-What the site may rely on: a parsed call becomes a local result, the model's next turn uses that result, both paths work, a refusal or a broken tool is data, and the loop stops loudly instead of spinning. What is still unproven: several tool calls in one turn (the loop runs them in order, but the model was not made to emit two at once), parallel calls, the server validating arguments against the schema, and the model choosing a tool without `tool_choice` (every test forces the first call).
+### Several calls in one turn
 
-The site can call `ToolLoop` directly, or repeat the same three steps: send `tools`, run the named call, append the assistant message with `tool_calls` and a `role: tool` message with the `tool_call_id` and the result.
+When one assistant message carries several calls, the loop runs every one, in order, then asks the model again once after the whole list. It does not ask between calls.
+
+The fake server test `test_every_call_in_one_message_runs_in_order` returns two calls in one message, `read_file` (`call-a`) then `list_files` (`call-b`). Both run; the two `role: tool` messages come back in the same order, each with its own `tool_call_id`; the server sees exactly two requests, the second after both results. The outputs and ids are asserted in the test. Parallel calls are not built and are not needed: one card, one slot, and the tools are file reads.
+
+### Arguments are checked before the tool runs
+
+`ToolLoop` checks the decoded arguments against that tool's schema before it calls the tool: a required key is present, each type is right, an enum value is one of its choices, and no unknown key is sent. A bad call never reaches the tool. The result is text, like every other tool failure:
+
+```text
+refused: arguments do not match the schema: path is required
+refused: arguments do not match the schema: path must be a string
+refused: arguments do not match the schema: mode is not a known argument
+```
+
+The model may correct the call and try again inside the four-round cap. The fake server test `test_arguments_are_checked_before_the_tool_runs` sends those three bad calls, then a corrected `read_file`; the three refusals are in the trail, `74-Q` is absent until the corrected call, and the file is read on the retry. `test_validate_arguments_names_the_field_and_the_reason` checks the checker directly, including the enum. A real model has not been made to emit bad arguments; its valid calls pass the same check.
+
+### `auto` without a forced first call
+
+The committed real-model test `test_the_model_chooses_the_tool_without_a_forced_choice` sends both file questions with **no** `tool_choice` (the loop's `"auto"`), three times each. All six runs chose the right tool with the right arguments:
+
+| Question | Calls chosen, 3 of 3 | Answer |
+|---|---|---|
+| read `notes/secret.txt` | `read_file({"path": "notes/secret.txt"})` | 74-Q |
+| list `docs`, then read the `q` file | `list_files({"folder": "docs"})`, then `read_file({"path": "docs/q7-notes.txt"})` | 31-F |
+
+So `auto` is allowed; the rule is not "force the first call, then auto". One lucky run would not have been enough: the test runs each question three times, and a single wrong tool or argument fails it. The run is `pytest tests/test_serving_tool_loop.py -m "cuda and slow"`: 6 passed, 13.27 s on the final code (29.55 s on the first run).
+
+### One loop, and the three lines a page needs
+
+The loop is the one implementation. The page owner adds this import and does not repeat the steps. The site does not import it yet: `TrainWebsite/app` still parses `tool_calls` itself and has no `ToolLoop`; this pass does not touch the site, so that migration is the site owner's. The exact import and the three lines a page needs:
+
+```python
+from bubba.serving.tool_loop import ToolBox, ToolLoop
+
+run = ToolLoop(base_url, ToolBox(folder)).run(question)
+answer = run.answer
+```
+
+`base_url` is the loopback URL of the serving process; `folder` is the one folder the tools may read. When the page moves, this import is the only path: it must have no second copy of the request/run/append loop.
+
+What the site may rely on: a parsed call becomes a local result, the model's next turn uses that result, both paths work, a refusal or a broken tool is data, several calls in one message run in order before the next ask, bad arguments are refused before the tool, and the loop stops loudly instead of spinning. What is still unproven: parallel calls (not built), and a real model emitting arguments that break its schema (the checker is proven with a fake server; real calls so far were valid).
+
+## Scoring the GGUF
+
+`scripts/run_eval.py` now has two transports with one scorer. `--gguf` starts this path: `LlamaCppApp` from `bubba/serving/llamacpp.py`, the flags from `configs/serving-llamacpp.json`, a free loopback port, and llama-server's own chat template. It runs in the project venv, which has no torch. `--hf` loads the Python engine on the card with `transformers`. Both feed one `_score_answers` loop and one `_finish`, so the score, the failures and the report shape are one code path.
+
+```powershell
+# the fixed set is generated deterministically, not committed
+E:\BubbaAIv2\.venv\Scripts\python.exe scripts\make_eval_set.py
+
+# the shipped GGUF through this path
+E:\BubbaAIv2\.venv\Scripts\python.exe scripts\run_eval.py --gguf F:\bubba-cache\lfm3\LFM3-1.7B-F16.gguf
+
+# the Python engine (an interpreter with torch installed)
+python scripts\run_eval.py --hf F:\bubba-cache\lfm3
+
+# no card: the same scorer against a fake proxy; the tests use this
+python scripts\run_eval.py --base-url http://127.0.0.1:<port> --eval <items.jsonl> --out <report.json>
+```
+
+Before this pass the `--gguf` arm started its own `llama-server` from the missing `PROJECT/tools/...` path with its own flags. That arm is gone: the eval now starts the accepted app, so the file the site ships is the file the eval scores.
+
+The guards hold on the proxy path. The chat reply has text, not token ids, so a collapse is found in the text: one character 16 or more times **at the end of the answer**, or one word eight or more times in a row (the base's measured answer was ` Paris####...`). A punctuation run inside a code answer, such as `print('-' * 40)`, has text after it and is not a collapse; `test_a_punctuation_run_inside_an_answer_is_not_a_collapse` proves both sides. A collapse is recorded by id and text, scored as a failed item, and the run continues; the exit code is 1 when any appeared. `tests/test_run_eval_proxy.py` proves all of it with a fake server: one collapsed item gives 1/2 and exit 1, a clean run gives 2/2 and exit 0, and a wrong answer gives 0/2 with exit 0 (a miss is not a crash). `tests/test_run_eval_collapse.py` checks the same report fields and exit code on `_finish`.
+
+The Python engine keeps the token-id guard from `kvgen.py`; the proxy path keeps the text guard. The scoring is the same function; only what counts as a collapsed answer differs, because the two transports return different things.
+
+### The 10-item smoke run
+
+On 2026-12-12, RTX 3060 12 GB, `LFM3-1.7B-F16.gguf`, context 4,096, greedy, two items from each of the five areas (the first two ids per area in the generated fixed set):
+
+| Score | Wall | Per item | Exit | Collapsed |
+|---:|---:|---:|---:|---:|
+| 10/10 | 11.5 s | 1.15 s | 0 | 0 |
+
+The first cold run of the same ten items took 27.9 s (2.79 s per item); the final code's warm run took 11.5 s (1.15 s per item). Both scored 10/10 with no collapse. Two answers were noted as repeating a phrase or running long; notes are not misses. The score is a smoke run, not the 300-item number: ten items is too small to compare models, and the 300-item GGUF score is still untested. It proves the path loads the shipped file, asks the fixed questions through the chat template, scores them, and writes the same report.
+
+The report has `score`, `total`, `passes` (one per seed), `failures`, `collapsed`, `collapse_failures`, `wall_s`, `per_item_s`, `device`, and the template record. The 10-item run used a temporary report; the 300-item command writes `reports/eval_<model>_<date>.json`.
 
 ## Limits
 
@@ -186,8 +270,12 @@ The website owner moves the Serve page onto this CLI and passes its `/health` th
 # the path, the flags, the bounds, one real answer and the tool call
 E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_llamacpp.py -q
 
-# the tool loop: file answer, stream, two rounds, two failures, the cap
+# the tool loop: file answer, stream, two rounds, two failures, the cap,
+# the two-call message, the bad-argument refusal, and 3x2 auto runs
 E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_tool_loop.py -q
+
+# the eval guards with no card: scoring, collapse record and exit code
+E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_run_eval_proxy.py tests\test_run_eval_collapse.py -q
 
 # the CLI the site will call
 E:\BubbaAIv2\.venv\Scripts\python.exe -m bubba.serving --engine llamacpp --port 8090

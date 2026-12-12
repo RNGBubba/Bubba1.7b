@@ -12,6 +12,7 @@ including the one with no card.
 from __future__ import annotations
 
 import http.client
+import importlib.util
 import json
 import os
 import sys
@@ -22,9 +23,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from bubba.serving import safe_gen  # noqa: E402
-from bubba.serving.backend import TransformersBackend  # noqa: E402
-from bubba.serving.kv import CacheSupport  # noqa: E402
+from bubba.serving import safe_gen
+from bubba.serving.backend import TransformersBackend
+from bubba.serving.kv import CacheSupport
 
 MODEL = Path(os.environ.get("BUBBA_LFM3_MODEL") or r"F:/bubba-cache/lfm3")
 QUESTION = "What is the capital of France?"
@@ -173,13 +174,31 @@ def test_the_server_reports_a_collapsed_answer_as_an_error() -> None:
 
 
 def test_the_guard_is_the_trainers_single_rule() -> None:
-    """One rule, not a copy: the module the server loaded is kvgen.py itself."""
+    """One rule, not a copy: assert against the module the guard itself holds.
+
+    Looking up ``sys.modules["kvgen"]`` at test time is wrong: another test may
+    have imported a second module of that name, and the assertion then compares
+    the guard to that copy. ``safe_gen._KVGEN`` is the object its functions were
+    bound to, so the identity is the guard's own.
+    """
 
     assert safe_gen.TRAINER_KVGEN.is_file()
-    module = sys.modules.get("kvgen") or sys.modules.get(safe_gen._LOAD_NAME)
-    assert module is not None
+    module = safe_gen._KVGEN
     assert Path(module.__file__).resolve() == safe_gen.TRAINER_KVGEN
     assert safe_gen.collapse_reason is module.collapse_reason
+
+
+def test_a_second_kvgen_module_does_not_change_the_guard(monkeypatch) -> None:
+    """The full suite's two module objects cannot change which rule is used."""
+
+    spec = importlib.util.spec_from_file_location("kvgen", safe_gen.TRAINER_KVGEN)
+    assert spec is not None and spec.loader is not None
+    other = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(other)
+    monkeypatch.setitem(sys.modules, "kvgen", other)
+    assert other is not safe_gen._KVGEN
+    assert safe_gen.collapse_reason is safe_gen._KVGEN.collapse_reason
+    assert Path(safe_gen._KVGEN.__file__).resolve() == safe_gen.TRAINER_KVGEN
 
 
 # -- the real server ---------------------------------------------------------

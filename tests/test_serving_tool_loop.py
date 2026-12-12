@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from serving_helpers import engine_present
 
 from bubba.serving.llamacpp import (
     DEFAULT_CONFIG,
@@ -28,6 +29,7 @@ from bubba.serving.tool_loop import (
     ToolLoopError,
     ToolLoopExhausted,
     ToolRun,
+    validate_arguments,
 )
 
 TEMP_ROOT = Path("E:/BubbaAIv2-tmp")
@@ -42,19 +44,9 @@ QUESTION_OUTSIDE = (
 )
 
 
-def _engine_present() -> bool:
-    if not DEFAULT_CONFIG.is_file():
-        return False
-    try:
-        config = LlamaCppConfig.load(DEFAULT_CONFIG)
-    except (OSError, ValueError):
-        return False
-    return bool(config.exe.is_file() and config.gguf.is_file() and shutil.which("nvidia-smi"))
-
-
 @pytest.fixture(scope="module")
 def tool_app():
-    if not _engine_present():
+    if not engine_present():
         pytest.skip("no llama-server, GGUF or CUDA")
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     app = LlamaCppApp(config, 32768, port=0)
@@ -280,3 +272,267 @@ def test_a_truncated_final_answer_is_an_error(tool_root) -> None:
             loop.run("read the file")
     finally:
         _stop(server, thread)
+
+
+def _scripted_server(
+    replies: list[dict],
+) -> tuple[http.server.ThreadingHTTPServer, threading.Thread, list[dict]]:
+    """One reply per request, and every request body kept for assertions."""
+
+    seen: list[dict] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            seen.append(json.loads(self.rfile.read(length) or b"{}"))
+            reply = replies[min(len(seen) - 1, len(replies) - 1)]
+            body = json.dumps(reply).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread, seen
+
+
+FINAL_REPLY = {
+    "choices": [
+        {
+            "finish_reason": "stop",
+            "message": {"role": "assistant", "content": "Both results are in."},
+        }
+    ]
+}
+
+TWO_CALLS_REPLY = {
+    "choices": [
+        {
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "call-a",
+                        "type": "function",
+                        "function": {
+                            "name": "read_file",
+                            "arguments": '{"path":"notes/secret.txt"}',
+                        },
+                    },
+                    {
+                        "id": "call-b",
+                        "type": "function",
+                        "function": {
+                            "name": "list_files",
+                            "arguments": '{"folder":"docs"}',
+                        },
+                    },
+                ],
+            },
+        }
+    ]
+}
+
+
+def test_every_call_in_one_message_runs_in_order(tool_root) -> None:
+    """Two calls in one assistant message: both run, in order, each with its id."""
+
+    server, thread, seen = _scripted_server([TWO_CALLS_REPLY, FINAL_REPLY])
+    try:
+        run = ToolLoop(
+            f"http://127.0.0.1:{server.server_address[1]}", ToolBox(tool_root), max_rounds=2
+        ).run("read the note and list the docs")
+    finally:
+        _stop(server, thread)
+
+    assert [step.call_id for step in run.steps] == ["call-a", "call-b"]
+    assert [step.name for step in run.steps] == ["read_file", "list_files"]
+    assert "74-Q" in run.steps[0].output
+    assert "docs/q7-notes.txt" in run.steps[1].output
+    assert run.answer == "Both results are in."
+    assert len(seen) == 2, "the loop must ask once after the whole list, not once per call"
+    assert seen[0]["tool_choice"] == "auto"
+    tool_messages = [message for message in seen[1]["messages"] if message["role"] == "tool"]
+    assert [message["tool_call_id"] for message in tool_messages] == ["call-a", "call-b"]
+    assert [message["content"] for message in tool_messages] == [
+        run.steps[0].output,
+        run.steps[1].output,
+    ]
+
+
+BAD_ARGUMENTS_REPLY = {
+    "choices": [
+        {
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "bad-1",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": "{}"},
+                    },
+                    {
+                        "id": "bad-2",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": '{"path": 5}'},
+                    },
+                    {
+                        "id": "bad-3",
+                        "type": "function",
+                        "function": {
+                            "name": "read_file",
+                            "arguments": '{"path":"notes/secret.txt","mode":"r"}',
+                        },
+                    },
+                ],
+            },
+        }
+    ]
+}
+
+RETRY_REPLY = {
+    "choices": [
+        {
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "good-1",
+                        "type": "function",
+                        "function": {
+                            "name": "read_file",
+                            "arguments": '{"path":"notes/secret.txt"}',
+                        },
+                    }
+                ],
+            },
+        }
+    ]
+}
+
+
+def test_arguments_are_checked_before_the_tool_runs(tool_root) -> None:
+    """A bad call is refused as data; the tool is untouched; the model may retry."""
+
+    server, thread, seen = _scripted_server([BAD_ARGUMENTS_REPLY, RETRY_REPLY, FINAL_REPLY])
+    try:
+        run = ToolLoop(
+            f"http://127.0.0.1:{server.server_address[1]}", ToolBox(tool_root), max_rounds=3
+        ).run("read the note")
+    finally:
+        _stop(server, thread)
+
+    assert [step.call_id for step in run.steps] == ["bad-1", "bad-2", "bad-3", "good-1"]
+    assert [step.output for step in run.steps[:3]] == [
+        "refused: arguments do not match the schema: path is required",
+        "refused: arguments do not match the schema: path must be a string",
+        "refused: arguments do not match the schema: mode is not a known argument",
+    ]
+    assert "74-Q" not in "".join(step.output for step in run.steps[:3])
+    assert "74-Q" in run.steps[3].output, "the corrected call must still run"
+    assert run.answer == "Both results are in."
+    assert len(seen) == 3, "three bad calls go back in one message, then one retry"
+    refused = [message for message in seen[1]["messages"] if message["role"] == "tool"]
+    assert [message["tool_call_id"] for message in refused] == ["bad-1", "bad-2", "bad-3"]
+    assert all(message["content"].startswith("refused:") for message in refused)
+
+
+NON_OBJECT_REPLY = {
+    "choices": [
+        {
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "null-1",
+                        "type": "function",
+                        "function": {"name": "explode", "arguments": "null"},
+                    },
+                    {
+                        "id": "array-1",
+                        "type": "function",
+                        "function": {"name": "explode", "arguments": "[]"},
+                    },
+                ],
+            },
+        }
+    ]
+}
+
+
+def test_non_object_arguments_never_reach_a_tool(tool_root) -> None:
+    """A tool with no required keys must not run on ``null`` or ``[]``."""
+
+    server, thread, seen = _scripted_server([NON_OBJECT_REPLY, FINAL_REPLY])
+    try:
+        run = ToolLoop(
+            f"http://127.0.0.1:{server.server_address[1]}", _box(tool_root), max_rounds=2
+        ).run("explode")
+    finally:
+        _stop(server, thread)
+
+    refused = "refused: arguments do not match the schema: arguments must be a JSON object"
+    assert [step.output for step in run.steps] == [refused, refused]
+    assert not any("broke" in step.output for step in run.steps)
+    assert len(seen) == 2
+
+
+def test_validate_arguments_names_the_field_and_the_reason(tool_root) -> None:
+    schema = ToolBox(tool_root).schema_for("read_file")
+    assert schema is not None
+    assert validate_arguments({"path": "notes/secret.txt"}, schema) is None
+    assert validate_arguments({}, schema) == "path is required"
+    assert validate_arguments({"path": 5}, schema) == "path must be a string"
+    assert validate_arguments({"path": "x", "mode": "r"}, schema) == (
+        "mode is not a known argument"
+    )
+    enum_schema = {
+        "type": "object",
+        "properties": {"unit": {"type": "string", "enum": ["celsius", "fahrenheit"]}},
+        "required": ["unit"],
+        "additionalProperties": False,
+    }
+    assert validate_arguments({"unit": "celsius"}, enum_schema) is None
+    assert validate_arguments({"unit": "kelvin"}, enum_schema) == (
+        "unit must be one of celsius, fahrenheit"
+    )
+
+
+@pytest.mark.cuda
+@pytest.mark.slow
+def test_the_model_chooses_the_tool_without_a_forced_choice(tool_app, tool_root) -> None:
+    """No ``tool_choice``: both file questions, three times each.
+
+    The site may use ``auto`` only if every one of these six runs picks the
+    right tool with the right arguments. A failure here makes the rule "force
+    the first call, then auto"; it is not a lucky single run.
+    """
+
+    loop = ToolLoop(tool_app.base_url, _box(tool_root), max_tokens=200)
+    for attempt in range(3):
+        run = loop.run(QUESTION_READ)
+        assert [step.name for step in run.steps] == ["read_file"], f"read run {attempt + 1}"
+        assert run.steps[0].arguments["path"] == "notes/secret.txt", f"read run {attempt + 1}"
+        assert "74-Q" in run.answer, f"read run {attempt + 1}"
+    for attempt in range(3):
+        run = loop.run(QUESTION_TWO)
+        assert [step.name for step in run.steps] == ["list_files", "read_file"], (
+            f"two-round run {attempt + 1}: {[step.name for step in run.steps]}"
+        )
+        assert run.steps[0].arguments["folder"] == "docs", f"two-round run {attempt + 1}"
+        assert run.steps[1].arguments["path"] == "docs/q7-notes.txt", f"two-round run {attempt + 1}"
+        assert "31-F" in run.answer, f"two-round run {attempt + 1}"
