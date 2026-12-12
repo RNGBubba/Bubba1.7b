@@ -16,7 +16,7 @@ The release is one base plus one adapter, published as GGUF at two quantisations
 | Adapter | A `safetensors` file and `adapter.json`, loaded with a flag | Not trained |
 | Quantisations | Q5_K_M and Q6_K, with imatrix | Planned |
 | Wrapper | The Python memory and serving process | Code here, not packaged |
-| Model card | The licence, the context, the measured speed, the limits | Planned |
+| Model card | The licence, the context, the measured speed, the limits | Drafted: `MODEL_CARD.md` |
 | Serve command | One command at 256k | Not wired for LFM3 |
 
 ## The gate
@@ -46,6 +46,6 @@ The floors are a starting point, not a verdict. Every speed test reports prompt 
 
 - No GGUF for LFM3.
 - No adapter.
-- No model card.
+- No released model card (the draft is in the repo).
 - No Hugging Face repository.
 - No licence file in this repo.

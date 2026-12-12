@@ -1,8 +1,10 @@
 # --- weights and large artifacts (never in git) ---
+# Public repo rule: no weights, no GGUF, no run artifacts, no checkpoints.
 checkpoints/
 exports/
 snapshots/
 TrainWebsite/exports/
+TrainWebsite/artifacts/
 *.safetensors
 *.gguf
 *.pt
@@ -11,7 +13,13 @@ TrainWebsite/exports/
 *.npz
 
 # --- live data, run state and caches ---
+# Public repo rule: the live memory store and its notes never leave the machine.
 store/
+real-store/
+*.sqlite3
+*.sqlite3-*
+*.sqlite
+*.db
 data/*
 !data/eval/
 !data/eval/**
@@ -49,7 +57,7 @@ vault/03-Sessions/
 vault/04-Retrieval/
 vault/05-Project/
 vault/06-Contradictions/
-vault/.obsidian/workspace*.json
+vault/.obsidian/
 
 # --- local tools and secrets ---
 # The pinned llama.cpp copy is local (211 MB); only its pin file is tracked.

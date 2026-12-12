@@ -49,6 +49,12 @@ Plan policy: one main plus five rotating, under 400 GB. That is a policy, not a 
 
 Before any push: run the secrets test, run `git status`, and read the file list. A token in history is a token leaked, even if a later commit deletes it.
 
+## The public repo guard (2026-12-12)
+
+`.gitignore` now also excludes the live store files (`*.sqlite3`, `*.sqlite`, `*.db`), `real-store/`, `TrainWebsite/artifacts/` and the whole `vault/.obsidian/` folder.
+
+The scan of every local commit found no token, key, password or `.env` file. It did find two proof files under `data/eval/memory/` that carry a Windows home-folder path in a temp path: `live_capacity.json` (added in `420a8d4`) and `live_turn_proof.json` (added in `4bdd454`). The push stopped there. The choice to rewrite those commits or accept the path is mrbubba's. See [[2026-12-12 Public Repo]].
+
 ## What is not built
 
 - No scheduled backup task exists yet. The scripts are manual.

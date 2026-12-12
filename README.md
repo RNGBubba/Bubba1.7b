@@ -2,7 +2,7 @@
 
 Bubba is a frozen 1.7B base model with a trained adapter, a memory and graph wrapper, and a local website that can train, serve, chat, code and evaluate.
 
-The base is LFM3-1.7B. The base stays frozen. The adapter sits beside it. The wrapper adds memory without using video memory. This folder is the new home; the old build stays in `E:\BubbaAI` as the fallback.
+The base is LFM3-1.7B. The base stays frozen. The adapter sits beside it. The wrapper adds memory without using video memory. This repository is the new home; the old build is kept as a fallback.
 
 ## Run it
 
@@ -152,9 +152,7 @@ Open `vault/` as its own Obsidian vault. Every folder has an index, and every no
 
 ## Licence
 
-There is no licence file in this repo yet. That choice is mrbubba's.
-
-The base's licence allows use and publication with a 10 million US dollar revenue cap, and it is not open source, per the project plan. The model card must say so. Read the base's licence before publishing anything. The open decisions: [licence note](vault/80%20Release/Licence.md) (what the base allows) and [decisions log](vault/00%20Start%20Here/Decisions%20Log.md) (every choice and its reason).
+The base model is **LFM3-1.7B**. Its licence allows use and publication, with a revenue cap of **10 million US dollars a year**. It is **not open source**. The base stays as it is: it is frozen and unmodified, and its terms apply to this code and to any model made from it. A public repository does not change those terms. No weights are in this repository; weights go to Hugging Face when mrbubba says so. This repository has no code licence yet. More: [licence note](vault/80%20Release/Licence.md) and [model card](MODEL_CARD.md).
 
 ## What is missing
 
@@ -163,7 +161,7 @@ The base's licence allows use and publication with a 10 million US dollar revenu
 - The rebuilt pages are live and a 2-step run through the Train page finished on 2026-12-12, from a shell with no opt-in: the run's own record carries it. No merged model exists yet, so Chat has no adapter to load. On this machine `.venv` holds pytest and numpy only; the site runs under `trainer_python`, which has the web app and torch. The llama.cpp child starts under `.venv` and needs no torch.
 - The HF download, the rest of the export chain, EvalScope, dashboard and memory capture workers are open; their pages say so. The export route records a job from a finished run; the page does not yet show its progress or file. The fixed eval runner is built with a GGUF/PyTorch transport.
 - The live memory store is `E:\BubbaAIv2\store\memory.sqlite3`, with BGE as the live embedder and `vector_first` as the live fusion rule. S0, S1, S2 and S3 are measured against the old tree; S4 copied the working 222-record BGE store into v2 and re-verified 1.000 store R@20 and `S0-SEM-038` rank 1. The 49 still have no active **hash** vector; the old hash arm is not the live path. The 3 multi-hop strict misses need the graph. Vector-first was adopted on the R@20 gate (store 100%, paraphrase 77.5% against conditional 100%/70%); it costs 2.13 store R@5 points and 0.0122 store MRR. PRF expansion is rejected; the reranker is rejected for good. The separate real content store is `E:\BubbaAIv2\real-store\store\memory.sqlite3`; S7 rebuilt it with **6,103 records** at 256/32 from the frozen snapshot. Its final recall and restart/serving proofs are in [S7](vault/30%20Memory/S7%20Chunk%20Rule%202026-12-12.md); it is not the live 223 store. The site serving launcher now prefers the S1 Python 3.12 environment, which has the backend and FastEmbed; without it, serving's own health reports memory false with the import reason.
-- The Chat memory checkbox now turns serving's memory off: serving honors `memory:false`, skips retrieval and returns no `bubba_memory`; the page already sends the flag, so an unchecked switch proves memory was unused. The GitHub repo and the licence need mrbubba's yes.
+- The Chat memory checkbox now turns serving's memory off: serving honors `memory:false`, skips retrieval and returns no `bubba_memory`; the page already sends the flag, so an unchecked switch proves memory was unused. The public repository is [Bubba-1.7B](https://github.com/RNGBubba/Bubba-1.7B); the code licence is still open.
 - The old part of `TrainWebsite/CONTRACT.md` describes the old exports. A generated `/api/v2` route list is appended so the carried route test covers the rebuilt surface too.
 
 ## The five rules

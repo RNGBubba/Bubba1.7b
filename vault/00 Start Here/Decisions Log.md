@@ -23,6 +23,8 @@ One row per decision, with the date, the choice and the reason. A decision that 
 | D11 | 2026-12-12 | The memory vault mirror is excluded from git, the hand-written vault is tracked. | The mirror is machine-written and private. The notes are the public explanation. |
 | D12 | 2026-12-12 | The site stays at folder name `TrainWebsite`. | The paths, tests and start scripts use that name. Renaming it is a separate decision. |
 | D13 | 2026-12-12 | The project brief `bubba-ai-the-end-goal-and-the-plan-to-it.md` stays on disk but out of git. | It holds private instructions and machine details. The vault cites it as a source; it must not reach a public repo. |
+| D14 | 2026-12-12 | The public repo is `RNGBubba/Bubba-1.7B`, and a push there is allowed. | mrbubba created it and asked for the work to go there. No other remote is used. |
+| D15 | 2026-12-12 | The push stops until the home-folder path in two committed proof files is resolved. | The plan forbids absolute paths that name the account in a public repo. Rewriting history is mrbubba's call. |
 
 ## How to add a decision
 
