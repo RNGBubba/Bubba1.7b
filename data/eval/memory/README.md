@@ -1,4 +1,6 @@
-# Memory evaluation: S0, S1, S2 and S3
+# Memory evaluation: S0, S1, S2, S3 and S4
+
+> **S4 current state (2026-12-12):** the live store is `E:/BubbaAIv2/store/memory.sqlite3`; BGE is the live embedder and **vector-first** is the live rule. The S0-S3 sections below are the historical measurements on the old tree. S4 moved the verified 222-record store, proved 1.000 store R@20 and `S0-SEM-038` rank 1 on v2, and measured vector-first at **1.000 store R@20 / 0.775 paraphrase R@20** against conditional's **1.000 / 0.700**. The full S4 note is [[S4 Live Writable Store 2026-12-12]].
 
 This folder holds the measuring stick for the memory rebuild. It asks questions
 of the current store and checks whether retrieval finds the record that carries
@@ -11,11 +13,13 @@ expansion against the 77.5% vector arm.
 
 ## The store is private
 
-`E:/BubbaAI/store/memory.sqlite3` is mrbubba's private user data. It is read,
-never written, and never copied into this repository. The runner makes a
-temporary snapshot under `E:/BubbaAIv2-tmp`, folds the write-ahead log into the
-copy, reads the copy, and deletes it. The source database and WAL are hashed
-before and after the copy, and the run fails if either changed.
+`E:/BubbaAIv2/store/memory.sqlite3` is now the live store. The S0-S3 runs read
+the old-tree copy at `E:/BubbaAI/store/memory.sqlite3`; S4 copied that working
+store into v2, verified the same DB and BGE hashes, and now uses the v2 path.
+The data is mrbubba's private user data. The runner makes a temporary snapshot
+under `E:/BubbaAIv2-tmp`, folds the write-ahead log into the copy, reads the
+copy, and deletes it. The source database and WAL are hashed before and after
+the copy, and the run fails if either changed.
 
 A direct read-only SQLite open of a WAL database still touches its `-shm` file.
 That is why the runner uses a snapshot. The old folder stays untouched. This
@@ -57,7 +61,7 @@ stay keyword-only for S1 by decision. S2 re-embedded all 49 on the same
 snapshot on 2026-12-12; all had text, and `S0-SEM-038` closed 1→0. S3 then
 wrote all 222 BGE vectors into the live store; the live BGE path verifies
 141/141 @20. The 49 still have no active **hash** vector, and the live app's
-default embedder is still hash. The S1 BGE index covers the 173 records that
+default embedder is now BGE on the v2 path; the old hash arm is not the live path. The S1 BGE index covers the 173 records that
 have an active vector, the same coverage as the S0 hash channel. The one S1
 failure is in the 49.
 
@@ -121,8 +125,9 @@ see it. The 3 multi-hop strict misses are `S0-MH-001`, `S0-MH-004` and
 S2 re-ran the same 141 questions with a 222-record BGE index. The 49 add the
 semantic facts: safe BGE 222 is **99.29% @5, 100% @20, 97.87% strict, 0.8853
 MRR, 0 failed**, against 97.16/99.29/97.16/0.8365/1 for the 173-record S1 index.
-`S0-SEM-038` is rank 1 fused and rank 1 vector. The live store is unchanged; the
-49 are embedded only in the snapshot.
+`S0-SEM-038` is rank 1 fused and rank 1 vector. At S2 close the live store was
+unchanged; S3 wrote the 222 BGE rows and S4 moved the store to v2. The 49 are
+embedded only in the S2 snapshot.
 
 ## S2: the 49, the paraphrase set and the reranker
 
@@ -214,9 +219,10 @@ Confidence is the top keyword hit's coverage of the query's content words; the
 threshold is **1/6**, the lowest store-word coverage. Store: 141 confident, 0
 weak. Paraphrase: 9 confident, 31 weak. The confident branch keeps the safe top
 20 and appends vector top-20 hits; the weak branch lets the vector list lead;
-both return the union. The BGE conditional meets both gates and is adopted for
-the BGE path. The hash conditional is worse on paraphrases (2.5% against 15%),
-so the live hash default stays safe. Keyword-only top 20: store 0 lost;
+both return the union. The BGE conditional met both gates at S3. S4 replaced it
+with **vector-first** after that arm tied store R@20 at 100% and raised paraphrase
+R@20 to 77.5% against conditional's 70%; the hash conditional was worse on
+paraphrases (2.5% against 15%). Keyword-only top 20: store 0 lost;
 paraphrase 71 lost, all still in the 40-item union.
 
 The live write, from the recorded run:
@@ -265,8 +271,17 @@ The S0 arm used the active `hashing-1024-v3` vector shard. The S1 BGE arm uses
 `BAAI/bge-small-en-v1.5` (384 dimensions) through FastEmbed and ONNX Runtime,
 with 173 records. The checkpoint is `Qdrant/bge-small-en-v1.5-onnx-Q`. The model
 cache is `E:/BubbaAIv2-cache/fastembed` (64.07 MB); the S1 environment is
-`E:/BubbaAIv2-s1-venv`. The 49 old records stay keyword-only. The BGE model is
-an evaluation path on the old store; the new store has no file yet and no vectors.
+`E:/BubbaAIv2-s1-venv`. The 49 old records stay keyword-only on the hash arm.
+The BGE model is now the **live** embedder, with 222 v2 rows; the old hash arm
+still has 222 rows. `configs/memory.json` selects BGE and `vector_first`.
+
+S4 is the current live proof: the 222-record v2 index gives **1.000 store R@20**
+and `S0-SEM-038` rank 1; the vector-first arm gives **0.775 paraphrase R@20**
+against **0.700** conditional. The store is writable; the live proof wrote an
+id/source record, found it as the top hit through both arms, refused an
+unconfirmed forget, and compacted the shard back to 222. Capacity is **4.46 MB
+at 222** and **18.13 MB at 2,000**; add-one is **230.8 ms** and **175.8 ms**.
+The full tables and the serving dependency are in [[S4 Live Writable Store 2026-12-12]].
 
 The graph channel adds up to six items to an evidence pack after the ranking; it
 is not a ranked record list, so it is not part of S0 or S1 and is measured in
@@ -285,7 +300,7 @@ drops the keyword-only hit.
 .\.venv\Scripts\python.exe -m pytest tests\test_memory_eval.py tests\test_memory_fusion.py --basetemp=E:\BubbaAIv2\.cache\pytest-tmp -q
 ```
 
-`23 passed` after S3 (15 S0/eval, 5 fusion, 2 conditional, 1 MRR); 19 at the S2 close. The S1 tests need the S1 environment and the cached
+`24 passed` in the eval/fusion pair (16 S0/eval, 8 fusion); S3 adds 5. The S1 tests need the S1 environment and the cached
 model:
 
 ```powershell
@@ -305,11 +320,11 @@ E:\BubbaAIv2-s1-venv\Scripts\python.exe -m pytest tests\test_memory_s2.py --base
 .\\.venv\\Scripts\\python.exe -m pytest tests\\test_memory_s3.py --basetemp=E:\\BubbaAIv2\\.cache\\pytest-s3 -q
 ```
 
-`5 passed` in 0.46 s on 2026-12-12. The S2-close mixed session was `30 passed` in 103.71 s
-(19 eval/fusion + 4 S1 + 7 S2); with S3 the pieces are 23 + 4 + 8 = 35, but the
-mixed session was not rerun. The current scoped memory suite (6 files, no S1,
-S2, S3 or rows) is `71 passed` in 38.98 s; it includes the 23 eval/fusion tests.
-The older `80` count came from a previous pass and is not the current count. The graph suite was `14 passed` in 10.49 s; the site path guard was
+`5 passed` in 0.65 s on 2026-12-12. The S2-close mixed session was `30 passed` in 103.71 s
+(19 eval/fusion + 4 S1 + 7 S2); with S3 the pieces are 24 + 4 + 8 = 36, but the
+mixed session was not rerun. The current scoped memory suite (7 files, no S1,
+S2, S3 or rows) is **80 passed** in 33.02 s; it includes the 24 eval/fusion tests
+and the 7 writable/confirmation tests. The graph suite was `14 passed` in 10.49 s; the site path guard was
 `2 passed` in 0.42 s after the live script stopped hard-coding its cache drive.
 `test_memory_rows.py` needs `pyarrow`, which the S0 environment does not have.
 The full project suite was not rerun in the S0, S1, S2 or S3 pass. A broad

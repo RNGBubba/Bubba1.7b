@@ -7,6 +7,8 @@ updated: 2026-12-12
 
 # S3 Conditional Fusion, Live 49 and Expansion
 
+> **Current state, 2026-12-12:** S4 moved the working 222-record store from the old tree to `E:/BubbaAIv2/store/`, made BGE the live embedder, and adopted **vector-first**, not conditional. The S3 live write below is historical and names the old tree; the current store, write/forget rules and capacity are in [[S4 Live Writable Store 2026-12-12]]. The S3 conditional table and the expansion/reranker noes still stand.
+
 S2 is accepted. S3 asks four questions: does a conditional merge beat the safe rule, can the 49 old records be persisted into the live store, does query expansion beat the 77.5% BGE vector arm, and is the reranker closed for good. The answers are: **yes for BGE, only with a trade-off**; **yes, as a 222-row BGE namespace**; **no for expansion**; and **yes, the reranker is out**.
 
 The accepted safe rule is still the default. The conditional rule is a flag; it is adopted for the BGE path, not for the live hash path. The reason is measured: the hash conditional lowers paraphrase R@20 from 15% to 2.5%.
@@ -46,7 +48,8 @@ Latency in the final S3 run (machine under load): BGE conditional 22.78/54.92 ms
 
 ## 3. The live 49 write
 
-The live store had **173 active hashing-1024-v3 vectors**, **49 retired hashing-1024 vectors**, and **no BGE vectors**. Writing only the 49 would leave a 49-row BGE index that cannot answer 141/141. I wrote **all 222** BGE vectors so the BGE namespace is coherent; the 49 are included and are the reason for the write. The 49 still have no active **hash** vector; the live app's default embedder is still hash.
+The live store had **173 active hashing-1024-v3 vectors**, **49 retired hashing-1024 vectors**, and **no BGE vectors**. Writing only the 49 would leave a 49-row BGE index that cannot answer 141/141. I wrote **all 222** BGE vectors so the BGE namespace is coherent; the 49 are included and are the reason for the write. The 49 still have no active
+**hash** vector; at S3 close the live app's default embedder was still hash.
 
 Backup first, into the next rotating slot (slot-1; the five slots were full, so the oldest rotated out):
 
@@ -98,7 +101,7 @@ The S2 reranker is **not shipped**. The fair batch-1 numbers: store R@5 +0.71 po
 - `tests/test_memory_s2.py`: **8 passed** in 56.18 s, S1 venv; the conditional test pins 99.29/100 and 37.5/70/0.314 plus 141/0 and 9/31 on the real 222 index.
 - `tests/test_memory_s3.py`: **5 passed** in 0.46 s; persistence rows/shard, expansion no-op, expansion lift, adoption thresholds, strict@5 vs strict@20.
 - `tests/test_memory_s1.py`: **4 passed** in 43.22 s, S1 venv.
-- The scoped memory suite without S1/S2/S3/rows is **71 passed** in 38.98 s (6 files); it includes the 23 eval/fusion tests. The older 80 count came from a previous pass and is not used as the current count.
+- At S3 close the scoped memory suite without S1/S2/S3/rows was **71 passed** in 38.98 s (6 files); the 23 eval/fusion tests were current then. S4 later made it **80 passed** (7 files, 24 eval/fusion + 7 writable); this S3 line is historical.
 - Graph suite **14 passed** in 10.49 s; site path guard **2 passed** in 0.32 s after the live script stopped hard-coding its cache drive.
 - The full suite was not rerun.
 
@@ -136,7 +139,7 @@ The Review agent read the pass before the Doc Audit. These findings are fixed:
 - **Tests.** Added the 1/6 `conditional_confidence` boundary, the real 141/0 and 9/31 split, the adoption threshold edges, a real expansion lift (baseline miss, variant finds the gold), and an E:-local test temp. Renamed the MRR test. The S3 suite is 5; eval/fusion is 23.
 - **S1 docs and files.** S1 now has a live-BGE follow-up; the S3 file list includes the edited files; the backup bundle's `c9ae943` is explained as the pre-commit HEAD.
 
-Open: the live default is still hash (`S0-SEM-038` still misses there); DB restore after a failed verification is manual; `_ranked_lists` still repeats the `run_questions` aggregation.
+Open at S3 close: the live default was still hash (`S0-SEM-038` missed there); DB restore after a failed verification is manual; `_ranked_lists` repeats the `run_questions` aggregation. S4 made BGE live and moved the store to v2; the hash-miss and default are closed there.
 
 ## 10. Doc audit
 

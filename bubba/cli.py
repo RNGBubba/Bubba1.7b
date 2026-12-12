@@ -53,6 +53,8 @@ def _cmd_observe(args: argparse.Namespace) -> int:
             confidence=args.confidence,
             summary=args.summary,
             extract=args.extract,
+            record_id=args.record_id,
+            source=args.source,
         )
     finally:
         fabric.close()
@@ -165,9 +167,17 @@ def _cmd_audit(args: argparse.Namespace) -> int:
 
 
 def _cmd_forget(args: argparse.Namespace) -> int:
+    if not args.yes:
+        print("refusing to forget: pass --yes to confirm the delete", file=sys.stderr)
+        return 2
     fabric = open_memory(args.root)
     try:
-        payload = fabric.forget(args.record_id, reason=args.reason, purge_raw=not args.keep_raw)
+        payload = fabric.forget(
+            args.record_id,
+            reason=args.reason,
+            purge_raw=not args.keep_raw,
+            confirm=True,
+        )
     finally:
         fabric.close()
     _print_json(payload)
@@ -395,6 +405,8 @@ def build_parser() -> argparse.ArgumentParser:
     observe.add_argument("--session")
     observe.add_argument("--confidence", type=float, default=0.5)
     observe.add_argument("--summary")
+    observe.add_argument("--id", dest="record_id", help="caller-supplied record id")
+    observe.add_argument("--source", help="source label stored with the record")
     observe.add_argument(
         "--extract", action="store_true", help="also extract simple is/is-not facts"
     )
@@ -432,6 +444,7 @@ def build_parser() -> argparse.ArgumentParser:
     forget.add_argument("record_id")
     forget.add_argument("--reason", default="forget")
     forget.add_argument("--keep-raw", action="store_true")
+    forget.add_argument("--yes", action="store_true", help="confirm the irreversible delete")
     forget.set_defaults(handler=_cmd_forget)
 
     edit = mem.add_parser("edit", help="create a new revision")

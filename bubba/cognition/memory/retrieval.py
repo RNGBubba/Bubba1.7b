@@ -17,7 +17,7 @@ from typing import Any
 
 from ...util import json_dumps, new_id, now_iso, token_estimate
 from ..memory.config import MemoryConfig
-from .embeddings import Embedder, VectorIndex
+from .embeddings import Embedder, VectorIndex, embed_query
 from .lexical import LexicalIndex
 from .records import RecordStore
 
@@ -308,7 +308,7 @@ class Retriever:
         limit: int = 20,
         kinds: Iterable[str] | None = None,
         channels: Iterable[str] | None = None,
-        fusion: str = "safe",
+        fusion: str | None = None,
     ) -> list[Hit]:
         """Rank the channels and never let one channel hide the other's best hits.
 
@@ -331,16 +331,24 @@ class Retriever:
         vector top-20 hit is thrown away; callers rank the first ``limit`` for
         recall@limit.
 
+        ``vector_first`` puts the vector top 20 first, then appends every
+        keyword hit and every safe hit that is not already present. It is the
+        arm measured against ``conditional`` on 2026-12-12; the first ``limit``
+        is the ranked top-k and nothing from the two top-20 lists is dropped.
+
         ``legacy`` is the S0 sum-RRF behaviour, kept only so the accepted S0
         baseline can be reproduced exactly.
         """
         if not query or not query.strip():
             raise ValueError("query must not be empty")
-        if fusion not in {"safe", "legacy", "conditional"}:
-            raise ValueError("fusion must be 'safe', 'legacy' or 'conditional'")
+        fusion = fusion or getattr(self.config, "fusion", "safe")
+        if fusion not in {"safe", "legacy", "conditional", "vector_first"}:
+            raise ValueError(
+                "fusion must be 'safe', 'legacy', 'conditional' or 'vector_first'"
+            )
         limit = max(1, int(limit))
         lexical_hits = self.lexical.search(query, limit=limit * 3, kinds=kinds)
-        vector_hits = self.vector_index.search(self.embedder.embed([query])[0], limit=limit * 3)
+        vector_hits = self.vector_index.search(embed_query(self.embedder, query), limit=limit * 3)
         conditional = (
             self.conditional_confidence(query, lexical_hits) if fusion == "conditional" else None
         )
@@ -444,6 +452,22 @@ class Retriever:
             safe = chosen
         if fusion == "safe":
             return safe
+
+        if fusion == "vector_first":
+            by_id = {hit.record_id: hit for hit in hits}
+            vector_ids = [
+                record_id for record_id, _score in vector_hits[:limit] if record_id in valid
+            ]
+            lexical_ids = [
+                record_id for record_id, _score in lexical_hits[:limit] if record_id in valid
+            ]
+            order: list[str] = []
+            seen: set[str] = set()
+            for record_id in vector_ids + lexical_ids + [hit.record_id for hit in safe]:
+                if record_id not in seen:
+                    order.append(record_id)
+                    seen.add(record_id)
+            return [by_id[record_id] for record_id in order]
 
         # Conditional merge: no vector top-20 hit is dropped. A confident
         # keyword list keeps the safe top 20 first and appends the remaining

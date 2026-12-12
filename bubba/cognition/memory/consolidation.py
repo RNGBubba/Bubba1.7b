@@ -24,7 +24,7 @@ from typing import Any
 from ...util import atomic_write_text, json_dumps, now_iso
 from .contradictions import detect
 from .dedupe import DuplicateDetector
-from .embeddings import VectorIndex
+from .embeddings import VectorIndex, embed_documents
 
 
 def _timestamp(value: str) -> float:
@@ -273,7 +273,7 @@ class Consolidator:
                     text = text + "\n" + record["summary"]
                 vector.upsert(
                     record["id"],
-                    self.fabric.embedder.embed([text])[0],
+                    embed_documents(self.fabric.embedder, [text])[0],
                     record["content_hash"],
                 )
                 embedded += 1

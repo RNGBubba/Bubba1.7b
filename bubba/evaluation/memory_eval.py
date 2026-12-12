@@ -78,8 +78,22 @@ class EvalConfig:
     @classmethod
     def from_file(cls, path: Path) -> EvalConfig:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        store = Path(os.environ.get("BUBBA_MEMORY_DB") or payload["store_db"])
-        vectors = Path(os.environ.get("BUBBA_MEMORY_VECTORS") or payload["vector_dir"])
+        store_value = os.environ.get("BUBBA_MEMORY_DB") or payload.get("store_db")
+        vector_value = os.environ.get("BUBBA_MEMORY_VECTORS") or payload.get("vector_dir")
+        if not store_value or not vector_value:
+            # The live path has one owner: memory_root in the serving config.
+            # The evaluator is read-only and derives this path from it.
+            serving = PROJECT_ROOT / "configs" / "serving-llamacpp.json"
+            settings = json.loads(serving.read_text(encoding="utf-8"))
+            memory_root = settings.get("memory_root")
+            if not memory_root:
+                raise ValueError(
+                    f"{path} has no store path and {serving} has no memory_root"
+                )
+            store_value = str(Path(memory_root) / "store" / "memory.sqlite3")
+            vector_value = str(Path(memory_root) / "store" / "vectors")
+        store = Path(store_value)
+        vectors = Path(vector_value)
         snapshots = Path(
             os.environ.get("BUBBA_EVAL_TMP")
             or payload.get("snapshot_root")

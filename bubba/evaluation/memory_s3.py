@@ -266,8 +266,10 @@ def evaluate_s3(
         store = [question for question in store_questions if not question.state_key]
         store_safe = run_questions(store, retriever, connection, fusion="safe")
         store_cond = run_questions(store, retriever, connection, fusion="conditional")
+        store_vf = run_questions(store, retriever, connection, fusion="vector_first")
         para_safe = run_questions(paraphrase, retriever, connection, fusion="safe")
         para_cond = run_questions(paraphrase, retriever, connection, fusion="conditional")
+        para_vf = run_questions(paraphrase, retriever, connection, fusion="vector_first")
         hash_retriever, _ = build_retriever(config, connection)
         hash_store_safe = run_questions(store, hash_retriever, connection, fusion="safe")
         hash_store_cond = run_questions(store, hash_retriever, connection, fusion="conditional")
@@ -277,6 +279,19 @@ def evaluate_s3(
         para_conf = [retriever.conditional_confidence(question.question) for question in paraphrase]
         expansion = run_expansion(paraphrase, retriever, bge)
         decision = adoption_decision(store_safe, store_cond, para_safe, para_cond)
+        decision["vector_first"] = {
+            "store_recall_at_20": store_vf["recall_at_20"],
+            "paraphrase_recall_at_20": para_vf["recall_at_20"],
+            "wins_both": (
+                store_vf["recall_at_20"] >= store_cond["recall_at_20"]
+                and para_vf["recall_at_20"] >= para_cond["recall_at_20"]
+            ),
+            "strictly_better_somewhere": (
+                store_vf["recall_at_20"] > store_cond["recall_at_20"]
+                or para_vf["recall_at_20"] > para_cond["recall_at_20"]
+            ),
+            "rule": "adopt vector_first only when it is no worse on both sets and better on at least one",
+        }
         return {
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "source": provenance,
@@ -287,6 +302,7 @@ def evaluate_s3(
                 "hash_conditional": hash_store_cond,
                 "safe": store_safe,
                 "conditional": store_cond,
+                "vector_first": store_vf,
                 "confidence": {
                     "confident": sum(1 for item in store_conf if item["confident"]),
                     "weak": sum(1 for item in store_conf if not item["confident"]),
@@ -301,6 +317,7 @@ def evaluate_s3(
                 "hash_conditional": hash_para_cond,
                 "safe": para_safe,
                 "conditional": para_cond,
+                "vector_first": para_vf,
                 "confidence": {
                     "confident": sum(1 for item in para_conf if item["confident"]),
                     "weak": sum(1 for item in para_conf if not item["confident"]),
@@ -383,7 +400,7 @@ def _gpu_used_mb() -> int | None:
 def print_summary(result: dict[str, Any]) -> None:
     print("conditional fusion (BGE 222; store 141, paraphrase 40)")
     for label in ("store_word", "paraphrase"):
-        for arm in ("hash_safe", "hash_conditional", "safe", "conditional"):
+        for arm in ("hash_safe", "hash_conditional", "safe", "conditional", "vector_first"):
             value = result[label][arm]
             print(
                 label, arm,

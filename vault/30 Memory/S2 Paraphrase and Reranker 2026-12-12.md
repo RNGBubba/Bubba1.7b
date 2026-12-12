@@ -6,7 +6,7 @@ updated: 2026-12-12
 path: data/eval/memory
 ---
 
-> **S3 follow-up (2026-12-12):** the conditional rule is built and measured. It is adopted for the BGE path (store 99.29/100, paraphrase 37.5/70) and not for the live hash path (hash conditional 0/2.5, worse than safe 0/15). The live store now has all 222 BGE vectors; the live BGE path verifies 141/141 @20, and the hash path still has the 49 old rows without an active vector. Expansion is measured and rejected; the reranker is confirmed out for good. See [[S3 Conditional Fusion, Live 49 and Expansion 2026-12-12]].
+> **S4 current state (2026-12-12):** the working 222-record BGE store moved to `E:/BubbaAIv2/store/`; BGE is the live embedder. The live rule is **vector-first**, not conditional: store R@20 tied at 100%, paraphrase R@20 rose from 70% to 77.5%. The hash path still has the 49 old rows without an active vector. Expansion is rejected; the reranker is out for good. See [[S4 Live Writable Store 2026-12-12]] and [[S3 Conditional Fusion, Live 49 and Expansion 2026-12-12]].
 
 S2 did four jobs on the same store snapshot. It re-embedded all 49 old records with the real BGE model on a copy, and the one S1 failure closed **1→0**. It wrote 40 no-shared-word paraphrase questions and measured the channels separately. It measured a cross-encoder over the fused top 20 and **rejected it**: it is about 1 s per query at batch 1 (about 2 s at the first batch-20 setting) and it lowers paraphrase recall@5 and MRR. It fixed `--validate` to open one snapshot.
 
@@ -54,7 +54,7 @@ The channel split on the same arms:
 
 The 49 add the semantic facts that the 173 index could not see. The BGE vector-only arm goes from 17/141 to 141/141 at 20; the fused arm goes from 140/141 to 141/141. Recall@5 goes from 137/141 to 140/141, strict@20 from 137/141 to 138/141, and MRR from 0.8365 to 0.8853.
 
-The 3 strict misses that remain are `S0-MH-001`, `S0-MH-004` and `S0-MH-008`; they are graph joins for S5. The 49 are closed **on the snapshot**. S3 then wrote all 222 BGE vectors into the live store: the live BGE path verifies 141/141 @20, `S0-SEM-038` rank 1, and the 49 still have no active **hash** vector. The live app's default embedder is still hash; switching it is the remaining decision.
+The 3 strict misses that remain are `S0-MH-001`, `S0-MH-004` and `S0-MH-008`; they are graph joins for S5. The 49 are closed **on the snapshot**. S3 then wrote all 222 BGE vectors into the working store: the live BGE path verifies 141/141 @20, `S0-SEM-038` rank 1, and the 49 still have no active **hash** vector. At S3 close the app default was still hash; S4 made BGE live and moved the store to v2.
 
 ## 2. The 40 paraphrase questions
 
@@ -138,14 +138,14 @@ The Review agent read the pass before the Doc Audit:
 - `tests/test_memory_s2.py`: **8 passed** after S3 (7 at the S2 close; S3 added the conditional split); 59.00 s, S1 venv. It builds the real 222-record index, pins the 40-question split and loads the real reranker.
 - `tests/test_memory_s1.py`: **4 passed** in 43.22 s, S1 venv.
 - The S2-close mixed session was **30 passed** in 103.71 s (19 eval/fusion + 4 S1 + 7 S2). With S3 the pieces are 23 + 4 + 8 = 35; the mixed session was not rerun.
-- The current scoped memory suite (6 files, no S1/S2/S3/rows) is **71 passed** in 38.98 s. The older 80 count came from a previous pass and is not used.
+- At S2 close the scoped memory suite (6 files, no S1/S2/S3/rows) was **71 passed** in 38.98 s. S4 later made it **80 passed** (7 files); this S2 line is historical.
 - `tests/test_graphrag.py`: **14 passed** in 10.21 s.
 - `TrainWebsite/tests/test_paths_guard.py`: **2 passed** in 0.32 s with `E:/BubbaAI/.venv`, which has `psutil`.
 - The full project suite was not rerun in this pass. A concurrent full-suite run recorded **1,108 passed, 4 failed, 21 skipped**; two of the four were `test_run_questions_aggregates_exactly` and `test_validate_and_run_share_one_snapshot` in an intermediate state. Both pass now in the focused **22-test** eval/fusion suite; the 30-test mixed session was the S2 close and was not rerun with S3. The full suite was not rerun after the fix, so no new full-suite count is claimed. A broad `pytest -k memory` in the S0 venv collects unrelated torch modules and stops on `ModuleNotFoundError: torch`; that is an environment limit, not a memory test failure. Use the scoped command above.
 
 ## What broke or stays limited
 
-- The 49 re-embed was a snapshot measurement in S2. S3 wrote all 222 BGE vectors into the live store and verified 141/141 @20; the 49 still have no active **hash** vector, and the live default is still hash.
+- The 49 re-embed was a snapshot measurement in S2. S3 wrote all 222 BGE vectors into the working store and verified 141/141 @20; the 49 still have no active **hash** vector. S4 made BGE live and moved the store to v2.
 - The keyword-first rule loses 17 of 31 BGE vector hits on the paraphrase set. S3 built the conditional rule: BGE 37.5/70, adopted; hash 0/2.5, not adopted. The top-20 keyword-only hits lost on paraphrases are 71, all inside the 40-item union.
 - The broader lexical-hit survival is 37/40; the 3 losses are dual hits, not keyword-only.
 - The reranker is ~1 s per query at batch 1 (about 2 s at batch 20) and ~5.1 GB at peak in the batch-1 run (6.3 GB at batch 20); rejected and confirmed out for good in S3.

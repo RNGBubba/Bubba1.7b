@@ -66,6 +66,18 @@ def make_retriever(lexical: list[str], vector: list[str], records: dict[str, dic
     )
 
 
+def test_vector_first_puts_vector_top_first_and_keeps_keyword_hits() -> None:
+    lexical = ["lex_1", "gold", "lex_2"]
+    vector = ["vec_1", "vec_2", "vec_3"]
+    records = {record_id: record(record_id) for record_id in set(lexical + vector)}
+    retriever = make_retriever(lexical, vector, records)
+
+    ranked = [hit.record_id for hit in retriever.search("q", limit=3, fusion="vector_first")]
+
+    assert ranked[:3] == vector
+    assert set(ranked) == set(vector + lexical)
+
+
 def test_keyword_only_hit_survives_safe_fusion() -> None:
     lexical = [f"lex_{index}" for index in range(1, 20)] + ["gold"]
     vector = [f"vec_{index}" for index in range(1, 21)]

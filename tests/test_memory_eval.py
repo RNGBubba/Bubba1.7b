@@ -83,8 +83,14 @@ def test_config_is_private_and_on_e(config: EvalConfig) -> None:
     payload = json.loads((ROOT / "configs" / "memory-eval.json").read_text(encoding="utf-8"))
     assert payload["private"] is True
     assert "private" in payload["note"].casefold()
-    assert Path(payload["store_db"]).drive.upper() in {"E:", "F:"}
+    assert "store_db" not in payload
+    assert payload["eval_only"] is True
     assert Path(payload["snapshot_root"]).drive.upper() in {"E:", "F:"}
+    serving = json.loads(
+        (ROOT / "configs" / "serving-llamacpp.json").read_text(encoding="utf-8")
+    )
+    expected = Path(serving["memory_root"]) / "store" / "memory.sqlite3"
+    assert config.store_db == expected
     with pytest.raises(ValueError, match="E: or F:"):
         EvalConfig(Path("C:/private/memory.sqlite3"), config.vector_dir, config.snapshot_root).check()
     with pytest.raises(ValueError, match="outside the project"):

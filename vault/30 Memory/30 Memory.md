@@ -18,17 +18,19 @@ Read in this order:
 - [[S0 Baseline 2026-12-12]]: the first measured recall and latency, and what fails.
 - [[S1 Fusion and Embedder 2026-12-12]]: the fusion cause and fix, the three columns and the embedder cost.
 - [[S2 Paraphrase and Reranker 2026-12-12]]: the 49 re-embed, the no-shared-word paraphrase set and the rejected reranker.
-- [[S3 Conditional Fusion, Live 49 and Expansion 2026-12-12]]: the conditional merge, the 222 BGE live write and the rejected expansion.
+- [[S3 Conditional Fusion, Live 49 and Expansion 2026-12-12]]: the conditional merge, the first 222 BGE write and the rejected expansion.
+- [[S4 Live Writable Store 2026-12-12]]: the v2 move, BGE as the live embedder, vector-first, runtime write/forget and capacity.
 
 ## The state today
 
-- The code is here: SQLite store, vectors, graph, retrieval, contradictions, consolidation, daemon and MCP server.
-- The store in this new folder has no file yet. The S0 and S1 runs read the old store at `E:\BubbaAI\store\memory.sqlite3` through deleted snapshots; they do not copy the data here.
-- S0 measured on 2026-12-12: recall@5 12.06%, recall@20 31.21%. Lexical search alone finds 99.29% at 20. The hash vector channel was the bottleneck, not the store. S1 fixed the fusion on 2026-12-12: recall@5 97.16%, recall@20 99.29%, 1 failure, with the old hash vector. The real BGE adds 0.0211 MRR and no recall on this set. [[S1 Fusion and Embedder 2026-12-12]] has the three columns; [[S0 Baseline 2026-12-12]] has the baseline.
-- S2 measured on 2026-12-12: re-embedding the 49 old records on a snapshot closes `S0-SEM-038` (1→0, rank 1) and lifts the 141 store-word questions to **99.29% @5 and 100% @20** with the 222-record BGE index. On 40 no-shared-word paraphrases, the BGE vector channel finds **77.5% @20**, but the keyword-first fused path finds **35%**: the rule protects lexical noise and pushes out 17 of the 31 vector hits. The reranker is rejected (about 2 s mean, and paraphrase recall@5 and MRR fell).
-- S3 measured on 2026-12-12: the conditional rule keeps the safe top 20 and appends the vector top-20 hits when the keyword hit is confident, and lets the vector list lead when it is weak. On BGE it is **99.29/100 store and 37.5/70 paraphrase**; on hash it is **0/2.5 paraphrase**, so the live hash default stays safe. The live store now has all **222 BGE vectors**; the live BGE path verifies **141/141 @20**, `S0-SEM-038` rank 1. The hash path still has the 49 old rows. PRF expansion is rejected (35/77.5 against 42.5/77.5, 3.3× slower); the reranker is out for good.
-- The live app still uses the hash embedder. `bge-small-en-v1.5` is installed on E: and now holds 222 live vectors, but switching the default embedder is a decision. The new store in this folder still has no file; the live store is the old one at `E:\BubbaAI\store\memory.sqlite3`.
-- Procedural memory has zero rows and is wired: tables, a reader and tests. [[Memory Tiers]] says what that means.
+- The live store is `E:/BubbaAIv2/store/memory.sqlite3`, with the BGE shard at `store/vectors/bge-small-en-v1.5/vectors.f32`. The old `E:/BubbaAI/store` copy still exists and is not written by v2. The one path value is `memory_root` in `configs/serving-llamacpp.json`; the memory reader appends `store/memory.sqlite3`.
+- The live embedder is **BGE** (`bge-small-en-v1.5`, 384 dimensions). `configs/memory.json` sets it, plus `vector_first` as the live fusion rule. The old hash arm is still in the store (222 rows); BGE has 222 live rows.
+- S3 measured the live store before the move at **99.29% @5 and 100% @20**, 0 failures, with `S0-SEM-038` rank 1. S4 repeated the 222-record BGE index on the v2 copy: **1.000 @20** store, `S0-SEM-038` rank 1.
+- S4 measured the vector-first union against conditional on the same 222-record index. Store R@20 was tied at **1.000**; paraphrase R@20 rose from **0.700** conditional to **0.775** vector-first. Vector-first is adopted. It gives up store R@5 (0.9716 against 0.9929) and store MRR (0.8731 against 0.8853); the accepted gate was R@20 on both sets. Expansion and the reranker stay off.
+- The store is writable. `MemoryFabric.observe` stores text, kind, source and a caller id; the keyword row and the BGE vector must both exist before it returns. A live proof wrote `rec_runtime_proof_20261212T105321Z`, found it as the top hit through both channels, refused an unconfirmed forget, then removed it and compacted the BGE shard `223 -> 222`.
+- Forget requires `confirm=True`. The CLI requires `--yes`; the MCP schema requires `confirm`; the memory side refuses a missing or false value. The site has no memory-delete control today; the memory tools are the only delete surface. A site confirm dialog is a site-owner item, not a memory-code change.
+- The exact-text duplicate rule is data-backed: the 222 active records have **0** exact duplicate groups and **4** near-copy pairs at 0.9. Exact text reuses the existing record; a one-word variant is a new record, not a silent merge. The near detector still records the relationship when it sees it.
+- The capacity numbers and the full proof tables are in [[S4 Live Writable Store 2026-12-12]].
 
 ## The one rule
 

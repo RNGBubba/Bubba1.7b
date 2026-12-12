@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "embedder": "bge-small-en-v1.5",
+  "at_222": {
+    "records": 222,
+    "vector_rows": 444,
+    "bge_rows": 222,
+    "store_bytes": 4460954,
+    "add_one_ms": 230.837,
+    "record_id": "rec_capacity_20261212T105939Z_0223"
+  },
+  "at_2000": {
+    "records": 2000,
+    "vector_rows": 2222,
+    "bge_rows": 2000,
+    "store_bytes": 18130111,
+    "add_one_ms": 175.82,
+    "record_id": "rec_capacity_20261212T105939Z_2001"
+  },
+  "after_add_at_2000": {
+    "active_records": 2001,
+    "all_records": 2002,
+    "bge_rows": 2001,
+    "all_vector_rows": 2223
+  },
+  "batch_to_2000_ms": 330046.993,
+  "note": "The 2,000-store add-one time is the 2,001st record, measured while 2,000 records existed; the 2,000 row is the state before that add. The temporary copy is removed."
+}

@@ -29,7 +29,7 @@ import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 
@@ -165,6 +165,97 @@ class HashingEmbedder:
         return np.vstack([self.embed_one(text) for text in texts])
 
 
+BGE_NAME = "bge-small-en-v1.5"
+BGE_MODEL = "BAAI/bge-small-en-v1.5"
+BGE_DIM = 384
+# The live model cache stays on E:. ``fastembed`` uses this path for the ONNX
+# weights and for any temporary download.
+_DEFAULT_BGE_CACHE = Path(__file__).resolve().parents[3].parent / "BubbaAIv2-cache" / "fastembed"
+
+
+class BgeEmbedder:
+    """The live 384-dimension BGE embedder, loaded lazily through FastEmbed.
+
+    FastEmbed is optional at import time: the memory package still opens with
+    the hash embedder for tests and for a machine that has no model. Asking for
+    this embedder without the package gives a clear error instead of a silent
+    lexical fallback. The model cache and every temporary path are pinned to E:.
+    """
+
+    name = BGE_NAME
+    dim = BGE_DIM
+    model = BGE_MODEL
+
+    def __init__(self, cache_dir: Path | None = None, threads: int = 4) -> None:
+        self.cache_dir = Path(cache_dir or _DEFAULT_BGE_CACHE).resolve()
+        if str(self.cache_dir.drive).upper() not in {"E:", "F:"}:
+            raise ValueError(f"the model cache must be on E: or F:, not {self.cache_dir.drive!r}")
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        temp_dir = self.cache_dir.parent / "tmp"
+        pinned = {
+            "FASTEMBED_CACHE_PATH": self.cache_dir,
+            "HF_HOME": self.cache_dir.parent / "hf",
+            "HF_HUB_CACHE": self.cache_dir.parent / "hf" / "hub",
+            "HUGGINGFACE_HUB_CACHE": self.cache_dir.parent / "hf" / "hub",
+            "TMP": temp_dir,
+            "TEMP": temp_dir,
+            "TMPDIR": temp_dir,
+        }
+        for name, value in pinned.items():
+            path = Path(value)
+            if str(path.drive).upper() not in {"E:", "F:"}:
+                raise ValueError(f"{name} must be on E: or F:, not {path.drive!r}")
+            path.mkdir(parents=True, exist_ok=True)
+            os.environ[name] = str(path)
+        try:
+            from fastembed import TextEmbedding
+        except ImportError as exc:  # pragma: no cover - depends on the venv
+            raise RuntimeError(
+                "the live BGE embedder needs fastembed in this environment; "
+                "run the serving process with the S1 venv or install fastembed on E:"
+            ) from exc
+        kwargs: dict[str, Any] = {"model_name": BGE_MODEL, "threads": threads}
+        try:
+            self._model = TextEmbedding(cache_dir=str(self.cache_dir), **kwargs)
+        except TypeError:  # older FastEmbed reads the cache from the environment
+            self._model = TextEmbedding(**kwargs)
+        self._query = getattr(self._model, "query_embed", self._model.embed)
+        self.resolved_model = str(getattr(self._model, "model_name", BGE_MODEL))
+
+    def _normalise(self, matrix: np.ndarray, expected: int) -> np.ndarray:
+        matrix = np.asarray(matrix, dtype=np.float32)
+        if matrix.shape != (expected, self.dim):
+            raise ValueError(
+                f"BGE returned {matrix.shape}, expected ({expected}, {self.dim})"
+            )
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0
+        return matrix / norms
+
+    def embed_query(self, text: str) -> np.ndarray:
+        """Embed a search query with the model's query encoder."""
+
+        return self._normalise(np.asarray(list(self._query([text])), dtype=np.float32), 1)[0]
+
+    def embed_documents(self, texts: Sequence[str]) -> np.ndarray:
+        """Embed record text with the document encoder, never the query one."""
+
+        values = list(texts)
+        if not values:
+            return np.zeros((0, self.dim), dtype=np.float32)
+        return self._normalise(
+            np.asarray(list(self._model.embed(values)), dtype=np.float32), len(values)
+        )
+
+    def embed(self, texts: Sequence[str]) -> np.ndarray:
+        values = list(texts)
+        if not values:
+            return np.zeros((0, self.dim), dtype=np.float32)
+        if len(values) == 1:
+            return self.embed_query(values[0]).reshape(1, self.dim)
+        return self.embed_documents(values)
+
+
 class CallableEmbedder:
     """Adapter for any AI subsystem that already computes embeddings."""
 
@@ -224,12 +315,35 @@ def get_embedder(name: str | None = None) -> Embedder:
     if name not in _EMBEDDERS:
         if name == SEMANTIC_EMBEDDER:
             raise KeyError(_SEMANTIC_HELP)
-        raise KeyError(f"unknown embedder {name!r}; registered: {sorted(_EMBEDDERS)}")
+        if name == BGE_NAME:
+            # Load the live model on first use, not when the package imports.
+            register_embedder(BgeEmbedder())
+        else:
+            raise KeyError(f"unknown embedder {name!r}; registered: {sorted(_EMBEDDERS)}")
     return _EMBEDDERS[name]
 
 
 def list_embedders() -> list[str]:
     return sorted(_EMBEDDERS)
+
+
+def embed_query(embedder: Embedder, text: str) -> np.ndarray:
+    """Use a query encoder when the embedder has one; otherwise use ``embed``."""
+
+    method = getattr(embedder, "embed_query", None)
+    if callable(method):
+        return np.asarray(method(text), dtype=np.float32).reshape(-1)
+    return np.asarray(embedder.embed([text])[0], dtype=np.float32).reshape(-1)
+
+
+def embed_documents(embedder: Embedder, texts: Sequence[str]) -> np.ndarray:
+    """Use a document encoder when the embedder has one; otherwise use ``embed``."""
+
+    values = list(texts)
+    method = getattr(embedder, "embed_documents", None)
+    if callable(method):
+        return np.asarray(method(values), dtype=np.float32)
+    return np.asarray(embedder.embed(values), dtype=np.float32)
 
 
 class VectorIndex:
@@ -501,7 +615,7 @@ class VectorIndex:
         written: list[tuple[str, str, int]] = []
         row_bytes = self.dim * 4
         for record_id, text in records:
-            vector = np.asarray(embedder.embed([text])[0], dtype=np.float32).reshape(-1)
+            vector = embed_documents(embedder, [text])[0]
             norm = float(np.linalg.norm(vector))
             if vector.shape[0] != self.dim or norm == 0:
                 continue

@@ -6,6 +6,7 @@ memory service starts on a machine with no CUDA installation.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,6 +26,9 @@ class MemoryConfig:
     # Empty means "the registered default"; a hard-coded name drifts when the
     # default embedder is renamed.
     embedder: str = ""
+    # The live root's ``configs/memory.json`` chooses the retrieval rule. An
+    # isolated test root has no such file and stays on ``safe``.
+    fusion: str = "safe"
     # ``max_chars`` was declared and never enforced; the per-item cap in the
     # retriever is the real limit, so the dead field is gone (ML-24).
     extractor_version: str = "bubba-memory-0.1"
@@ -40,6 +44,16 @@ class MemoryConfig:
     def from_paths(cls, paths: ProjectPaths | None = None) -> MemoryConfig:
         paths = paths or ProjectPaths.from_env()
         store = paths.store
+        settings: dict[str, object] = {}
+        config_path = paths.root / "configs" / "memory.json"
+        if config_path.is_file():
+            try:
+                loaded = json.loads(config_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise ValueError(f"memory config {config_path} is not valid JSON: {exc}") from exc
+            if not isinstance(loaded, dict):
+                raise ValueError(f"memory config {config_path} must be a JSON object")
+            settings = loaded
         return cls(
             root=paths.root,
             store=store,
@@ -47,6 +61,8 @@ class MemoryConfig:
             inbox=paths.inbox,
             reports=paths.reports,
             db_path=store / "memory.sqlite3",
+            embedder=str(settings.get("embedder") or ""),
+            fusion=str(settings.get("fusion") or "safe"),
         )
 
     def ensure(self) -> None:

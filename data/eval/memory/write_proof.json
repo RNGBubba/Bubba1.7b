@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "record_id": "rec_runtime_proof_20261212T105321Z",
+  "source": "live-runtime-proof",
+  "kind": "semantic",
+  "top_hit": "rec_runtime_proof_20261212T105321Z",
+  "top_channels": [
+    "lexical",
+    "vector"
+  ],
+  "unconfirmed_forget_refused": true,
+  "confirmed_forget": true,
+  "vector_after_forget": null,
+  "compact": {
+    "before": 223,
+    "after": 222
+  },
+  "before": {
+    "active_records": 222,
+    "all_records": 222,
+    "bge_rows": 222,
+    "all_vector_rows": 444
+  },
+  "after": {
+    "active_records": 222,
+    "all_records": 223,
+    "bge_rows": 222,
+    "all_vector_rows": 444
+  },
+  "db_sha256_before": "304bcb169daa33ab845e29ee2b1edbb57c19f502899d457d6ef9be7ce2c1e4a9",
+  "db_sha256_after": "4adf555562e1065213b997c772cd8d0f08245fd2fbbb64a33c9d4d4a6289ee5a",
+  "bge_shard_bytes_after": 340992,
+  "wal_bytes_after": 0,
+  "note_hash": "The final hash is after SQLite checkpointed the WAL; the pre-checkpoint hash is the same DB file before the checkpoint.",
+  "db_sha256_pre_checkpoint": "304bcb169daa33ab845e29ee2b1edbb57c19f502899d457d6ef9be7ce2c1e4a9"
+}

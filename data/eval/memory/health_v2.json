@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "memory": true,
+  "memory_root": "E:\\BubbaAIv2",
+  "memory_db": "E:\\BubbaAIv2\\store\\memory.sqlite3",
+  "memory_available": true,
+  "memory_reason": "",
+  "engine": "llamacpp",
+  "model": "lfm3",
+  "load_seconds": 4.052
+}

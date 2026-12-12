@@ -41,7 +41,13 @@ from .contradictions import (
 from .db import connect
 from .db import transaction as db_transaction
 from .dedupe import DuplicateDetector
-from .embeddings import Embedder, VectorIndex, get_embedder, register_embedder
+from .embeddings import (
+    Embedder,
+    VectorIndex,
+    embed_documents,
+    get_embedder,
+    register_embedder,
+)
 from .graph import GraphStore, graph_evidence_items
 from .integrity import IntegrityService
 from .lexical import LexicalIndex
@@ -51,6 +57,14 @@ from .retrieval import EvidenceItem, EvidencePack, Retriever, render_evidence_pa
 from .vault_mirror import VaultMirror
 
 VERSION = "0.1.0"
+
+
+class MemoryWriteError(RuntimeError):
+    """A record write failed and its transaction was rolled back.
+
+    The message names the stage. A caller must not report success after this
+    exception: neither the keyword row nor the vector is a usable record.
+    """
 
 
 # Only an explicit denial is negative. An unset polarity (0, "", None or
@@ -215,14 +229,25 @@ class MemoryFabric:
         meta: dict[str, Any] | None = None,
         raw_meta: dict[str, Any] | None = None,
         extract: bool = True,
+        record_id: str | None = None,
+        source: str | None = None,
     ) -> dict[str, Any]:
         if not isinstance(text, str) or not text.strip():
             raise ValueError("observed text must be a non-empty string")
         if kind not in KINDS:
             raise ValueError(f"unknown record kind {kind!r}")
+        if source is not None and not str(source).strip():
+            raise ValueError("source must not be empty")
+        source = str(source).strip() if source is not None else None
+        record_meta = {**(meta or {})}
+        if source is not None:
+            record_meta["source"] = source
+        raw_fields = {"kind": "observation", **(raw_meta or {})}
+        if source is not None:
+            raw_fields["source"] = source
         with self.transaction():
             raw_id = self.raw.put_text(
-                text, media_type="text/plain", meta={"kind": "observation", **(raw_meta or {})}
+                text, media_type="text/plain", meta=raw_fields
             )
             canonical_hash = sha256_text(normalize_text(text))
             existing = self.records.find_by_hash(canonical_hash)
@@ -250,23 +275,31 @@ class MemoryFabric:
                     "duplicate": True,
                     "raw_id": raw_id,
                     "session_id": existing["session_id"],
+                    "source": source,
                     "assertions": assertion_ids,
                     "nodes": node_ids,
                     "edges": edge_ids,
                 }
             effective_session = session_id or self._default_session()
-            record_id = self.records.create(
-                kind,
-                text,
-                scope=scope,
-                session_id=effective_session,
-                raw_id=raw_id,
-                confidence=confidence,
-                tags=tags,
-                summary=summary,
-                meta=meta,
-                extractor_version=self.config.extractor_version,
-            )
+            try:
+                record_id = self.records.create(
+                    kind,
+                    text,
+                    scope=scope,
+                    session_id=effective_session,
+                    raw_id=raw_id,
+                    confidence=confidence,
+                    tags=tags,
+                    summary=summary,
+                    meta=record_meta,
+                    extractor_version=self.config.extractor_version,
+                    record_id=record_id,
+                )
+            except BaseException as exc:
+                raise MemoryWriteError(
+                    f"keyword write failed for record {record_id or '(new)'}; "
+                    "the transaction was rolled back"
+                ) from exc
             assertion_ids, node_ids, edge_ids = self._ingest_claims(
                 record_id,
                 text,
@@ -278,17 +311,34 @@ class MemoryFabric:
             )
             vector_text = text if not summary else f"{text}\n{summary}"
             record = self.records.require(record_id)
-            self.vector.upsert(
-                record_id,
-                self.embedder.embed([vector_text])[0],
-                record["content_hash"],
-            )
+            try:
+                vector = embed_documents(self.embedder, [vector_text])[0]
+                self.vector.upsert(record_id, vector, record["content_hash"])
+            except BaseException as exc:
+                raise MemoryWriteError(
+                    f"vector write failed for record {record_id}; "
+                    "the keyword and record rows were rolled back"
+                ) from exc
+            # Success means both arms are present, not only that one call did
+            # not raise. The doc row is the keyword index's source of truth and
+            # vector_entry is the vector arm's source of truth.
+            vector_row = self.vector.entry(record_id)
+            keyword_row = self.con.execute(
+                "SELECT 1 FROM doc WHERE record_id = ?", (record_id,)
+            ).fetchone()
+            if vector_row is None or keyword_row is None:
+                raise MemoryWriteError(
+                    f"write verification failed for record {record_id}: "
+                    f"keyword={'yes' if keyword_row else 'no'}, "
+                    f"vector={'yes' if vector_row else 'no'}; rolled back"
+                )
             return {
                 "record_id": record_id,
                 "created": True,
                 "duplicate": False,
                 "raw_id": raw_id,
                 "session_id": effective_session,
+                "source": source,
                 "assertions": assertion_ids,
                 "nodes": node_ids,
                 "edges": edge_ids,
@@ -490,7 +540,7 @@ class MemoryFabric:
             record = self.records.require(record_id)
             self.vector.upsert(
                 record_id,
-                self.embedder.embed([content])[0],
+                embed_documents(self.embedder, [content])[0],
                 record["content_hash"],
             )
             created += 1
@@ -507,7 +557,9 @@ class MemoryFabric:
             record = self.records.get(row["id"])
             if record is None or not (record.get("meta") or {}).get("derived"):
                 continue
-            self.forget(row["id"], reason="rebuild-associative", purge_raw=False)
+            self.forget(
+                row["id"], reason="rebuild-associative", purge_raw=False, confirm=True
+            )
             removed += 1
         result = self.derive_associative()
         result["removed"] = removed
@@ -558,7 +610,7 @@ class MemoryFabric:
             if changed:
                 self.vector.upsert(
                     record_id,
-                    self.embedder.embed([after["content"]])[0],
+                    embed_documents(self.embedder, [after["content"]])[0],
                     after["content_hash"],
                 )
             return {
@@ -678,8 +730,17 @@ class MemoryFabric:
         return str(path)
 
     def forget(
-        self, record_id: str, reason: str = "forget", purge_raw: bool = True
+        self,
+        record_id: str,
+        reason: str = "forget",
+        purge_raw: bool = True,
+        *,
+        confirm: bool = False,
     ) -> dict[str, Any]:
+        if confirm is not True:
+            raise PermissionError(
+                "forget requires explicit confirmation (confirm=True); nothing was deleted"
+            )
         with self.transaction():
             record = self.records.require(record_id)
             raw_ids = [source["raw_id"] for source in record.get("sources", [])]

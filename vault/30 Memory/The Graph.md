@@ -41,4 +41,4 @@ The graph is built from facts only: typed nodes, typed edges and a closed list o
 
 ## Counts
 
-Measured 2026-12-12: the new home has zero nodes and zero edges because its store is empty. The old store has 41 nodes and 36 edges; S0 read it but did not use the graph channel. [[S0 Baseline 2026-12-12]] has that run.
+Measured 2026-12-12: the v2 store was copied from the old working store and has **41 nodes and 36 edges**, the same counts as the old tree. S0 read the old graph but did not use the graph channel; the new path has it. [[S0 Baseline 2026-12-12]] has the baseline; [[S4 Live Writable Store 2026-12-12]] has the move.

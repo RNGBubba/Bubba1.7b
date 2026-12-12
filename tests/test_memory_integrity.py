@@ -111,7 +111,7 @@ def test_ml03_supersede_bumps_the_revision_counter(fabric: MemoryFabric) -> None
 
 def test_ml03_tombstone_bumps_the_revision_counter(fabric: MemoryFabric) -> None:
     record = fabric.observe("A record that will be forgotten.", kind="semantic")
-    fabric.forget(record["record_id"])
+    fabric.forget(record["record_id"], confirm=True)
     assert fabric.records.require(record["record_id"])["revision"] == 2
 
 
@@ -139,7 +139,7 @@ def test_ml05_forget_removes_assertions_and_contradictions(fabric: MemoryFabric)
     fabric.pass_("ml05")
     assert fabric.assertions(positive_id)
     assert fabric.contradictions()
-    result = fabric.forget(positive_id)
+    result = fabric.forget(positive_id, confirm=True)
     assert result["assertions_removed"] >= 1
     assert fabric.assertions(positive_id) == []
     remaining = fabric.con.execute("SELECT COUNT(*) AS n FROM contradiction").fetchone()["n"]
@@ -162,7 +162,7 @@ def test_n_ml01_forget_blanks_the_revision_history(fabric: MemoryFabric) -> None
     )
     assert fabric.con.execute(query, (record_id,)).fetchone()["n"] >= 1
 
-    result = fabric.forget(record_id)
+    result = fabric.forget(record_id, confirm=True)
 
     assert fabric.con.execute(query, (record_id,)).fetchone()["n"] == 0
     rows = fabric.con.execute(
@@ -182,7 +182,7 @@ def test_ml06_forget_redacts_stored_evidence_packs(fabric: MemoryFabric) -> None
     record = fabric.observe(secret, kind="semantic")
     pack = fabric.pack("launch code", budget="cheap")
     assert any(item.record_id == record["record_id"] for item in pack.items)
-    result = fabric.forget(record["record_id"])
+    result = fabric.forget(record["record_id"], confirm=True)
     assert result["packs_redacted"] >= 1
     rows = fabric.con.execute("SELECT rendered, sources FROM evidence_pack").fetchall()
     assert rows
@@ -255,7 +255,7 @@ def test_ml06_redacted_pack_recomputes_tokens_and_confidence(fabric: MemoryFabri
         "SELECT tokens, confidence FROM evidence_pack WHERE id = ?", (pack.id,)
     ).fetchone()
 
-    fabric.forget(record["record_id"])
+    fabric.forget(record["record_id"], confirm=True)
 
     after = fabric.con.execute(
         "SELECT tokens, confidence, sources FROM evidence_pack WHERE id = ?", (pack.id,)
@@ -291,10 +291,10 @@ def test_ml06_forget_removes_the_vault_note(fabric: MemoryFabric) -> None:
     )
     assert note.exists()
 
-    result = fabric.forget(record["record_id"])
+    result = fabric.forget(record["record_id"], confirm=True)
     assert result["vault_note_removed"] == str(note)
     assert not note.exists()
 
     # A second forget must not raise and must not claim another removal.
-    again = fabric.forget(record["record_id"])
+    again = fabric.forget(record["record_id"], confirm=True)
     assert again["vault_note_removed"] is None

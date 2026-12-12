@@ -1,7 +1,6 @@
 {
-  "store_db": "E:/BubbaAI/store/memory.sqlite3",
-  "vector_dir": "E:/BubbaAI/store/vectors",
   "snapshot_root": "E:/BubbaAIv2-tmp",
   "private": true,
-  "note": "The store is mrbubba's private user data. Never copy it into this repo, never commit it, never publish it. The S0 runner copies the database and WAL to E:/BubbaAIv2-tmp only for the length of one measurement, then deletes the copy."
+  "eval_only": true,
+  "note": "Evaluation only. The read-only evaluator derives the live store from memory_root in configs/serving-llamacpp.json; this file does not name a second live path. The store is mrbubba's private user data. Never copy it into this repo, never commit it, never publish it. The runner copies the database and WAL to E:/BubbaAIv2-tmp only for one measurement, then deletes the copy."
 }

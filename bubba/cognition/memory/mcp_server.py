@@ -120,6 +120,8 @@ TOOLS: list[dict[str, Any]] = [
                 "entities": {"type": "array", "items": {"type": "object"}},
                 "relations": {"type": "array", "items": {"type": "object"}},
                 "session_id": {"type": "string"},
+                "record_id": {"type": "string", "description": "Caller-supplied id; generated when omitted."},
+                "source": {"type": "string", "description": "Source label stored with the record."},
             },
             "required": ["text"],
         },
@@ -154,8 +156,9 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "record_id": {"type": "string"},
                 "reason": {"type": "string", "default": "forget"},
+                "confirm": {"type": "boolean", "description": "Must be true; a missing or false value deletes nothing."},
             },
-            "required": ["record_id"],
+            "required": ["record_id", "confirm"],
         },
     },
     {
@@ -303,10 +306,14 @@ def _tools(
             entities=arguments.get("entities"),
             relations=arguments.get("relations"),
             session_id=arguments.get("session_id"),
+            record_id=arguments.get("record_id"),
+            source=arguments.get("source"),
         ),
         "memory_evidence": evidence,
         "memory_forget": lambda arguments: fabric.forget(
-            arguments["record_id"], reason=arguments.get("reason", "forget")
+            arguments["record_id"],
+            reason=arguments.get("reason", "forget"),
+            confirm=arguments.get("confirm") is True,
         ),
         "memory_edit": lambda arguments: fabric.edit(
             arguments["record_id"],

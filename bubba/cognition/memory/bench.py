@@ -470,7 +470,7 @@ def run_benchmark(keep: bool = False, reports_dir: Path | None = None) -> dict[s
             tags=["deletion-test"],
         )
         forget_id = disposable["record_id"]
-        forgotten = fabric.forget(forget_id)
+        forgotten = fabric.forget(forget_id, confirm=True)
         details["forget"] = forgotten
         checks["forget"] = (
             forgotten["audit"]["ok"]

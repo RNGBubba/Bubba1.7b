@@ -340,7 +340,7 @@ def test_forget_removes_every_retrieval_path(fabric: MemoryFabric) -> None:
     record = fabric.observe("A secret that must be forgotten.", kind="semantic")
     raw_id = record["raw_id"]
     assert fabric.search("secret")
-    result = fabric.forget(record["record_id"])
+    result = fabric.forget(record["record_id"], confirm=True)
     assert result["audit"]["ok"]
     assert raw_id in result["raw_purged"]
     assert not fabric.search("secret")

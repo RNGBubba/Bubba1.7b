@@ -27,7 +27,7 @@ inbox/                  files to ingest
 reports/                generated reports
 ```
 
-Measured: none of `store/`, `inbox/` or `reports/` exists in the new folder yet. The code makes them when the memory system opens. All three are git-ignored.
+Measured 2026-12-12: `store/` exists in the new folder with the live **222-record BGE store**; `inbox/` and `reports/` exist but hold no memory data. The old `E:/BubbaAI/store` copy still exists and is not written by v2. The one live path value is `memory_root` in `configs/serving-llamacpp.json`; `MemoryReader` appends `store/memory.sqlite3`.
 
 ## The guard
 

@@ -10,7 +10,7 @@ S1 fixed the ranking before it changed the embedder. The S0 baseline was 12.06% 
 
 S2 (2026-12-12) re-embedded the 49 old records on the same snapshot and closed the one failure. Its 40 no-shared-word paraphrases also show that keyword-first is not free on questions the store's own words did not write: the BGE vector channel finds 31/40 at 20, the fused safe path 14/40. See [[S2 Paraphrase and Reranker 2026-12-12]].
 
-> **S3 follow-up:** S3 wrote all 222 BGE vectors into the live store; the live BGE path verifies 141/141 @20. The 49 still have no active **hash** vector, and the live default is still hash. See [[S3 Conditional Fusion, Live 49 and Expansion 2026-12-12]].
+> **S4 current state:** the working 222-record BGE store was copied to `E:/BubbaAIv2/store/`, BGE is the live embedder, and **vector-first** is the live rule. The 49 still have no active **hash** vector; the old hash arm is not the live path. See [[S4 Live Writable Store 2026-12-12]]. The S3 live-write path below is historical.
 
 ## The run
 

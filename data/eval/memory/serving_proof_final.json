@@ -1,0 +1,120 @@
+{
+  "lighthouse": {
+    "answer": "I do not know. The provided records only mention project code name \"Blue Heron 42\" and related entries, but none contain a lighthouse access code.",
+    "finish": "stop",
+    "memory": {
+      "available": true,
+      "used": [
+        {
+          "id": "rec_b67355c1dfafc838",
+          "source": "230602dc72f0d2825f36ac76ded779ecc1903c3fa9edc7b97f71c76cb6db5a30",
+          "kind": "episodic",
+          "score": 0.016493,
+          "text": "User: My project code name is Blue Heron 42. Keep it.\nAssistant: Given the evidence provided, the project code name \"Blue Heron 42\" has been recorded and will be remembered. This code name indicates a project related to an avian creature, specifically the blue heron. The corresponding record ID is rec_be8de6cfdcf85fe7, and the information associated with it includes your response to a trivia question, which suggests you are recalling and affirming your project's code name.\n\nTherefore, the final answer is:\n\n**Blue Heron 42**",
+          "chars": 529
+        },
+        {
+          "id": "rec_869a9077410ae2c3",
+          "source": "0e28f1ec1d95b5c6eae04b7a87de93b1e64a7f01bb62fd929229361a7089a025",
+          "kind": "episodic",
+          "score": 0.016229,
+          "text": "User: My project code name is Blue Heron 42. Please remember it.\nAssistant: The code name \"Blue Heron 42\" has been recorded and will be remembered. This code name indicates a project related to an avian creature, specifically the blue heron. The record ID for this code name is rec_be8de6cfdcf85fe7, and the information associated with it includes a user's response in a trivia question, which suggests a project involving a blue heron. This code name has been remembered by you.",
+          "chars": 479
+        },
+        {
+          "id": "rec_24e309bf091f459e",
+          "source": "4fc4202f3a8051f56b0c866d727f8ad59c2e54b64bc41fd39db472ac90d119eb",
+          "kind": "episodic",
+          "score": 0.016229,
+          "text": "User: My project code name is Blue Heron 42. Please remember it.\nAssistant: The code name \"Blue Heron 42\" has been recorded and will be remembered. This code name indicates a project related to an avian creature, specifically the blue heron. The record ID for this code name is rec_be8de6cfdcf85fe7, and the information associated with it includes a user's response in a trivia question, which suggests that the blue heron is a symbol or motif used in the project.",
+          "chars": 464
+        },
+        {
+          "id": "rec_1f0fed3a37550e5a",
+          "source": "d39eb1cde537d39d0fa4e54dd0ce170a7c73116b7ee838b7fcaa0cd566d99671",
+          "kind": "episodic",
+          "score": 0.016493,
+          "text": "User: What is my project code name?\nAssistant: The code name for your project is \"Blue Heron 42.\" You provided this information in response to a question, and it has been recorded and remembered.",
+          "chars": 195
+        },
+        {
+          "id": "rec_5094f082b7d52a80",
+          "source": "467ad1ae3a05ea0418b13226faaade8911259f1006b18b026eff3de12c1e74ee",
+          "kind": "episodic",
+          "score": 0.015485,
+          "text": "User: What is my project code name? Answer in one line.\nAssistant: **Blue Heron 42**",
+          "chars": 84
+        }
+      ],
+      "left_out": 1,
+      "reason": "over the 3000-character memory budget",
+      "error": "",
+      "budget_chars": 3000,
+      "block_chars": 2800,
+      "sourced": false
+    }
+  },
+  "codename": {
+    "answer": "The project code name is \"Blue Heron 42\" from record rec_5094f082b7d52a80 (and also referenced in rec_a0337ef1ac207637, rec_d6a6a8df53f37078, rec_1f0fed3a37550e5a, and rec_b67355c1dfafc838). The most direct source is **rec_5094f082b7d52a80**.",
+    "finish": "stop",
+    "memory": {
+      "available": true,
+      "used": [
+        {
+          "id": "rec_a0337ef1ac207637",
+          "source": "501bfd0f48a59774cd71bc7ce028990450b56bc366484de9130ca984f0ef0ba1",
+          "kind": "episodic",
+          "score": 0.016493,
+          "text": "User: What is my project code name?\nAssistant: The code name for your project is \"Blue Her",
+          "chars": 90
+        },
+        {
+          "id": "rec_5094f082b7d52a80",
+          "source": "467ad1ae3a05ea0418b13226faaade8911259f1006b18b026eff3de12c1e74ee",
+          "kind": "episodic",
+          "score": 0.016229,
+          "text": "User: What is my project code name? Answer in one line.\nAssistant: **Blue Heron 42**",
+          "chars": 84
+        },
+        {
+          "id": "rec_d6a6a8df53f37078",
+          "source": "59d3049129a0a2202582820eba93cf26fa5f8ca3c821ae44fe12119e7d0bf088",
+          "kind": "episodic",
+          "score": 0.015973,
+          "text": "User: What is my project code name? Answer in one line.\nAssistant: Blue Heron 42",
+          "chars": 80
+        },
+        {
+          "id": "rec_1f0fed3a37550e5a",
+          "source": "d39eb1cde537d39d0fa4e54dd0ce170a7c73116b7ee838b7fcaa0cd566d99671",
+          "kind": "episodic",
+          "score": 0.016493,
+          "text": "User: What is my project code name?\nAssistant: The code name for your project is \"Blue Heron 42.\" You provided this information in response to a question, and it has been recorded and remembered.",
+          "chars": 195
+        },
+        {
+          "id": "rec_b67355c1dfafc838",
+          "source": "230602dc72f0d2825f36ac76ded779ecc1903c3fa9edc7b97f71c76cb6db5a30",
+          "kind": "episodic",
+          "score": 0.015725,
+          "text": "User: My project code name is Blue Heron 42. Keep it.\nAssistant: Given the evidence provided, the project code name \"Blue Heron 42\" has been recorded and will be remembered. This code name indicates a project related to an avian creature, specifically the blue heron. The corresponding record ID is rec_be8de6cfdcf85fe7, and the information associated with it includes your response to a trivia question, which suggests you are recalling and affirming your project's code name.\n\nTherefore, the final answer is:\n\n**Blue Heron 42**",
+          "chars": 529
+        },
+        {
+          "id": "rec_869a9077410ae2c3",
+          "source": "0e28f1ec1d95b5c6eae04b7a87de93b1e64a7f01bb62fd929229361a7089a025",
+          "kind": "episodic",
+          "score": 0.016229,
+          "text": "User: My project code name is Blue Heron 42. Please remember it.\nAssistant: The code name \"Blue Heron 42\" has been recorded and will be remembered. This code name indicates a project related to an avian creature, specifically the blue heron. The record ID for this code name is rec_be8de6cfdcf85fe7, and the information associated with it includes a user's response in a trivia question, which suggests a project involving a blue heron. This code name has been remembered by you.",
+          "chars": 479
+        }
+      ],
+      "left_out": 1,
+      "reason": "over the 3000-character memory budget",
+      "error": "",
+      "budget_chars": 3000,
+      "block_chars": 2634,
+      "sourced": true
+    }
+  }
+}

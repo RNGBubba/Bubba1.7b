@@ -35,13 +35,13 @@ The memory evaluation has its own tests. The S0 and fusion tests run on `E:` in 
 .\.venv\Scripts\python.exe -m pytest tests\test_memory_eval.py tests\test_memory_fusion.py --basetemp=E:\BubbaAIv2\.cache\pytest-tmp -q
 ```
 
-**23 passed, 0 failed** after S3 (15 S0/eval, 5 fusion, 2 conditional, 1 MRR); 19 at the S2 close. The S1 embedder tests need the S1 environment and the cached model:
+**24 passed, 0 failed** in the eval/fusion pair (16 S0/eval, 8 fusion); S3 adds 5. The S1 embedder tests need the S1 environment and the cached model:
 
 ```bat
 E:\BubbaAIv2-s1-venv\Scripts\python.exe -m pytest tests\test_memory_s1.py --basetemp=E:\BubbaAIv2\.cache\pytest-s1 -q
 ```
 
-**4 passed, 0 failed** on 2026-12-12; the 173-record index test takes most of the 43 s. The S2 tests need the same S1 venv and the cached BGE and reranker models; the command is in `data/eval/memory/README.md`. **8 passed, 0 failed** after S3 (7 at the S2 close). The S3 tests are **5 passed** in 0.46 s. The S2-close mixed session was **30 passed** in 103.71 s; with S3 the pieces are 23 + 4 + 8 = 35, but the mixed session was not rerun. The current scoped memory suite (7 files, no S1/S2/S3/rows) is **77 passed** in 56.51 s; it includes the 4 new writable tests and the vector-first fusion test. S1 is **4 passed**, S2 is **8 passed**, S3 is **5 passed**, and the S3/eval pair is **21 passed**. The graph suite was **14 passed** in 10.49 s. The site path guard is **2 passed** after the two memory scripts stopped hard-coding a drive. The full suite above was not rerun in the S0, S1, S2 or S3 pass. `test_memory_rows.py` needs `pyarrow`, which the S0 environment does not have. A broad `pytest -k memory` in the S0 venv stops on unrelated torch imports; use the scoped command.
+**4 passed, 0 failed** on 2026-12-12; the 173-record index test takes most of the 43 s. The S2 tests need the same S1 venv and the cached BGE and reranker models; the command is in `data/eval/memory/README.md`. **8 passed, 0 failed** after S3 (7 at the S2 close). The S3 tests are **5 passed** in 0.65 s. The S2-close mixed session was **30 passed** in 103.71 s; with S3 the pieces are 24 + 4 + 8 = 36, but the mixed session was not rerun. The current scoped memory suite (7 files, no S1/S2/S3/rows) is **80 passed** in 33.02 s; it includes the 7 writable/confirmation tests and the vector-first fusion test. S1 is **4 passed**, S2 is **8 passed**, S3 is **5 passed**, and the S3/eval pair is **21 passed**. The graph suite was **14 passed** in 10.49 s. The site path guard is **2 passed** after the two memory scripts stopped hard-coding a drive. The full suite above was not rerun in the S0, S1, S2 or S3 pass. `test_memory_rows.py` needs `pyarrow`, which the S0 environment does not have. A broad `pytest -k memory` in the S0 venv stops on unrelated torch imports; use the scoped command.
 
 ## The rebuilt site (2026-12-12)
 

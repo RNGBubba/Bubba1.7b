@@ -57,6 +57,7 @@ class RecordStore:
         valid_to: str | None = None,
         supersedes: str | None = None,
         status: str = "active",
+        record_id: str | None = None,
     ) -> str:
         if kind not in KINDS:
             raise ValueError(f"unknown record kind {kind!r}")
@@ -70,7 +71,14 @@ class RecordStore:
         canonical = normalize_text(content)
         if not canonical:
             raise ValueError("content has no searchable text")
-        record_id = new_id("rec")
+        if record_id is not None:
+            record_id = str(record_id).strip()
+            if not record_id:
+                raise ValueError("record_id must not be empty")
+            if self.con.execute("SELECT 1 FROM memory_record WHERE id = ?", (record_id,)).fetchone():
+                raise ValueError(f"record id {record_id!r} already exists")
+        else:
+            record_id = new_id("rec")
         timestamp = now_iso()
         content_hash = sha256_text(canonical)
         # Use the stored MinHash signatures before writing a new record: a
