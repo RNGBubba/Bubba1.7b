@@ -14,7 +14,7 @@ The first scan found the Windows home path in two proof files. The push stopped 
 
 ## The rewrite
 
-The 49 commits from before the rewrite keep their messages and order; the later commits sit on top. The rewrite tip was `d9c02d1`.
+The 49 commits from before the rewrite keep their messages and order; the later commits sit on top. The screenshot-removal message is restored as an empty commit, in its original place.
 - `420a8d4` -> `084de26`: `live_capacity.json` now says `<temp>` in place of the home path.
 - `4bdd454` -> `369672f`: `live_turn_proof.json` now says `<temp>`.
 - `bbd4731` -> `a77671f`: the break-pass screenshots are gone from the commit; the files stay on disk. The later guard commit lost its two guard-proof screenshots the same way.

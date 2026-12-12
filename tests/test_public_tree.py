@@ -28,8 +28,8 @@ BANNED = {
 # does not. Forward slashes are not matched: C:/Users/Public is a test value,
 # not a home folder.
 HOME = re.compile(
-    r"AppData\\{1,2}Local\\{1,2}Temp"
-    r"|C:\\{1,2}Users\\{1,2}[A-Za-z0-9._-]+\\"
+    r"AppData\\{1,4}Local\\{1,4}Temp"
+    r"|C:\\{1,4}Users\\{1,4}[A-Za-z0-9._-]+\\"
     r"|/home/[a-z_][A-Za-z0-9._-]*/"
 )
 
@@ -61,6 +61,24 @@ def test_no_env_file_is_tracked():
         if Path(path).name.startswith(".env") and Path(path).name != ".env.example"
     ]
     assert bad == []
+
+
+def test_the_home_pattern_sees_escaped_paths():
+    escaped = (
+        "C:"
+        + "\\" * 4
+        + "Users"
+        + "\\" * 4
+        + "someone"
+        + "\\" * 4
+        + "AppData"
+        + "\\" * 4
+        + "Local"
+        + "\\" * 4
+        + "Temp"
+    )
+    assert HOME.search(escaped)
+    assert not HOME.search("C:/Users/Public/tools")
 
 
 def test_no_home_path_in_tracked_text():
