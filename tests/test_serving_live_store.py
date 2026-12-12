@@ -7,8 +7,9 @@ path shape, so the serving code needs no change; the memory package's guard
 correctly refuses the live path from pytest.
 
 The live store's BGE vectors need ``fastembed``; the project's Python 3.15 venv
-cannot install its ONNX Runtime, so run this file with the existing
-``E:/BubbaAIv2-s1-venv`` (Python 3.12). With the 3.15 venv it skips.
+cannot install its ONNX Runtime. When the 3.15 venv runs this test, it re-runs
+this one test under the existing ``E:/BubbaAIv2-s1-venv`` (Python 3.12) and
+fails if the S1 run does not pass. It never passes as a silent skip.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -44,6 +46,8 @@ from bubba.serving.llamacpp import (
 PROJECT = Path(__file__).resolve().parents[1]
 TEMP_ROOT = Path("E:/BubbaAIv2-tmp")
 EVIDENCE = TEMP_ROOT / "live_store_evidence.json"
+S1_PYTHON = Path("E:/BubbaAIv2-s1-venv/Scripts/python.exe")
+TEST_NAME = "test_the_shipped_store_is_read_when_it_appears"
 
 
 @pytest.mark.cuda
@@ -51,9 +55,58 @@ EVIDENCE = TEMP_ROOT / "live_store_evidence.json"
 def test_the_shipped_store_is_read_when_it_appears() -> None:
     if not engine_present():
         pytest.skip("no llama-server, GGUF or CUDA")
-    pytest.importorskip(
-        "fastembed", reason="the live BGE store needs the S1 venv (Python 3.12)"
-    )
+    try:
+        import fastembed  # noqa: F401
+    except ImportError:
+        if not S1_PYTHON.is_file():
+            pytest.skip("the live BGE store needs fastembed; the S1 venv is absent")
+        report_dir = Path(tempfile.mkdtemp(prefix="s1_live_", dir=str(TEMP_ROOT)))
+        report = report_dir / "report.xml"
+        try:
+            result = subprocess.run(
+                [
+                    str(S1_PYTHON),
+                    "-m",
+                    "pytest",
+                    f"{Path(__file__).resolve()}::{TEST_NAME}",
+                    "-q",
+                    "-rs",
+                    "-p",
+                    "no:cacheprovider",
+                    "--junitxml",
+                    str(report),
+                ],
+                cwd=str(PROJECT),
+                text=True,
+                capture_output=True,
+                timeout=600,
+            )
+            output = result.stdout + result.stderr
+            if result.returncode != 0:
+                pytest.fail(f"the S1 live-store run did not pass:\n{output}", pytrace=False)
+            try:
+                root = ET.parse(report).getroot()
+            except (OSError, ET.ParseError) as exc:
+                pytest.fail(
+                    f"the S1 live-store run wrote no readable report: {exc}\n{output}",
+                    pytrace=False,
+                )
+            suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+            tests = sum(int(suite.get("tests") or 0) for suite in suites)
+            bad = sum(
+                int(suite.get("failures") or 0)
+                + int(suite.get("errors") or 0)
+                + int(suite.get("skipped") or 0)
+                for suite in suites
+            )
+            if tests != 1 or bad:
+                pytest.fail(
+                    f"the S1 live-store run did not pass ({tests} test, {bad} not run):\n{output}",
+                    pytrace=False,
+                )
+            return
+        finally:
+            shutil.rmtree(report_dir, ignore_errors=True)
     require_free_card()
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     if config.memory_root is None:
