@@ -73,6 +73,7 @@ The memory schema bug that blocked this proof was fixed in the memory package, n
 | D16 | Pass | Estimate uses model weight bytes and a real cache; no fixed 1.1 GB |
 | D17 | Skip | Dashboard worker is not built |
 | D18 | Pass | A finished run records an `export` job with the real `trainer/export.py` command; `test_d18_a_finished_run_starts_a_real_export_job` reads the job record and its command. The test mocks the process start; the worker is not run. |
+| Export state text | Pass | Running, stopped, interrupted and failed runs return `409` with `error.reason` and a plain message; the page disables Export and names the step. A finished run still starts an export, and an existing merged export reports its path. |
 | D19 | Pass | An unrelated trainer process is not ours |
 | D20 | Pass | One unreadable model is a row with an issue, not a 500 |
 | D21 | Pass | Download checks free space before writing |
@@ -175,15 +176,15 @@ The four breaks and the card split are in [[Break Pass 2026-12-12]]. Measured 20
 | Break | Result |
 | --- | --- |
 | Kill a run mid-training | **Done on the real trainer.** Run `20261212-143423-5b89` was killed at step 2; after the site restart the page says `the process is gone at step 2; last status: training`, keeps `step_000002`, and offers Resume. Screenshot: `TrainWebsite/artifacts/break-final/01-kill-restart.png`. |
-| Pull the model file mid-run | **Done with a Windows limitation.** Run `20261212-144253-c685` stopped `failed` at step 2 with `the model file F:\bubba-models\lfm3-break-file\model.safetensors is gone at step 2; the run stopped`; the weight entry was restored with the same inode and bytes, and run `20261212-144352-722a` finished one step. Windows refuses a literal rename of the open memory-mapped file; the proof removed and restored its hard link. Screenshots: `02-pull-failed.png`, `03-next-run-starts.png`. |
-| Serve killed mid-answer | **Done.** The shipped Q4 server was killed during an open Chat answer; Chat showed the plain down error and Serve showed `The model server is down. Start it again on Serve.` Stop and Start recovered (`server up`, pid 5440), and a short Chat answer returned `Ready.` Screenshots: `06-stream-killed.png`, `07-serve-down.png`, `08-serve-recovered.png`, `09-chat-recovered.png`. |
+| Pull the model file mid-run | **Open as a literal move; path-removal behaviour proven.** Run `20261212-144253-c685` stopped `failed` at step 2 with `the model file F:\bubba-models\lfm3-break-file\model.safetensors is gone at step 2; the run stopped`; the weight entry was restored with the same inode and bytes, and run `20261212-144352-722a` finished one step. Windows refuses a literal rename of the open memory-mapped file; the proof removed and restored its hard link. Screenshots: `02-pull-failed.png`, `03-next-run-starts.png`. |
+| Serve killed mid-answer | **Proven, with a timing limit.** The shipped Q4 server was killed during an open Chat answer, but no visible token had arrived yet. Chat showed the plain down error and Serve showed `The model server is down. Press Stop server, then Start server.` Stop and Start recovered (`server up`, pid 10656), and a short Chat answer returned `Ready.` Screenshots: `06-stream-killed.png`, `07-serve-down.png`, `08-serve-recovered.png`, `09-chat-recovered.png`. |
 | Port already taken | **Done.** With 8090 held, the page showed `Port 8090 already has a listener. Nothing was started.`; after release, Start returned `server up` (pid 2372). Screenshots: `10-port-taken.png`, `11-port-recovered.png`. |
 | Fill the disk | A real preflight on F: with **1.60 GB free** showed its own refusal text; the run list stayed at **0**. The 44,010,487,296-byte scratch file was deleted; F: read 45.4 GB free at deletion (`df` showed 43 GB). No VHD or admin mount was needed. |
 | Feed a bad dataset | The Dataset tab shows `The data cannot be used: broken.jsonl: line 1 is not valid JSON: ...` inline; no run is created. |
 | Every page answers | All eight return 200 from the real server and from the test client. |
 | Old routes still used by carried tests | `/api` keeps the old shapes; `/api/v2` is separate. Targeted old tests pass. |
 
-The real runs above did train: run `20261212-143423-5b89` wrote `step_000001` and `step_000002` before the kill, and run `20261212-144352-722a` wrote `step_000001` after the restore. The break pass is **closed**: 6 of 6 cases have a browser proof, with the model-path pull using the Windows-safe hard-link removal instead of a literal rename. No run or model server is left. The focused serve/chat suite was **63 passed in 24.25 s**. The full evidence and the exact limitation are in [[Break Pass 2026-12-12]].
+The real runs above did train: run `20261212-143423-5b89` wrote `step_000001` and `step_000002` before the kill, and run `20261212-144352-722a` wrote `step_000001` after the restore. The pass is reported with its real state: **2 exact proofs** (trainer kill, port taken), **1 limited proof** (serve kill while the request was open with no visible token), and **1 open** (literal model-file move). The model-path pull used the Windows-safe hard-link removal instead of a literal rename. No run or model server is left. The focused serve/chat suite was **63 passed in 23.17 s**. The full evidence and the exact limitation are in [[Break Pass 2026-12-12]].
 
 ## Review findings
 
@@ -204,7 +205,7 @@ Still open:
 
 - Feature parity is **17 built, 21 partial, 12 open, 1 dropped**; [[Parity 2026-12-12]].
 - D05, D18 and D29 are this pass's fixes. D12 has a regression guard for a cleanup that existed at HEAD. D08 is partial on the eval consumer (another workstream) and D17 has no dashboard worker to test; both are left in place and named here. D24 and D34 are closed by real eval tests.
-- The doctor, the rest of the export chain, EvalScope, dashboard, J-Space, Graph RAG and code-agent workers are not built. The export route records a job; its progress and finished-file UI are open. The fixed eval runner is built with a GGUF/PyTorch transport.
+- The doctor, the rest of the export chain, EvalScope, dashboard, J-Space, Graph RAG and code-agent workers are not built. The export route records a job and shows the output path when one exists; its live progress UI is open. The fixed eval runner is built with a GGUF/PyTorch transport.
 - Tool calls are built: Chat runs the serving owner's one loop and shows each call, its arguments and its result. The switch is on by default for llama.cpp, the folder is editable, and the steps are saved. See the Chat tools section.
 - The full carried suite was started for this pass and stopped at 37% when another workstream's tests hung; the site directory is measured here instead. No new full-suite count is claimed.
 - The VRAM line is live and sourced: the server's `/health` first, then `nvidia-smi` with the read time, then "not reported". The page showed 1.7 GB at 10:22:48 and 5.4 GB at 10:23:04, both from `nvidia-smi`.

@@ -645,6 +645,28 @@ def active(kind: str | None = None) -> list[dict[str, Any]]:
     return [row for row in list_jobs(kind) if row.get("state") in LIVE]
 
 
+def export_path(job: dict[str, Any]) -> str | None:
+    """The file or folder an export job wrote, when it is on disk."""
+
+    if job.get("kind") != "export":
+        return None
+    run_id = str(job.get("run_id") or "").strip()
+    if not run_id:
+        return None
+    root = config.OUT_EXPORTS / run_id
+    kind = str(job.get("export_kind") or "")
+    if kind == "merged":
+        path = root / "merged"
+        return str(path) if (path / "config.json").is_file() else None
+    if kind == "gguf":
+        try:
+            files = sorted((root / "gguf").glob("*.gguf"), key=lambda item: item.stat().st_mtime, reverse=True)
+        except OSError:
+            return None
+        return str(files[0]) if files else None
+    return None
+
+
 def job_view(job: dict[str, Any]) -> dict[str, Any]:
     folder = _folder(str(job["id"]), str(job.get("kind") or ""))
     status = _read_status(folder)
@@ -668,6 +690,8 @@ def job_view(job: dict[str, Any]) -> dict[str, Any]:
     payload["metrics"] = metrics
     payload["log_path"] = str(folder / "log.txt")
     payload["folder"] = str(folder)
+    if payload.get("kind") == "export":
+        payload["export_path"] = export_path(payload)
     return payload
 
 

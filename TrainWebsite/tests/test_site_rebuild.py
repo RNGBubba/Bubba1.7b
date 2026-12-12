@@ -404,6 +404,119 @@ def test_d17_dashboard_fingerprint_and_recovery():
     pass
 
 
+@pytest.mark.parametrize(
+    ("state", "reason", "words"),
+    [
+        ("queued", "run_not_finished", "waits until the run finishes"),
+        ("starting", "run_not_finished", "waits until the run finishes"),
+        ("running", "run_not_finished", "waits until the run finishes"),
+        ("stopping", "run_not_finished", "waits until the run finishes"),
+        ("adopted", "run_not_finished", "waits until the run finishes"),
+        ("stopped", "run_stopped", "stopped at step 7"),
+        ("interrupted", "run_interrupted", "was interrupted at step 7"),
+        ("failed", "run_failed", "failed at step 7"),
+    ],
+)
+def test_export_refuses_an_unfinished_run_with_a_plain_reason(client, site_env, state, reason, words):
+    run_id = f"export-{state}"
+    site_jobs.create("train", job_id=run_id, state=state, command=[])
+    (config.RUNS / run_id / "status.json").write_text(
+        json.dumps({"state": state, "step": 7, "message": "the run is not finished"}),
+        encoding="utf-8",
+    )
+    response = client.post(
+        f"/api/v2/train/runs/{run_id}/export",
+        headers=HEADERS,
+        json={"kind": "merged"},
+    )
+    assert response.status_code == 409, response.text
+    error = response.json()["error"]
+    assert error["reason"] == reason
+    assert words in error["message"]
+    advice = client.get(f"/api/v2/train/runs/{run_id}").json()["export"]
+    assert advice["reason"] == reason
+    assert advice["disabled"] is True
+    assert words in advice["hint"]
+
+
+def test_export_uses_the_checkpoint_step_when_status_has_no_step(client, site_env):
+    site_jobs.create("train", job_id="export-step", state="stopped", command=[])
+    (config.RUNS / "export-step" / "status.json").write_text(
+        json.dumps({"state": "stopped", "last_checkpoint": "step_000012"}),
+        encoding="utf-8",
+    )
+    response = client.post(
+        "/api/v2/train/runs/export-step/export",
+        headers=HEADERS,
+        json={"kind": "merged"},
+    )
+    assert response.status_code == 409, response.text
+    assert "stopped at step 12" in response.json()["error"]["message"]
+    advice = client.get("/api/v2/train/runs/export-step").json()["export"]
+    assert advice["step"] == 12
+    assert "stopped at step 12" in advice["hint"]
+
+
+def test_an_export_job_reports_the_path_it_wrote(client, site_env, monkeypatch):
+    monkeypatch.setattr(config, "OUT_EXPORTS", site_env.root / "exports")
+    site_jobs.create("train", job_id="run-path", state="finished", command=[])
+    site_jobs.create(
+        "export",
+        job_id="export-path",
+        command=[],
+        extra={"run_id": "run-path", "export_kind": "merged"},
+    )
+    merged = config.OUT_EXPORTS / "run-path" / "merged"
+    merged.mkdir(parents=True)
+    (merged / "config.json").write_text("{}\n", encoding="utf-8")
+    view = client.get("/api/v2/train/runs/run-path/export").json()
+    assert view["export_path"] == str(merged)
+    advice = client.get("/api/v2/train/runs/run-path").json()["export"]
+    assert advice["path"] == str(merged)
+    assert advice["disabled"] is True
+    assert str(merged) in advice["hint"]
+
+
+def test_a_gguf_export_reports_its_file(client, site_env, monkeypatch):
+    monkeypatch.setattr(config, "OUT_EXPORTS", site_env.root / "exports")
+    site_jobs.create("train", job_id="run-gguf", state="finished", command=[])
+    site_jobs.create(
+        "export",
+        job_id="export-gguf",
+        command=[],
+        extra={"run_id": "run-gguf", "export_kind": "gguf"},
+    )
+    gguf = config.OUT_EXPORTS / "run-gguf" / "gguf" / "run-gguf-core-q4_k_m.gguf"
+    gguf.parent.mkdir(parents=True)
+    gguf.write_bytes(b"gguf")
+    advice = client.get("/api/v2/train/runs/run-gguf").json()["export"]
+    assert advice["path"] == str(gguf)
+    assert str(gguf) in advice["hint"]
+
+
+def test_a_finished_run_can_retry_a_failed_export(client, site_env):
+    site_jobs.create("train", job_id="run-retry", state="finished", command=[])
+    site_jobs.create(
+        "export",
+        job_id="export-retry",
+        state="failed",
+        command=[],
+        extra={"run_id": "run-retry", "export_kind": "merged"},
+    )
+    advice = client.get("/api/v2/train/runs/run-retry").json()["export"]
+    assert advice["reason"] == "export_retry"
+    assert advice["disabled"] is False
+    assert "export again" in advice["hint"]
+
+
+def test_the_run_page_uses_the_export_advice_from_the_run_record():
+    page = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
+    assert "const exportAdvice = job.export" in page
+    assert "exportAdvice.disabled" in page
+    assert "exportAdvice.hint" in page
+    assert "data-export-note" in page
+
+
 def test_d18_a_finished_run_starts_a_real_export_job(client, site_env, monkeypatch):
     job = site_jobs.create("train", job_id="run-export-test", state="finished", command=[])
     seen: dict = {}

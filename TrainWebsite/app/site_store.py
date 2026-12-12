@@ -58,6 +58,7 @@ class SiteError(Exception):
         action: str = "",
         field: str | None = None,
         details: dict[str, Any] | None = None,
+        reason: str = "",
     ) -> None:
         super().__init__(message)
         self.status = int(status)
@@ -66,18 +67,21 @@ class SiteError(Exception):
         self.action = action
         self.field = field
         self.details = details or {}
+        self.reason = reason
 
     def payload(self, request_id: str) -> dict[str, Any]:
-        return {
-            "error": {
-                "code": self.code,
-                "message": self.message,
-                "action": self.action,
-                "field": self.field,
-                "details": self.details,
-            },
-            "request_id": request_id,
+        error = {
+            "code": self.code,
+            "message": self.message,
+            "action": self.action,
+            "field": self.field,
+            "details": self.details,
         }
+        if self.reason:
+            # The export route uses this short code so the page can choose the
+            # right sentence without parsing a long message.
+            error["reason"] = self.reason
+        return {"error": error, "request_id": request_id}
 
 
 def request_id() -> str:

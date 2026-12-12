@@ -884,7 +884,9 @@ def train_run(run_id: str) -> dict[str, Any]:
     job = site_jobs.load(run_id)
     if job.get("kind") != "train":
         raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
-    return site_jobs.job_view(job)
+    view = site_jobs.job_view(job)
+    view["export"] = _export_advice(job, view)
+    return view
 
 
 @router.get("/train/runs/{run_id}/status")
@@ -975,6 +977,105 @@ def train_delete(run_id: str, request: Request, confirm: bool = False) -> dict[s
     return {"removed": run_id}
 
 
+def _export_step(job: dict[str, Any], view: dict[str, Any]) -> int | None:
+    """The step a run reached, from status or from its last checkpoint."""
+
+    status = view.get("status") or {}
+    for value in (status.get("step"), (job.get("terminal") or {}).get("step")):
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            continue
+        if number > 0:
+            return number
+    for value in (
+        status.get("last_checkpoint"),
+        status.get("resume_from"),
+        (job.get("terminal") or {}).get("checkpoint"),
+    ):
+        name = Path(str(value or "")).name
+        if not name.startswith("step_"):
+            continue
+        try:
+            number = int(name[5:])
+        except ValueError:
+            continue
+        if number > 0:
+            return number
+    return None
+
+
+def _export_advice(job: dict[str, Any], view: dict[str, Any] | None = None) -> dict[str, Any]:
+    """One plain answer for the Export button and the export error."""
+
+    view = view or site_jobs.job_view(job)
+    export_job: dict[str, Any] | None = None
+    for row in site_jobs.list_jobs("export", 1000):
+        if str(row.get("run_id") or "") == str(job["id"]):
+            export_job = site_jobs.job_view(row)
+            break
+    path = export_job.get("export_path") if export_job else None
+    state = str(job.get("state") or "unknown")
+    step = _export_step(job, view)
+    at_step = f" at step {step:,}" if step else ""
+    if path:
+        return {
+            "reason": "export_exists",
+            "disabled": True,
+            "hint": f"Export exists at {path}.",
+            "path": path,
+            "step": step,
+        }
+    if export_job and export_job.get("state") in {"queued", "starting", "running", "stopping"}:
+        return {
+            "reason": "export_running",
+            "disabled": True,
+            "hint": "An export is running.",
+            "path": None,
+            "step": step,
+        }
+    if state == "finished":
+        if export_job and export_job.get("state") in {"failed", "stopped", "interrupted"}:
+            return {
+                "reason": "export_retry",
+                "disabled": False,
+                "hint": "The last export did not finish. The run is finished; export again.",
+                "path": None,
+                "step": step,
+            }
+        if export_job and export_job.get("state") == "finished":
+            return {
+                "reason": "export_missing",
+                "disabled": False,
+                "hint": "The export finished but wrote no file. Export again.",
+                "path": None,
+                "step": step,
+            }
+        return {
+            "reason": "ready",
+            "disabled": False,
+            "hint": "Export this finished run to a merged model.",
+            "path": None,
+            "step": step,
+        }
+    if state in {"stopped", "interrupted", "failed"}:
+        phrase = "was interrupted" if state == "interrupted" else state
+        return {
+            "reason": f"run_{state}",
+            "disabled": True,
+            "hint": f"No export: the run {phrase}{at_step}. Only a finished run can be exported.",
+            "path": None,
+            "step": step,
+        }
+    return {
+        "reason": "run_not_finished",
+        "disabled": True,
+        "hint": "Export waits until the run finishes. Only a finished run can be exported.",
+        "path": None,
+        "step": step,
+    }
+
+
 @router.post("/train/runs/{run_id}/export")
 def train_export(run_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
     _mutation(request)
@@ -982,9 +1083,14 @@ def train_export(run_id: str, request: Request, payload: dict[str, Any] | None =
     if job.get("kind") != "train":
         raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
     if job.get("state") != "finished":
+        advice = _export_advice(job)
         raise SiteError(
-            409, "job_state",
-            "Only a finished run can be exported automatically. Stop and failed checkpoints stay for a manual export.",
+            409,
+            "job_state",
+            str(advice["hint"]),
+            reason=str(advice["reason"]),
+            action="Finish a run before exporting it.",
+            details={"state": job.get("state"), "step": advice.get("step")},
         )
     body = _body(payload)
     kind = str(body.get("kind") or "merged")
