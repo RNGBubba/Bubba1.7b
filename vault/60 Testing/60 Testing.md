@@ -19,3 +19,5 @@ If a document and a test disagree, the document is wrong and is fixed the same d
 ## The state
 
 Measured 2026-12-12, Python 3.15.2: **1002 passed, 12 skipped, 0 failed** in 280.07 s, with the test temp folder on `E:`. See [[Test Run 2026-12-12]] for the details and the skips.
+
+The S0 memory evaluation adds 15 tests in `tests/test_memory_eval.py`; all 15 pass on 2026-12-12. The S2 suite adds 7 tests in `tests/test_memory_s2.py`; all 7 pass in the S1 environment. The eval/fusion pair is 19 (15 S0, 4 fusion). The full suite above was not rerun in these passes, so 1002 is the last full-suite count.

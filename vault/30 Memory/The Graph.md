@@ -41,4 +41,4 @@ The graph is built from facts only: typed nodes, typed edges and a closed list o
 
 ## Counts
 
-Measured: zero nodes and zero edges in the new home, because the store is empty. No number is claimed for the old store; it stayed behind.
+Measured 2026-12-12: the new home has zero nodes and zero edges because its store is empty. The old store has 41 nodes and 36 edges; S0 read it but did not use the graph channel. [[S0 Baseline 2026-12-12]] has that run.

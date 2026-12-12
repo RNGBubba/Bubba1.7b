@@ -258,9 +258,28 @@ class Retriever:
         limit: int = 20,
         kinds: Iterable[str] | None = None,
         channels: Iterable[str] | None = None,
+        fusion: str = "safe",
     ) -> list[Hit]:
+        """Rank the channels and never let one channel hide the other's best hits.
+
+        ``safe`` uses the best rank from either channel, not the sum of two
+        reciprocal-rank votes. A weak record that happens to appear near the
+        bottom of both lists therefore cannot outrank a record that is first in
+        one list. It keeps every keyword-only record from the lexical top
+        ``limit``: the vector list is evidence, but its absence of a keyword
+        hit is not proof that the hit is wrong. Vector-only hits can still
+        enter by score, but they are not protected.         A symmetric test on
+        2026-12-12 cost 5.0 recall points at 20 (99.29% -> 94.33%), because the
+        hash vector top 20 is mostly noise. Keyword-first is the accepted rule;
+        the symmetric rule is not built.
+
+        ``legacy`` is the S0 sum-RRF behaviour, kept only so the accepted S0
+        baseline can be reproduced exactly.
+        """
         if not query or not query.strip():
             raise ValueError("query must not be empty")
+        if fusion not in {"safe", "legacy"}:
+            raise ValueError("fusion must be 'safe' or 'legacy'")
         limit = max(1, int(limit))
         lexical_hits = self.lexical.search(query, limit=limit * 3, kinds=kinds)
         vector_hits = self.vector_index.search(self.embedder.embed([query])[0], limit=limit * 3)
@@ -268,16 +287,25 @@ class Retriever:
         # not allowed contributes no RRF term, not just no label.
         allowed = set(channels) if channels is not None else {"lexical", "vector"}
         fused: dict[str, dict[str, Any]] = {}
+
+        def add(record_id: str, channel: str, rank: int) -> None:
+            item = fused.setdefault(record_id, {"rrf": 0.0, "channels": []})
+            term = 1.0 / (RRF_K + rank)
+            if fusion == "legacy":
+                item["rrf"] += term
+            else:
+                # Max, not sum: one good rank is evidence; two weak ranks are
+                # not twice the evidence. This is the S0 loss that the Review
+                # agent measured: a 60/60 dual hit beat a lexical rank 1.
+                item["rrf"] = max(float(item["rrf"]), term)
+            item["channels"].append(channel)
+
         if "lexical" in allowed:
-            for rank, (record_id, _score) in enumerate(lexical_hits):
-                item = fused.setdefault(record_id, {"rrf": 0.0, "channels": []})
-                item["rrf"] += 1.0 / (RRF_K + rank + 1)
-                item["channels"].append("lexical")
+            for rank, (record_id, _score) in enumerate(lexical_hits, start=1):
+                add(record_id, "lexical", rank)
         if "vector" in allowed:
-            for rank, (record_id, _score) in enumerate(vector_hits):
-                item = fused.setdefault(record_id, {"rrf": 0.0, "channels": []})
-                item["rrf"] += 1.0 / (RRF_K + rank + 1)
-                item["channels"].append("vector")
+            for rank, (record_id, _score) in enumerate(vector_hits, start=1):
+                add(record_id, "vector", rank)
         hits: list[Hit] = []
         # One bulk fetch for the candidates, not three queries per candidate
         # (ML-26).
@@ -316,7 +344,43 @@ class Retriever:
                 )
             )
         hits.sort(key=lambda hit: hit.score, reverse=True)
-        return hits[:limit]
+        if fusion == "legacy" or "lexical" not in allowed or "vector" not in allowed:
+            return hits[:limit]
+
+        # Keep every keyword-only record from the lexical top ``limit``. The
+        # vector list may add or reorder evidence, but a record that only the
+        # keyword channel found must not be pushed out by records that the
+        # hash vector channel found. This is the channel-hiding rule.
+        # A symmetric protection of the vector-only top ``limit`` was tested
+        # on 2026-12-12 and cost 5.0 recall points at 20 (99.29% -> 94.33%);
+        # the hash vector top 20 is mostly noise. Keyword-first is accepted;
+        # the symmetric rule is not built.
+        lexical_top = [record_id for record_id, _score in lexical_hits[:limit]]
+        vector_top = {record_id for record_id, _score in vector_hits[:limit]}
+        valid = {hit.record_id for hit in hits}
+        protected = [
+            record_id
+            for record_id in lexical_top
+            if record_id not in vector_top and record_id in valid
+        ]
+        if not protected:
+            return hits[:limit]
+        protected_set = set(protected)
+        chosen = hits[:limit]
+        chosen_ids = {hit.record_id for hit in chosen}
+        missing = [record_id for record_id in protected if record_id not in chosen_ids]
+        if missing:
+            by_id = {hit.record_id: hit for hit in hits}
+            for record_id in missing:
+                for index in range(len(chosen) - 1, -1, -1):
+                    if chosen[index].record_id not in protected_set:
+                        chosen.pop(index)
+                        break
+                else:
+                    break
+                chosen.append(by_id[record_id])
+            chosen.sort(key=lambda hit: hit.score, reverse=True)
+        return chosen
 
     # -- evidence -----------------------------------------------------------
 
@@ -418,7 +482,9 @@ class Retriever:
             "channels": sorted({channel for item in selected for channel in item.channels}),
             "retriever": "hybrid-rrf",
             "record_limit": limit,
-            "fusion": "weighted_rrf",
+            "fusion": "safe_rrf",
+            "fusion_rule": "max_rank",
+            "channel_protection": "keyword_only_top_limit",
             "fusion_weights": {
                 "rrf": 1.0,
                 "importance": IMPORTANCE_WEIGHT,

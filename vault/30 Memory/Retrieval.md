@@ -39,14 +39,22 @@ Up to 12 records seed a two-hop walk. The walk reads at most 60 nodes and 100 ed
 
 | Item | Target | Kind |
 |---|---:|---|
-| Recall at 20 | 85% or better on 150 labelled questions | Target |
+| Recall at 20 | 85% or better on the 141 retrieval questions (9 more are state checks) | Pass: 99.29% (S1 safe) |
 | Mixed-set correctness | 60% or better | Target |
 | Retrieval time | under 170 ms | Target |
 | Standard answer | under 8 s | Target |
 | Stale facts left open | zero | Target |
 
-None of these is measured in this pass. The new store is empty.
+S0 measured the first row on 2026-12-12 at **31.21%**. S1 fixed the fusion and measured **99.29%** with the old hash vector and again with the BGE model; the target passes. S1 recall@5 is **97.16%**. S2 re-embedded the 49 old records on a snapshot: the 222-record BGE index finds **141/141 at 20** and **99.29% at 5** on the store-word set, and closes `S0-SEM-038`. The other rows are not measured yet. [[S1 Fusion and Embedder 2026-12-12]] has the three columns and the cause; [[S2 Paraphrase and Reranker 2026-12-12]] has the 49 and the paraphrase tables.
 
 ## The state of meaning search
 
-Today the active embedder is a hash embedder and the old store's 49 vectors belong to a retired name, so the vector channel returned no rows and fusion was lexical only. In the new folder the store is empty, so there are no vectors at all. The fix is S1: install `bge-small-en-v1.5`, embed on the CPU, and write one vector per item. Until then, do not claim meaning search works.
+The old store has 49 rows under `hashing-1024`, the retired name, and 173 rows under `hashing-1024-v3`, the active name. The vector channel does return rows. They are hash matches: chat turns and jspace capture stubs. The 49 records written on 2026-12-06 have no active vector, and they hold every semantic fact.
+
+S0 measured what that does to the fused list. Lexical alone finds **99.29%** of the retrieval questions at 20. The fused list found **31.21%**. The vector channel pushed 96 lexical hits out of the top 20, because the old RRF **added** a weak dual rank to a strong single rank: a 60/60 dual hit beat a lexical rank 1. S1 changed the fusion to the best rank from either channel, not the sum, and protects every keyword-only record from the lexical top 20. The safe fusion finds **99.29%**. One question still misses lexically: "storage engine and search feature" against a record that says "SQLite with WAL and FTS5". Its gold is one of the 49 records without an active vector, so the BGE index cannot see it. The 3 multi-hop strict misses are graph joins for S5.
+
+In the new folder the store has no file yet, so there are no vectors at all. S1 installed `bge-small-en-v1.5` for the evaluation arm: 173 records, the same coverage as the old active shard, with the 49 old records still keyword-only. S2 embedded all 222 on a snapshot; the 49 add the semantic records and change the vector-only arm from 17/141 to 141/141 at 20 on the store-word set. The live store still has no active vector for the 49, so do not claim meaning search works there yet.
+
+S2's 40 no-shared-word paraphrases are the honest test of meaning search. The lexical channel finds 6/40 at 20; the BGE vector channel finds 31/40; the keyword-first fused path finds 14/40. The protection that saves keyword search on the store-word set protects 625 lexical-only slots across the 40 questions and pushes out 17 of the 31 vector hits. The rule is unchanged; a conditional rule is a decision for mrbubba. The reranker over the fused top 20 is rejected: about 2 s mean against a 170 ms budget, and it lowers paraphrase recall@5 and MRR. [[S2 Paraphrase and Reranker 2026-12-12]] has both tables.
+
+The safe fusion protects every keyword-only top-20 hit. A symmetric protection of the vector-only top 20 was trialled on 2026-12-12 and cost 5.0 recall points at 20, because that channel's top 20 is mostly noise. **Keyword-first is accepted** (2026-12-12): 99.29% against 94.33% (hash) and 90.78% (BGE). The symmetric rule is not built. [[S1 Fusion and Embedder 2026-12-12]] has the trial and the measured cost.

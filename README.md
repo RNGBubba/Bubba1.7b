@@ -27,7 +27,7 @@ Run the tests:
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Measured 2026-12-12, after the trainer close: the full carried suite was **1,108 passed, 4 failed, 21 skipped** in 532 s. None of the failures is in a trainer file: two memory-eval tests (`test_run_questions_aggregates_exactly`, `test_validate_and_run_share_one_snapshot`), the serving owner's `test_the_guard_is_the_trainers_single_rule` (a second `kvgen` module object appears when `bubba/serving` and the tests load it in one session; the order decides), and the site's `test_d03` adoption check, which failed once on a fingerprint race and then passed on every rerun. The earlier graph and path-guard failures pass after the S1 fixes. The trainer's own suite is **32 passed**. The rebuilt site suite is **45 passed, 7 skipped**.
+Measured 2026-12-12, after the trainer close: the full carried suite was **1,108 passed, 4 failed, 21 skipped** in 532 s. None of the failures is in a trainer file. Two memory-eval tests (`test_run_questions_aggregates_exactly`, `test_validate_and_run_share_one_snapshot`) were intermediate failures that pass now in the 19-test eval/fusion and 30-test mixed memory suites. The other two are the serving owner's `test_the_guard_is_the_trainers_single_rule` (a second `kvgen` module object appears when `bubba/serving` and the tests load it in one session; the order decides) and the site's `test_d03` adoption check, which failed once on a fingerprint race and then passed on every rerun. The earlier graph and path-guard failures pass after the S1 fixes. The trainer's own suite is **32 passed**. The rebuilt site suite is **45 passed, 7 skipped**.
 
 The memory evaluation has its own tests. The S0 and fusion tests run on `E:` in under a second:
 
@@ -35,13 +35,13 @@ The memory evaluation has its own tests. The S0 and fusion tests run on `E:` in 
 .\.venv\Scripts\python.exe -m pytest tests\test_memory_eval.py tests\test_memory_fusion.py --basetemp=E:\BubbaAIv2\.cache\pytest-tmp -q
 ```
 
-**18 passed, 0 failed** on 2026-12-12 (14 S0, 4 fusion). The S1 embedder tests need the S1 environment and the cached model:
+**19 passed, 0 failed** on 2026-12-12 (15 S0, 4 fusion). The S1 embedder tests need the S1 environment and the cached model:
 
 ```bat
 E:\BubbaAIv2-s1-venv\Scripts\python.exe -m pytest tests\test_memory_s1.py --basetemp=E:\BubbaAIv2\.cache\pytest-s1 -q
 ```
 
-**4 passed, 0 failed** on 2026-12-12; the 173-record index test takes most of the 39 s. The memory suite without `test_memory_s1.py` and `test_memory_rows.py` was **79 passed**; the 4 S1 tests are separate. The graph suite was **14 passed** after the plan assertion changed. The site path guard was **2 passed** after the S1 script removed the fixed drive literal. The full suite above was not rerun in the S0 or S1 pass. `test_memory_rows.py` needs `pyarrow`, which the S0 environment does not have.
+**4 passed, 0 failed** on 2026-12-12; the 173-record index test takes most of the 43 s. The S2 tests need the same S1 venv and the cached BGE and reranker models; the command is in `data/eval/memory/README.md`. **7 passed, 0 failed** on 2026-12-12. The four memory suites together were **30 passed** in 103.71 s in one mixed session. The scoped memory suite without S1, S2 and rows was **80 passed** (the 80 include the 19 above); the 4 S1 and 7 S2 tests are separate. The graph suite was **14 passed** after the plan assertion changed. The site path guard was **2 passed** after the S1 script removed the fixed drive literal. The full suite above was not rerun in the S0, S1 or S2 pass. `test_memory_rows.py` needs `pyarrow`, which the S0 environment does not have. A broad `pytest -k memory` in the S0 venv stops on unrelated torch imports; use the scoped command.
 
 ## The rebuilt site (2026-12-12)
 
@@ -105,6 +105,8 @@ The store in this folder does not exist yet, so it holds no vectors. The live st
 
 S0 measured the old store on 2026-12-12: recall@5 **12.06%**, recall@20 **31.21%** on the 141 retrieval questions (150 labelled, 9 state checks). Lexical search alone finds **99.29%** at 20; the sum-RRF fusion was throwing those hits away. S1 fixed the fusion: **97.16%** recall@5 and **99.29%** recall@20 with the old hash vector, and **0.8365** MRR with the real BGE. The BGE adds ranking quality, not recall on this set. A symmetric vector-only protection was trialled and cost 5 points; keyword-first is accepted (99.29% against 94.33% and 90.78%) and the symmetric rule is not built. [S0 baseline](vault/30%20Memory/S0%20Baseline%202026-12-12.md) has the baseline; [S1](vault/30%20Memory/S1%20Fusion%20and%20Embedder%202026-12-12.md) has the cause, the three columns, the trial and the cost.
 
+S2 re-embedded the 49 old records on a snapshot: `S0-SEM-038` closed 1→0, and the 222-record BGE index scores **99.29% @5 and 100% @20** on the store-word set. It also wrote 40 no-shared-word paraphrases. On those, the BGE vector channel finds **77.5% @20**, but the keyword-first fused path finds **35%**: the rule protects lexical noise and pushes out 17 of the 31 vector hits. The real embedder earns its time; the fusion rule is the bottleneck on that set. The rule is unchanged; a conditional rule is a decision for mrbubba. The cross-encoder is rejected: the fair batch-1 mean is over the 170 ms budget, and it lowers paraphrase recall@5 and MRR. Its 512-token window truncates the longest record (2,675 words); a chunked reranker is a later experiment. S1 has no paraphrase baseline, so the S1 no-worse gate is store-word only. [S2](vault/30%20Memory/S2%20Paraphrase%20and%20Reranker%202026-12-12.md) has both tables and the reranker numbers.
+
 Tiers, retrieval and the rules: [memory tiers](vault/30%20Memory/Memory%20Tiers.md) (working, episodic, semantic, procedural) and [retrieval](vault/30%20Memory/Retrieval.md) (the six-step loop).
 
 ## Where the details live
@@ -112,7 +114,7 @@ Tiers, retrieval and the rules: [memory tiers](vault/30%20Memory/Memory%20Tiers.
 - [What this is](vault/00%20Start%20Here/What%20This%20Is.md) (the parts and their state).
 - [Architecture](vault/10%20Architecture/10%20Architecture.md) (base, adapter, wrapper, serving).
 - [Trainer](vault/20%20Trainer/20%20Trainer.md) (loop, lifecycle, every key).
-- [Memory](vault/30%20Memory/30%20Memory.md) (tiers, facts, the graph). The measured baseline is [S0](vault/30%20Memory/S0%20Baseline%202026-12-12.md); the fusion fix and the embedder are [S1](vault/30%20Memory/S1%20Fusion%20and%20Embedder%202026-12-12.md).
+- [Memory](vault/30%20Memory/30%20Memory.md) (tiers, facts, the graph). The measured baseline is [S0](vault/30%20Memory/S0%20Baseline%202026-12-12.md); the fusion fix and the embedder are [S1](vault/30%20Memory/S1%20Fusion%20and%20Embedder%202026-12-12.md); the 49 re-embed, paraphrase set and reranker are [S2](vault/30%20Memory/S2%20Paraphrase%20and%20Reranker%202026-12-12.md).
 - [Data](vault/40%20Data/40%20Data.md) (the mix, areas, licences).
 - [Website](vault/50%20Website/50%20Website.md) (pages, API, running the site).
 - [Testing](vault/60%20Testing/60%20Testing.md) (suites, gates, the real run).
@@ -135,7 +137,7 @@ The base's licence allows use and publication with a 10 million US dollar revenu
 - The adapter reaches all 153 linear modules, including the 65 in the 13 convolution layers. `conv.conv`, the depthwise kernel, has no adapter: 0.011% of the model stays frozen.
 - The rebuilt pages are live and a 2-step run through the Train page finished on 2026-12-12, from a shell with no opt-in: the run's own record carries it. No merged model exists yet, so Chat has no adapter to load. The site's own `.venv` still has no torch: jobs that need it start under `trainer_python`.
 - The HF download, export/merge, eval runner and memory capture workers are open; their pages say so.
-- The memory store in this folder is missing, not empty: `E:\BubbaAIv2\store\memory.sqlite3` does not exist. The Memory page says `missing` and shows no rows. S0 and S1 are measured against the old store; the fusion is fixed, but the real embedder is only in the S1 evaluation path, not the live store. One failure remains: a semantic record in the 49 without an active vector. The 3 multi-hop strict misses need the graph. Keyword-first is accepted; the symmetric trial cost 5 points and is not built.
+- The memory store in this folder is missing, not empty: `E:\BubbaAIv2\store\memory.sqlite3` does not exist. The Memory page says `missing` and shows no rows. S0, S1 and S2 are measured against the old store; the fusion is fixed, but the real embedder is only in the evaluation path, not the live store. The live store still has no active vector for the 49; S2 closed `S0-SEM-038` on the snapshot only. The 3 multi-hop strict misses need the graph. Keyword-first is accepted for the store-word set; the paraphrase set shows it costs 17 of 31 BGE vector hits, and a conditional rule is a decision. The reranker is rejected on rank and latency.
 - The GitHub repo and the licence need mrbubba's yes.
 - The old part of `TrainWebsite/CONTRACT.md` describes the old exports. A generated `/api/v2` route list is appended so the carried route test covers the rebuilt surface too.
 

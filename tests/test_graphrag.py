@@ -82,12 +82,17 @@ def test_gr02_vector_only_score_is_one_rrf_term(fabric, monkeypatch):
     monkeypatch.setattr(fabric.retriever.lexical, "search", lambda *a, **k: [(record_id, 1.0)])
     monkeypatch.setattr(fabric.retriever.vector_index, "search", lambda *a, **k: [(record_id, 1.0)])
 
-    vector_hits = fabric.retriever.search("both channels", limit=1, channels=("vector",))
-    hybrid_hits = fabric.retriever.search("both channels", limit=1)
+    vector_hits = fabric.retriever.search(
+        "both channels", limit=1, channels=("vector",), fusion="legacy"
+    )
+    hybrid_hits = fabric.retriever.search("both channels", limit=1, fusion="legacy")
 
     assert vector_hits[0].channels == ["vector"]
-    # The lexical channel must contribute no RRF term, not just no label.
+    # The lexical channel must contribute no RRF term, not just no label. This
+    # is the legacy sum; the safe default takes the max of the two ranks.
     assert hybrid_hits[0].score - vector_hits[0].score == pytest.approx(1.0 / 61, abs=1e-9)
+    safe_hits = fabric.retriever.search("both channels", limit=1)
+    assert safe_hits[0].score == pytest.approx(vector_hits[0].score, abs=1e-9)
 
 
 def test_gr02_compare_reports_graph_hybrid_and_vector_arms(fabric):
@@ -127,7 +132,8 @@ def test_gr06_tie_break_weights_stay_below_one_rank_step(fabric):
     assert IMPORTANCE_WEIGHT + CONFIDENCE_WEIGHT < one_step
     _seed(fabric, "Ranking weights are documented in the plan.")
     pack = fabric.graphrag.hybrid("ranking weights", budget="cheap")
-    assert pack.plan["fusion"] == "weighted_rrf"
+    assert pack.plan["fusion"] == "safe_rrf"
+    assert pack.plan["fusion_rule"] == "max_rank"
     assert pack.plan["fusion_weights"]["importance"] == IMPORTANCE_WEIGHT
 
 

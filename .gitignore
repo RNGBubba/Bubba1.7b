@@ -12,7 +12,9 @@ TrainWebsite/exports/
 
 # --- live data, run state and caches ---
 store/
-data/
+data/*
+!data/eval/
+!data/eval/**
 reports/
 inbox/
 TrainWebsite/data/
