@@ -20,4 +20,4 @@ How the machine is kept: where every big folder lives, what is backed up, what i
 
 ## The private list
 
-Never commit: training data, model weights, run artifacts, the memory store, permission notes, tokens, or anything about this machine's local paths. The `.gitignore` enforces the list. The vault is public; the memory mirror inside it is not.
+Never commit: training data, model weights, run artifacts, the memory store, permission notes, tokens, or anything about this machine's local paths. The `.gitignore` covers the file classes: weights, stores, run folders, artifacts, env files and the local Obsidian config. It cannot remove a path from tracked prose; `tests/test_public_tree.py` scans the tracked text, and the one open exception is named there. The vault is public; the memory mirror inside it is not.

@@ -21,7 +21,7 @@ Bubba is the frozen LFM3-1.7B base, a LoRA adapter that sits beside it, and a lo
 
 - No vision.
 - No production adapter is trained yet; the model is the base.
-- No weights, datasets, run artifacts, checkpoints or the live memory store are in this repository.
+- No weights, datasets, checkpoints, model exports or the live memory store are in this repository.
 - The memory store is built per machine; this repository explains how, and ships no store.
 
 ## Where the numbers come from

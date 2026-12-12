@@ -14,9 +14,11 @@ mrbubba created the public repo https://github.com/RNGBubba/Bubba-1.7B and asked
 
 ## The scan
 
-I scanned the working tree and every local commit (43) for token shapes, keys, passwords, `.env` files, the memory database and home-folder paths. No token, key, password or `.env` file is in the tree or the history. The only `.env` path is `.env.example`.
+I scanned the working tree and every local commit (45 when the scan ran; other chats keep adding) for token shapes, keys, passwords, `.env` files, the memory database and home-folder paths. No token, key, password or `.env` file is in the tree or the history. The only `.env` path is `.env.example`.
 
-The finding: two tracked proof files carry the Windows home folder in a temp path. `data/eval/memory/live_capacity.json` (added in `420a8d4 Make memory records evidence with dated live checks`) and `data/eval/memory/live_turn_proof.json` (added in `4bdd454 Run live memory checks inside the turn`). Both files are at HEAD. The paths are temp folders from the proof runs. No other file at HEAD names the account; two tests use `C:/Users/Public` and `C:/Users/someone`, which are not his.
+The finding: two tracked proof files carry the Windows home folder in a temp path. `data/eval/memory/live_capacity.json` (added in `420a8d4 Make memory records evidence with dated live checks`) and `data/eval/memory/live_turn_proof.json` (added in `4bdd454 Run live memory checks inside the turn`). Both files are at HEAD. The paths are temp folders from the proof runs. No other text file at HEAD names the account; two tests use `C:/Users/Public` and `C:/Users/someone`, which are not his.
+
+One more class was tracked: three break-pass screenshots in `TrainWebsite/artifacts/break-pass/`, committed in `bbd4731`. They name the card and a local test path. They are now untracked and stay on disk; the commit that added them still holds them.
 
 ## What I did not do
 
@@ -24,19 +26,21 @@ I did not push, merge or rewrite history. The plan says a private path in a comm
 
 ## The remote
 
-`origin` is set. The remote has one commit, `c92fd00 Initial commit`, with only `README.md`. The local branch is `main` with 43 commits. There is no common ancestor. A reconciliation is a merge, not a force-push; the remote README is a one-line placeholder and ours would win.
+`origin` is set. The remote has one commit, `c92fd00 Initial commit`, with only `README.md`. The local branch is `main`, 45 commits when the scan ran. There is no common ancestor. A reconciliation is a merge, not a force-push; the remote README is a one-line placeholder and ours would win.
 
 ## Done in this pass
 
-- The `.gitignore` guard.
-- The README licence block: use and publication, 10 million US dollar cap, not open source, the base stays as it is, a public repo does not change it, no weights here.
+- The `.gitignore` guard, including the store files, `TrainWebsite/artifacts/` and `vault/.obsidian/`.
+- The README licence block: use and publication, 10 million US dollar cap, not open source, the base stays as it is, a public repo does not change it, no weights here. The intro no longer claims a trained adapter.
 - `MODEL_CARD.md`: the same block, the measured Q4/F16 numbers, the limits.
+- The three screenshots left git and stay on disk.
+- `tests/test_public_tree.py`: a guard for weights, stores, artifacts, `.env` files and home paths in tracked text.
 - The vault release notes and decisions.
 - A backup before the edits.
 
 ## What mrbubba must choose
 
-1. Rewrite `420a8d4` and `4bdd454` to strip the home-folder path (a history change), or accept the path in the public history.
+1. Rewrite `420a8d4` and `4bdd454` to strip the home-folder path, and decide whether `bbd4731` keeps the three screenshots (a history change), or accept both in the public history.
 2. The code licence. No `LICENSE` file exists.
 3. Then the push and the merge of the remote initial commit.
 

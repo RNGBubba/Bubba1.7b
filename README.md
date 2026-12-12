@@ -1,6 +1,6 @@
 # Bubba AI v2
 
-Bubba is a frozen 1.7B base model with a trained adapter, a memory and graph wrapper, and a local website that can train, serve, chat, code and evaluate.
+Bubba is a frozen 1.7B base model with a LoRA adapter path, a memory and graph wrapper, and a local website that can train, serve, chat, code and evaluate.
 
 The base is LFM3-1.7B. The base stays frozen. The adapter sits beside it. The wrapper adds memory without using video memory. This repository is the new home; the old build is kept as a fallback.
 
