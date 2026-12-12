@@ -28,8 +28,8 @@ BANNED = {
 # does not. Forward slashes are not matched: C:/Users/Public is a test value,
 # not a home folder.
 HOME = re.compile(
-    r"AppData\\{1,4}Local\\{1,4}Temp"
-    r"|C:\\{1,4}Users\\{1,4}[A-Za-z0-9._-]+\\"
+    r"AppData\\+Local\\+Temp"
+    r"|C:\\+Users\\+[A-Za-z0-9._-]+\\"
     r"|/home/[a-z_][A-Za-z0-9._-]*/"
 )
 
