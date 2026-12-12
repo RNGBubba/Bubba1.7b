@@ -295,6 +295,10 @@ def prepare_chat(reader: MemoryReader | None, payload: dict[str, Any]) -> Prepar
         # A malformed message is the child's 400, not a handler crash and not
         # a silent drop: send the body through unchanged.
         return None
+    if payload.get("memory") is False:
+        # The site's switch is explicit. Do not search, do not add a block,
+        # and return no panel metadata for this request.
+        return None
     question = question_from(messages)
     error = ""
     records: list[MemoryRecord] = []

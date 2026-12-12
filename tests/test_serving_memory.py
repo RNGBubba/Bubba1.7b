@@ -18,6 +18,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from serving_helpers import (
@@ -309,6 +310,36 @@ def test_the_proxy_strips_a_streamed_refusal() -> None:
     assert b"I do not know" in _ProxyHandler._annotate_stream(
         unknown_frame.encode("utf-8"), prepared
     )
+
+
+def test_memory_false_skips_retrieval_and_the_panel(monkeypatch) -> None:
+    """An explicit memory:false must not search or return panel data."""
+
+    root = _root()
+    try:
+        _store(root, [RECORD])
+        reader = MemoryReader(root)
+        calls: list[str] = []
+
+        def fake_search(question: str):
+            calls.append(question)
+            return []
+
+        monkeypatch.setattr(reader, "search", fake_search)
+        try:
+            prepared = prepare_chat(
+                reader,
+                {
+                    "messages": [{"role": "user", "content": "lighthouse access code"}],
+                    "memory": False,
+                },
+            )
+            assert prepared is None
+            assert calls == []
+        finally:
+            reader.close()
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def test_a_named_record_is_sourced_and_a_plain_answer_is_not() -> None:
@@ -603,6 +634,73 @@ def test_the_health_and_a_stream_report_the_memory(memory_app) -> None:
     assert marker, data
     sourced_meta = json.loads(marker)
     assert sourced_meta["sourced"] is True, data
+
+
+@pytest.mark.cuda
+@pytest.mark.slow
+def test_a_turn_with_memory_false_answers_without_memory(memory_app) -> None:
+    app, row = memory_app
+    question = "What is the lighthouse access code?"
+    status, data = chat(app.base_url, question, memory=False)
+    assert status == 200, data
+    assert "bubba_memory" not in data, data
+    answer = str(data["choices"][0]["message"]["content"]).strip()
+    assert answer, data
+    assert row["record_id"] not in answer, data
+
+
+def test_a_switch_off_turn_uses_a_fake_upstream_and_no_memory() -> None:
+    """A switch-off turn works and sends no memory block or panel result."""
+
+    root = _root()
+    fake = None
+    fake_thread = None
+    proxy = None
+    proxy_thread = None
+    reader = None
+    try:
+        _store(root, [RECORD])
+        reader = MemoryReader(root)
+        fake, fake_thread, seen = fake_server(
+            {"choices": [{"message": {"content": "No memory used."}}]}
+        )
+        manager = SimpleNamespace(
+            config=SimpleNamespace(
+                host="127.0.0.1",
+                port=fake.server_address[1],
+                request_timeout_s=10.0,
+            ),
+            port=fake.server_address[1],
+        )
+        proxy = LlamaCppProxy(("127.0.0.1", 0), manager, memory=reader)
+        proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        proxy_thread.start()
+        status, data = chat(
+            f"http://127.0.0.1:{proxy.server_address[1]}",
+            "What is the lighthouse access code?",
+            memory=False,
+        )
+        assert status == 200, data
+        assert "bubba_memory" not in data, data
+        assert data["choices"][0]["message"]["content"] == "No memory used."
+        assert seen and seen[0]["messages"] == [
+            {"role": "user", "content": "What is the lighthouse access code?"}
+        ], seen
+        assert seen[0]["memory"] is False, seen
+    finally:
+        if proxy is not None:
+            proxy.shutdown()
+            proxy.server_close()
+        if proxy_thread is not None:
+            proxy_thread.join(timeout=10)
+        if fake is not None:
+            fake.shutdown()
+            fake.server_close()
+        if fake_thread is not None:
+            fake_thread.join(timeout=10)
+        if reader is not None:
+            reader.close()
+        shutil.rmtree(root, ignore_errors=True)
 
 
 @pytest.mark.cuda

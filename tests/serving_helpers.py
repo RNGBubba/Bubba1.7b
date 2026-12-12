@@ -32,19 +32,25 @@ def engine_present() -> bool:
 
 
 def chat(
-    base_url: str, question: str, *, max_tokens: int = 160, timeout: float = 300.0
+    base_url: str,
+    question: str,
+    *,
+    max_tokens: int = 160,
+    timeout: float = 300.0,
+    memory: bool | None = None,
 ) -> tuple[int, dict]:
     """One non-stream chat turn; the tests share this HTTP shape."""
 
     host, port = base_url.rsplit(":", 1)[0].split("//")[-1], int(base_url.rsplit(":", 1)[1])
-    body = json.dumps(
-        {
-            "messages": [{"role": "user", "content": question}],
-            "max_tokens": max_tokens,
-            "temperature": 0,
-            "stream": False,
-        }
-    ).encode("utf-8")
+    payload: dict = {
+        "messages": [{"role": "user", "content": question}],
+        "max_tokens": max_tokens,
+        "temperature": 0,
+        "stream": False,
+    }
+    if memory is not None:
+        payload["memory"] = memory
+    body = json.dumps(payload).encode("utf-8")
     connection = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
         connection.request(
