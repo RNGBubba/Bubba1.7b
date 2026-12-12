@@ -69,12 +69,14 @@ def _store(root: Path, texts: list[str]) -> list[dict]:
         fabric.close()
 
 
-def _stream_marker(base_url: str, question: str) -> tuple[int, str | None, bytes]:
+def _stream_marker(
+    base_url: str, question: str, max_tokens: int = 8
+) -> tuple[int, str | None, bytes]:
     host, port = base_url.rsplit(":", 1)[0].split("//")[-1], int(base_url.rsplit(":", 1)[1])
     body = json.dumps(
         {
             "messages": [{"role": "user", "content": question}],
-            "max_tokens": 8,
+            "max_tokens": max_tokens,
             "temperature": 0,
             "stream": True,
         }
@@ -590,8 +592,17 @@ def test_the_health_and_a_stream_report_the_memory(memory_app) -> None:
     meta = json.loads(marker)
     assert meta["available"] is True
     assert meta["used"] and meta["used"][0]["id"] == row["record_id"]
-    assert meta["sourced"] is None
+    assert meta["sourced"] is False
     assert b"data: " in data
+    status, marker, data = _stream_marker(
+        app.base_url,
+        "What is the lighthouse access code? Name the record id and its source.",
+        max_tokens=160,
+    )
+    assert status == 200
+    assert marker, data
+    sourced_meta = json.loads(marker)
+    assert sourced_meta["sourced"] is True, data
 
 
 @pytest.mark.cuda
