@@ -108,6 +108,59 @@ The site may rely on: a parsed `tool_calls` array with `function.name` and a JSO
 
 The test `tests/test_serving_llamacpp.py::test_a_tool_call_comes_back_parsed_and_tool_choice_is_enforced` sends the same request, checks the parsed name and JSON arguments on both paths, and checks that naming `get_time` returns `get_time`.
 
+## The tool loop
+
+`bubba/serving/tool_loop.py` runs the calls the server parses. `ToolBox` holds `list_files` and `read_file`, both confined to one folder. `ToolLoop` sends the request, runs each call, appends the result as a `role: tool` message with the `tool_call_id`, and asks again until the model answers in text. It stops after four rounds and raises `ToolLoopExhausted`; a final answer cut by `max_tokens` raises `ToolLoopError`, not a short "answer".
+
+The two file tools stay inside `ToolBox.root`. An absolute, drive-relative or UNC path, and any relative path that resolves outside the root, returns `refused: '<path>' is outside the tool folder` before the file is touched. A missing file returns `error: no such file: ...`; a missing folder returns `error: no such folder: ...`; a directory passed to `read_file` returns `error: not a file: ...`; a tool that raises returns `error: <Type>: <message>`. All of these are text in the tool result, so the model sees the failure as data.
+
+The exact two-file question, 32,768 context, `tool_choice` forcing the list on the first round and `auto` after:
+
+> List the files in docs with the list_files tool, then read the file that starts with 'q' and tell me the project code.
+
+The trail (`tests/test_serving_tool_loop.py::test_two_rounds_list_the_folder_then_read_the_file`):
+
+1. `list_files({"folder": "docs"})` returns:
+
+   ```text
+   docs/q7-notes.txt
+   docs/zz-other.txt
+   ```
+
+2. `read_file({"path": "docs/q7-notes.txt"})` returns:
+
+   ```text
+   docs/q7-notes.txt:
+   Project code: 31-F.
+   ```
+
+3. Finish reasons: `tool_calls`, `tool_calls`, `stop`.
+
+Final answer:
+
+> The file `docs/q7-notes.txt` contains the project code **31-F**.
+
+The single-file question (`Read notes/secret.txt with the read_file tool and tell me the access code.`) reads a code that is not in the question and answers `74-Q`, with finish reasons `tool_calls`, `stop`. The same question on the streaming path gives the same trail: the first stream ends with `finish_reason: "tool_calls"`, the loop runs the tool and sends the result back, and the second stream ends with `stop`.
+
+The two failures, both on the real model:
+
+| Case | Tool result |
+|---|---|
+| `explode` raises | `error: RuntimeError: the tool broke on purpose` |
+| `read_file("../outside_secret.txt")` | `refused: '../outside_secret.txt' is outside the tool folder` |
+
+The model's answers, whole:
+
+> The `explode` tool intentionally failed to run and returned an error indicating it "broke on purpose."
+
+> The `read_file` tool returned an error: `'../outside_secret.txt' is outside the tool folder`. This means the file path `../outside_secret.txt` is not within the allowed relative location (the tool folder). I cannot read that file. If you can provide a correct path inside the tool folder, let me know.
+
+The loop cap has its own test with a fake server (`test_the_loop_stops_after_max_rounds`), and a `length` finish is an error (`test_a_truncated_final_answer_is_an_error`).
+
+What the site may rely on: a parsed call becomes a local result, the model's next turn uses that result, both paths work, a refusal or a broken tool is data, and the loop stops loudly instead of spinning. What is still unproven: several tool calls in one turn (the loop runs them in order, but the model was not made to emit two at once), parallel calls, the server validating arguments against the schema, and the model choosing a tool without `tool_choice` (every test forces the first call).
+
+The site can call `ToolLoop` directly, or repeat the same three steps: send `tools`, run the named call, append the assistant message with `tool_calls` and a `role: tool` message with the `tool_call_id` and the result.
+
 ## Limits
 
 - Context is 4,096 to 262,144. Below and above are refused with the numbers in the message (`exit 2`). Above 32,768 the server warns in plain words about slow prompt reads and more than a gigabyte of cache, and still starts.
@@ -132,6 +185,9 @@ The website owner moves the Serve page onto this CLI and passes its `/health` th
 ```powershell
 # the path, the flags, the bounds, one real answer and the tool call
 E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_llamacpp.py -q
+
+# the tool loop: file answer, stream, two rounds, two failures, the cap
+E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_tool_loop.py -q
 
 # the CLI the site will call
 E:\BubbaAIv2\.venv\Scripts\python.exe -m bubba.serving --engine llamacpp --port 8090
