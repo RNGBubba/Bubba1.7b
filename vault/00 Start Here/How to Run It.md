@@ -16,6 +16,7 @@ Run these from `E:\BubbaAIv2`.
 py -3.15 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r TrainWebsite/requirements.txt --extra-index-url https://download.pytorch.org/whl/cu132
+pip install pytest
 ```
 
 Measured: Python 3.15.2. The requirements file pins the packages that ran the kept suite. The CUDA extra index is needed because the pinned `torch` is a CUDA build, not the PyPI default.
@@ -26,6 +27,7 @@ If you use Git Bash instead of PowerShell:
 py -3.15 -m venv .venv
 source .venv/Scripts/activate
 pip install -r TrainWebsite/requirements.txt --extra-index-url https://download.pytorch.org/whl/cu132
+pip install pytest
 ```
 
 ## 2. Start the site

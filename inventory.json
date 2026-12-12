@@ -1,6 +1,6 @@
 {
-  "copied": 236,
-  "present": 234,
+  "copied": 237,
+  "present": 235,
   "files": [
     {
       "path": "TrainWebsite/CONTRACT.md",
@@ -662,6 +662,11 @@
     {
       "path": "bubba/modeling/router.py",
       "reason": "the plan-feasibility table the cognitive router imports; pure Python"
+    },
+    {
+      "path": "bubba/release_manifest.py",
+      "reason": "writes the merged folder's manifest.json; the merge path imports it",
+      "added": "2026-12-12 after review"
     },
     {
       "path": "bubba/serving/__init__.py",

@@ -13,6 +13,7 @@ cd E:\BubbaAIv2
 py -3.15 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r TrainWebsite/requirements.txt --extra-index-url https://download.pytorch.org/whl/cu132
+pip install pytest
 .\TrainWebsite\start.ps1
 ```
 
@@ -24,7 +25,7 @@ Run the tests:
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Measured 2026-12-12: 1000 passed, 12 skipped, 0 failed. The skips need a live store, a model folder, a GPU or built data.
+Measured 2026-12-12: 1002 passed, 12 skipped, 0 failed. The skips need a model export, a live memory store, any model folder, or a local Plotly copy.
 
 Serve a model folder:
 

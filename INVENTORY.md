@@ -4,8 +4,8 @@ One line of reason per rule. The exact file list is in `inventory.json`, one ent
 `git ls-files` must match it. Nothing here was copied because it was there.
 
 - Files in the old folder: **5,713** (measured 2026-12-12, `find` excluding `.git`, `.venv`, caches and the big stores).
-- Files copied: **236** (measured, `inventory.json`).
-- Files present: **234**; removed after the copy: **2**, each named below.
+- Files copied: **237** (measured, `inventory.json`).
+- Files present: **235**; removed after the copy: **2**, each named below.
 - Rule groups: **36**.
 
 ## Copied, with the reason
@@ -67,7 +67,7 @@ Files: **54**
 - `TrainWebsite/tests/test_theme.py`
 - `TrainWebsite/tests/test_train_guard.py`
 - `TrainWebsite/tests/test_trainer_signals.py`
-- `TrainWebsite/tests/test_v2_model.py`
+- `TrainWebsite/tests/test_v2_model.py` (removed after the copy)
 
 ### the kept library tests: memory, graph, J-space, serving, tokenizer, site links
 
@@ -84,7 +84,7 @@ Files: **37**
 - `tests/test_graph_lows.py`
 - `tests/test_graph_temporal.py`
 - `tests/test_graphrag.py`
-- `tests/test_hf_datasets.py`
+- `tests/test_hf_datasets.py` (removed after the copy)
 - `tests/test_jspace_lows.py`
 - `tests/test_logging.py`
 - `tests/test_mcp.py`
@@ -429,7 +429,6 @@ Files: **1**
 ## Left behind, with the reason
 
 - `bubba/modeling/ (except families.py and router.py)`: the old 1.785B custom decoder; LFM3 is loaded from Hugging Face. The two pure-Python tables moved because the eval harness and the cognitive router import them.
-- `bubba/release_manifest.py`: counts the old 19-family sidecar tree; the LFM3 release comes in a later pass
 - `bubba/config.py (old content)`: old model presets CORE_1_785B, CORE_154M, CORE_V2, CORE_V3; only ProjectPaths moved
 - `TrainWebsite/app/internals.py`: the J-Space page server; it is kept in the skeleton, and the page it serves is rebuilt in the site pass
 - `tests/test_architecture.py, test_cognition.py, test_cognition_pipe.py, test_config.py, test_config_single_source.py, test_jspace.py, test_jspace_progress.py, test_model_fixes.py, test_moe_layer.py, test_moe_fast_forward.py, test_phase5_honesty.py, test_static_kv_cache.py, test_static_kv_cache_is_opt_in.py, test_v2.py`: import bubba.modeling, the old decoder; not part of the LFM3 build
@@ -449,8 +448,8 @@ Files: **1**
 
 ## Removed after the copy, with the reason
 
-- `TrainWebsite/tests/test_v2_model.py`: removed whole: every test named or loaded the old v2 export
-- `tests/test_hf_datasets.py`: removed at collection: it imports scripts/hf_datasets.py, an old download tool that stayed behind
+- `TrainWebsite/tests/test_v2_model.py` (removed after the copy): removed whole: every test named or loaded the old v2 export
+- `tests/test_hf_datasets.py` (removed after the copy): removed at collection: it imports scripts/hf_datasets.py, an old download tool that stayed behind
 - `tests/test_serving.py (2 functions)`: removed: they asserted the old model-names table and old ids
 - `TrainWebsite/tests/test_serving_page.py (3 functions)`: removed: they asserted the old model-names table and old ids
 - `tests/test_graph_temporal.py (1 function)`: removed: it read scripts/seed_memory.py and the old CORE geometry

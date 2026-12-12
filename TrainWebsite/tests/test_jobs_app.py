@@ -153,8 +153,12 @@ def test_start_returns_before_the_snapshot_finishes(runs, fake_popen, monkeypatc
     released.set()
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        status = json.loads((runs / run_id / "status.json").read_text(encoding="utf-8"))
-        if status["state"] == "failed":
+        try:
+            status = json.loads((runs / run_id / "status.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            # Windows can refuse a read for the instant an atomic replace runs.
+            status = {}
+        if status.get("state") == "failed":
             break
         time.sleep(0.02)
     assert status["state"] == "failed"
@@ -339,8 +343,15 @@ def test_stop_writes_the_stop_file_before_terminating(runs, fake_popen, monkeypa
 
     assert (runs / run_id / "STOP").is_file()
     deadline = time.monotonic() + 5
+    state = ""
     while time.monotonic() < deadline:
-        state = json.loads((runs / run_id / "status.json").read_text(encoding="utf-8"))["state"]
+        try:
+            state = json.loads((runs / run_id / "status.json").read_text(encoding="utf-8"))[
+                "state"
+            ]
+        except (OSError, ValueError, KeyError):
+            # Windows can refuse a read for the instant an atomic replace runs.
+            state = ""
         if state == "stopped":
             break
         time.sleep(0.02)

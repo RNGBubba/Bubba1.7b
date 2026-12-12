@@ -33,6 +33,7 @@ import traceback
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -737,6 +738,13 @@ def build_llama_dir(merged: Path, work: Path, base: Path) -> dict[str, Any]:
 
     config = read_json(merged / "config.json")
     model_config = config.get("model_config") or config
+    if str(model_config.get("model_type") or "") != "bubba_core":
+        raise ExportError(
+            "this is the old core GGUF exporter: it keeps only the old dense "
+            "bubba_core tensor names, so an LFM3 export would lose its convolution "
+            "weights. Use llama.cpp's convert_hf_to_gguf.py on the merged folder. "
+            "A native LFM3 GGUF path is Phase 9."
+        )
 
     tokenizer_path = merged
     token_ids = {"bos": 1, "eos": 2, "pad": 0, "unk": 3}
@@ -1030,28 +1038,41 @@ def sidecar_logit_delta_from_dir(
 
 
 def _core_geometry(model_config: dict[str, Any]) -> Any:
-    """The shipped core preset that matches this export (TW-26).
+    """The geometry a GGUF needs, read from the export itself.
 
-    The Llama config used to repeat the geometry as magic numbers. The preset in
-    ``bubba.config`` is the single source; the export's own ``config.json`` still
-    wins whenever it has a value.
+    The old presets (``CORE_1_785B`` and family) described the old decoder and
+    are not in this build. A field the folder does not state is refused, not
+    guessed: a guessed head count writes a GGUF that loads and answers badly.
     """
 
-    # This runs from ``TrainWebsite/`` as well, where the project root (and so
-    # the ``bubba`` package) is not on the path. A GGUF export that reuses a
-    # merged folder never passes through ``_write_manifest``, which is the only
-    # other place that adds it.
-    if str(PROJECT) not in sys.path:
-        sys.path.insert(0, str(PROJECT))
-    from bubba.config import CORE_1_785B, CORE_154M, CORE_V2
-
-    layers = int(model_config.get("num_hidden_layers") or 0)
-    hidden = int(model_config.get("hidden_size") or 0)
-    if layers == CORE_V2.num_hidden_layers:
-        return CORE_V2
-    if layers >= 24 or hidden >= 1024:
-        return CORE_1_785B
-    return CORE_154M
+    required = (
+        "hidden_size",
+        "num_attention_heads",
+        "num_hidden_layers",
+        "intermediate_size",
+        "vocab_size",
+        "max_position_embeddings",
+    )
+    missing = [key for key in required if not model_config.get(key)]
+    if missing:
+        raise ExportError(
+            "the export's config.json is missing the geometry a GGUF needs: "
+            + ", ".join(missing)
+        )
+    hidden = int(model_config["hidden_size"])
+    heads = int(model_config["num_attention_heads"])
+    return SimpleNamespace(
+        head_dim=int(model_config.get("head_dim") or hidden // heads),
+        hidden_size=hidden,
+        intermediate_size=int(model_config["intermediate_size"]),
+        max_position_embeddings=int(model_config["max_position_embeddings"]),
+        num_attention_heads=heads,
+        num_hidden_layers=int(model_config["num_hidden_layers"]),
+        num_key_value_heads=int(model_config.get("num_key_value_heads") or heads),
+        rms_norm_eps=float(model_config.get("rms_norm_eps") or 1e-6),
+        rope_theta=float(model_config.get("rope_theta") or 10000.0),
+        vocab_size=int(model_config["vocab_size"]),
+    )
 
 
 def export_gguf(

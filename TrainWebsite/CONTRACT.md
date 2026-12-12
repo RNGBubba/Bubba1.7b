@@ -1,5 +1,7 @@
 # TrainWebsite internal contract
 
+> **Historical note, 2026-12-12.** This contract describes the old 1.785B exports and the old model-name table. It is kept as the site's internal contract while the site is rebuilt. It is not a description of the LFM3 base, and `configs/model-names.json` is not in this repo.
+
 Local-only trainer for `exports/bubba-1_785b-256k-non-moe` and
 `exports/bubba-1_785b-256k-with-moe`. The two are called **Bubba 1.785B**
 (`bubba-1_785b`) and **Bubba 1.785B MoE** (`bubba-1_785b-moe`); the folder names

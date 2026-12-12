@@ -554,6 +554,11 @@ class TrainingManager:
             # nothing is running, or what failed) is still the message a reader
             # sees first.
             fields["message"] = message
+        if error:
+            # One write carries the launch block and the top-level reason, so a
+            # reader that sees stage=failed also sees why. Two writes left a
+            # window where the reason was missing.
+            fields["error"] = error
         if extra:
             fields.update(extra)
         return lockfile.update_json(config.run_dir(run_id) / "status.json", **fields)
@@ -680,15 +685,17 @@ class TrainingManager:
                 state=None,
                 force_message=True,
             )
-            self._write_status(run_id, error=reason)
         else:
-            self._write_progress(run_id, reason, stage="failed", error=reason)
-            self._write_status(
+            # One write carries the state, the message, the reason and the end
+            # time. A second write could land after the run folder was gone and
+            # raise inside the launch thread.
+            self._write_progress(
                 run_id,
-                state="failed",
-                message=reason,
+                reason,
+                stage="failed",
                 error=reason,
-                finished_at=config.now_iso(),
+                state="failed",
+                extra={"pid": None, "finished_at": config.now_iso()},
             )
         self._release_active_lock(run_id)
         self._clear_launch(run_id)

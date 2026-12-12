@@ -18,4 +18,4 @@ If a document and a test disagree, the document is wrong and is fixed the same d
 
 ## The state
 
-Measured 2026-12-12, Python 3.15.2: **1000 passed, 12 skipped, 0 failed** in 103.15 s. See [[Test Run 2026-12-12]] for the details and the skips.
+Measured 2026-12-12, Python 3.15.2: **1002 passed, 12 skipped, 0 failed** in 280.07 s, with the test temp folder on `E:`. See [[Test Run 2026-12-12]] for the details and the skips.

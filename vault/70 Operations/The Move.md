@@ -6,16 +6,16 @@ updated: 2026-12-12
 path: INVENTORY.md
 ---
 
-The move copied 236 files from `E:\BubbaAI` into `E:\BubbaAIv2`, each with one written reason, and left everything else behind.
+The move copied 237 files from `E:\BubbaAI` into `E:\BubbaAIv2`, each with one written reason, and left everything else behind.
 
 ## The counts
 
 | Item | Count | Kind |
 |---|---:|---|
-| Files copied | 236 | Measured, `inventory.json` |
+| Files copied | 237 | Measured, `inventory.json` |
 | Files in the old tree, outside the big stores | 5,713 | Measured 2026-12-12 |
 | Rule groups with a reason | 37 | Measured |
-| Files later removed | 2 files, 9 functions | See below |
+| Files later removed | 2 files, 8 functions, 1 case | See below |
 
 The old tree is 88 GB, most of it `TrainWebsite/runs`, exports and the audit screenshots. The 5,713 count excludes `.git`, `.venv`, caches, runs, exports, audit, reports, store, data, checkpoints, vault and inbox. It is a count of source-shaped files, not of every file on disk.
 
@@ -40,6 +40,12 @@ The old tree is 88 GB, most of it `TrainWebsite/runs`, exports and the audit scr
 - **`LICENSE`**: the choice is open.
 
 The full list, with one line per group, is in `INVENTORY.md`. `inventory.json` has one entry per copied file.
+
+## Added after the review
+
+- `bubba/release_manifest.py`, pure Python: the merge path imports it to write `manifest.json`, and a missing module made the merge silently skip its manifest.
+- `TrainWebsite/tests/test_export_geometry.py`: two tests that prove the GGUF geometry comes from the export's config and that a missing field is refused.
+- `TrainWebsite/trainer/export.py`: the old core GGUF exporter now refuses a non-`bubba_core` model instead of writing a file that would drop LFM3's convolution weights; `_core_geometry` reads the folder's config, not the removed presets.
 
 ## Removed after the copy
 
