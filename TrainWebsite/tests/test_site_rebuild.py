@@ -1036,6 +1036,60 @@ def _memory_copy(site_env, monkeypatch) -> Path:
     return target
 
 
+def test_the_memory_page_split_comes_from_the_store_not_a_constant(client, site_env, monkeypatch):
+    """The page's active/tombstone/procedure numbers must follow the store."""
+
+    path = site_env.root / "split.sqlite3"
+    schema = (config.PROJECT / "bubba" / "cognition" / "memory" / "schema.sql").read_text(encoding="utf-8")
+    connection = sqlite3.connect(path)
+    connection.executescript(schema)
+    connection.execute("PRAGMA journal_mode=DELETE")
+    now = "2026-12-12T00:00:00Z"
+    for record_id, tombstoned, status in (
+        ("rec_split_a", 0, "active"),
+        ("rec_split_b", 0, "active"),
+        ("rec_split_dead", 1, "tombstoned"),
+    ):
+        connection.execute(
+            "INSERT INTO memory_record (id, kind, created_at, updated_at, status, content,"
+            " content_hash, tombstoned) VALUES (?,?,?,?,?,?,?,?)",
+            (record_id, "semantic", now, now, status, "text " + record_id, record_id, tombstoned),
+        )
+    connection.execute(
+        "INSERT INTO procedure (id, name, updated_at) VALUES (?,?,?)",
+        ("prc_split_current", "Current", now),
+    )
+    connection.execute(
+        "INSERT INTO procedure (id, name, updated_at, stale) VALUES (?,?,?,1)",
+        ("prc_split_stale", "Stale", now),
+    )
+    connection.commit()
+    connection.close()
+    monkeypatch.setattr(site_api, "_memory_path", lambda: path)
+
+    body = client.get("/api/v2/memory/status").json()
+    assert body["counts"] == {
+        "active_records": 2,
+        "tombstones": 1,
+        "procedures": 2,
+        "current_procedures": 1,
+    }
+
+    # One more live row changes the number the page reads. A constant would not.
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "INSERT INTO memory_record (id, kind, created_at, updated_at, status, content,"
+            " content_hash, tombstoned) VALUES (?,?,?,?,?,?,?,?)",
+            ("rec_split_c", "semantic", now, now, "active", "text c", "rec_split_c", 0),
+        )
+        connection.commit()
+    assert client.get("/api/v2/memory/status").json()["counts"]["active_records"] == 3
+
+    page = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
+    assert "B.memoryCountText(status.counts)" in page
+    assert "224" not in page
+
+
 def test_chat_memory_is_on_only_when_the_store_and_the_serving_probe_both_agree(client, site_env, monkeypatch):
     _memory_copy(site_env, monkeypatch)
     server = {

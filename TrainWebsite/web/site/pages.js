@@ -551,6 +551,21 @@ function diffText(before, after) {
 B.memoryPendingDelete = '';
 B.memoryLastDelete = null;
 
+B.memoryCountText = function memoryCountText(counts) {
+  if (!counts || typeof counts.active_records !== 'number') {
+    return { active: 'not read', tombstones: 'not read', procedures: 'not read' };
+  }
+  const total = Number(counts.procedures) || 0;
+  const current = Number(counts.current_procedures) || 0;
+  return {
+    active: B.num(counts.active_records),
+    tombstones: B.num(counts.tombstones),
+    procedures: total
+      ? (current === total ? `${B.num(total)} current` : `${B.num(current)} current of ${B.num(total)}`)
+      : 'none',
+  };
+};
+
 B.pages.memory = async function memoryPage() {
   const [status, graph, records] = await Promise.all([
     B.api('/memory/status'),
@@ -559,10 +574,11 @@ B.pages.memory = async function memoryPage() {
   ]);
   const root = B.$('#app');
   const last = B.memoryLastDelete;
+  const counts = B.memoryCountText(status.counts);
   root.innerHTML = `
     ${last ? `<div class="note" style="margin-bottom:14px"><strong>Removed.</strong> ${B.esc(last.message || '')}</div>` : ''}
     <div class="grid two">
-      <article class="card"><div class="spread"><h3>Store</h3>${status.available ? '<span class="pill good">available</span>' : '<span class="pill warn">not usable</span>'}</div><div class="kv" style="margin-top:12px"><dt>Path</dt><dd class="mono small">${B.esc(status.path)}</dd><dt>Integrity</dt><dd>${B.esc(status.integrity)}</dd><dt>Records</dt><dd>${B.num(records.total)} live</dd><dt>Tables</dt><dd>${Object.keys(status.tables || {}).length ? Object.entries(status.tables).map(([name, count]) => `${B.esc(name)} (${count})`).join(', ') : 'none read'}</dd></div>${status.message ? `<div class="note warn" style="margin-top:12px">${B.esc(status.message)}</div>` : ''}</article>
+      <article class="card"><div class="spread"><h3>Store</h3>${status.available ? '<span class="pill good">available</span>' : '<span class="pill warn">not usable</span>'}</div><div class="kv" style="margin-top:12px"><dt>Path</dt><dd class="mono small">${B.esc(status.path)}</dd><dt>Integrity</dt><dd>${B.esc(status.integrity)}</dd><dt>Active records</dt><dd>${counts.active}</dd><dt>Tombstones</dt><dd>${counts.tombstones}</dd><dt>Procedures</dt><dd>${counts.procedures}</dd><dt>Tables</dt><dd>${Object.keys(status.tables || {}).length ? Object.entries(status.tables).map(([name, count]) => `${B.esc(name)} (${count})`).join(', ') : 'none read'}</dd></div><p class="tiny faint" style="margin-top:8px">The table count is raw rows. The split above counts active rows, tombstones and procedures.</p>${status.message ? `<div class="note warn" style="margin-top:12px">${B.esc(status.message)}</div>` : ''}</article>
       <article class="card"><div class="spread"><h3>Graph</h3><span class="pill">read only</span></div>${graph ? `<div class="badge-row" style="margin-top:12px"><span class="pill good">${B.num(graph.total)} nodes</span><span class="pill">${B.num(graph.edges)} edges</span></div><p class="small faint" style="margin-top:8px">${B.esc(graph.note || 'Read from graph_node.')}</p>${graph.items && graph.items.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Node</th><th>Type</th><th>Name</th></tr></thead><tbody>${graph.items.slice(0, 200).map((node) => `<tr><td class="mono">${B.esc(node.id || '')}</td><td>${B.esc(node.type || '')}</td><td>${B.esc(node.name || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p style="margin-top:10px">The store is readable and graph_node is empty. This page shows no invented node.</p>'}` : `<p style="margin-top:10px">The graph is not read while the store is unavailable. The expected path is above.</p>`}</article>
     </div>
     <section class="section"><div class="section-head"><div><h2>Records</h2><p>The ids and sources in the store. Delete needs the exact id typed.</p></div><span class="pill">${records.items.length} shown of ${records.total}</span></div>

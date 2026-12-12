@@ -388,6 +388,34 @@ def test_a_cited_id_that_serving_did_not_use_is_flagged_not_sourced() -> None:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")
+def test_the_memory_split_renders_the_store_counts_it_is_given() -> None:
+    pages = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
+    start = pages.index("B.memoryCountText = function memoryCountText")
+    end = pages.index("B.pages.memory", start)
+    helper = pages[start:end]
+    harness = TEST_ROOT / f"render-memory-counts-{os.getpid()}.cjs"
+    harness.write_text(
+        "const B = { num: (value) => Number(value).toLocaleString('en-US') };\n"
+        + helper
+        + "\nconst one = B.memoryCountText({active_records: 223, tombstones: 1, "
+        "procedures: 1, current_procedures: 1});\n"
+        "if (one.active !== '223' || one.tombstones !== '1' || one.procedures !== '1 current') process.exit(1);\n"
+        "const two = B.memoryCountText({active_records: 5, tombstones: 2, "
+        "procedures: 3, current_procedures: 2});\n"
+        "if (two.procedures !== '2 current of 3') process.exit(2);\n"
+        "const none = B.memoryCountText({});\n"
+        "if (none.active !== 'not read' || none.tombstones !== 'not read' "
+        "|| none.procedures !== 'not read') process.exit(3);\n",
+        encoding="utf-8",
+    )
+    try:
+        done = subprocess.run(["node", str(harness)], capture_output=True, text=True, timeout=30)
+    finally:
+        harness.unlink(missing_ok=True)
+    assert done.returncode == 0, done.stderr + done.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")
 def test_the_steps_renderer_outputs_the_call_and_escapes_the_result() -> None:
     pages = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
     start = pages.index("B.renderToolSteps = function renderToolSteps")

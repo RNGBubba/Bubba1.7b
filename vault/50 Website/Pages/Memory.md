@@ -14,7 +14,7 @@ Memory shows the store and the cognitive work the plan allows. It is live at `/m
 
 ## What the page shows
 
-- Store status, integrity, path, table counts and the live record count.
+- Store status, integrity, path, table counts and the honest split: active records, tombstones and procedures.
 - The graph reader and node detail, only when the store is readable. The reader uses the tables the store actually has: `graph_node` and `graph_edge`.
 - The live records: id, kind, source and a short preview.
 - A delete control that needs the exact record id typed. It deletes only after the typed id matches.
@@ -25,10 +25,10 @@ Memory shows the store and the cognitive work the plan allows. It is live at `/m
 The store is present. Measured on 2026-12-12, `/api/v2/memory/status` returned:
 
 ```json
-{"available": true, "integrity": "ok", "path": "E:\\BubbaAIv2\\store\\memory.sqlite3", "tables": {"memory_record": 224, "graph_node": 41, "graph_edge": 36, "vector_entry": 445}}
+{"available": true, "integrity": "ok", "path": "E:\\BubbaAIv2\\store\\memory.sqlite3", "tables": {"memory_record": 224, "procedure": 1, "graph_node": 41, "graph_edge": 36, "vector_entry": 445}, "counts": {"active_records": 223, "tombstones": 1, "procedures": 1, "current_procedures": 1}}
 ```
 
-It has 223 live records and 445 vector entries (`memory_record` is 224 including the schema row), 41 graph nodes and 36 edges. The browser proof screenshot was taken at 222 live records; its turns wrote one more. The store moved from schema version 1 to 2 on 2026-12-12; `schema.sql` no longer creates `idx_procedure_current` before migration 2 adds the columns, and the content counts did not change.
+It has **223 active records**, **one tombstone** and 445 vector entries; `memory_record` is **224 rows: 223 active plus one tombstone**. It also has **one procedure row** (`prc_dc0d3956caa8931c`, record `rec_367e229dab420b31`), current and not stale; the reader puts it into the turn path. The page reads this split from `/api/v2/memory/status`, not from a typed number. It has 41 graph nodes and 36 edges. The browser proof screenshot was taken at 222 live records; its turns wrote one more. The store moved from schema version 1 to 2 on 2026-12-12; `schema.sql` no longer creates `idx_procedure_current` before migration 2 adds the columns, and the migration did not change the content counts.
 
 The graph reader was fixed on 2026-12-12. `/api/v2/memory/graph` now returns 41 nodes and 36 edges, with the note `Read from graph_node: 41 nodes and 36 edges in the store.` The page shows both counts and the node table. Screenshot: `proofs/memory-graph-20261212b.png`.
 
@@ -48,6 +48,7 @@ The test copies the real store to a temp root and deletes there. It proves the w
 - The graph card showed `41 nodes`, `36 edges` and the table of 41 rows from `graph_node` in the browser. Screenshot: `proofs/memory-graph-20261212b.png`.
 - A corrupt store is detected by `PRAGMA quick_check`; the graph route reports `memory_corrupt`.
 - The record list reads only live rows and shows 223 total. The page shows the first 50.
+- The store card shows 223 active records, 1 tombstone and 1 current procedure from `/memory/status`; the numbers are not typed into the page. A test builds a small store, changes it, and checks the page numbers follow it: `TrainWebsite/tests/test_site_rebuild.py`.
 - The delete test covers the typed-id refusal, both search arms, the tombstone and the removed message. See `TrainWebsite/tests/test_site_rebuild.py`.
 
 Back to [[50 Website]].

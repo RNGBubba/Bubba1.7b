@@ -2394,6 +2394,7 @@ def memory_status() -> dict[str, Any]:
             "path": str(path),
             "message": "The memory store is not there. No rows are shown because there are none to show.",
             "tables": {},
+            "counts": {},
         }
     try:
         connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2)
@@ -2407,6 +2408,34 @@ def memory_status() -> dict[str, Any]:
                     tables[name] = int(connection.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])
                 except sqlite3.Error:
                     tables[name] = -1
+            # The page shows an honest split, never the raw table count alone:
+            # a tombstone is a row but not a live record, and a procedure is a
+            # separate table that still reaches the turn path.
+            counts: dict[str, int] = {}
+            try:
+                if "memory_record" in tables:
+                    active = int(
+                        connection.execute(
+                            "SELECT COUNT(*) FROM memory_record "
+                            "WHERE tombstoned = 0 AND status != 'tombstoned'"
+                        ).fetchone()[0]
+                    )
+                    counts["active_records"] = active
+                    counts["tombstones"] = max(tables["memory_record"] - active, 0)
+                if "procedure" in tables:
+                    counts["procedures"] = tables["procedure"]
+                    try:
+                        counts["current_procedures"] = int(
+                            connection.execute(
+                                "SELECT COUNT(*) FROM procedure "
+                                "WHERE stale = 0 AND superseded_by IS NULL"
+                            ).fetchone()[0]
+                        )
+                    except sqlite3.Error:
+                        # An older store has the table but not the v2 columns.
+                        counts["current_procedures"] = tables["procedure"]
+            except sqlite3.Error:
+                counts = {}
         finally:
             connection.close()
     except sqlite3.Error as exc:
@@ -2416,6 +2445,7 @@ def memory_status() -> dict[str, Any]:
             "path": str(path),
             "message": f"The memory store cannot be read: {exc}",
             "tables": {},
+            "counts": {},
         }
     ok = bool(check and str(check[0]).lower() == "ok")
     return {
@@ -2424,6 +2454,7 @@ def memory_status() -> dict[str, Any]:
         "path": str(path),
         "message": "" if ok else "The SQLite integrity check did not return ok. Memory is not served.",
         "tables": tables,
+        "counts": counts,
     }
 
 
