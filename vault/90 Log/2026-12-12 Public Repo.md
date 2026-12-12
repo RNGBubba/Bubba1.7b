@@ -1,7 +1,7 @@
 ---
 title: 2026-12-12 Public Repo
 tags: [log, release, public, security]
-status: active
+status: done
 updated: 2026-12-12
 path: README.md
 ---
@@ -14,7 +14,7 @@ The first scan found the Windows home path in two proof files. The push stopped 
 
 ## The rewrite
 
-The 49 commits from before the rewrite keep their messages and order; the later commits sit on top. The tip is `d9c02d1`.
+The 49 commits from before the rewrite keep their messages and order; the later commits sit on top. The rewrite tip was `d9c02d1`.
 - `420a8d4` -> `084de26`: `live_capacity.json` now says `<temp>` in place of the home path.
 - `4bdd454` -> `369672f`: `live_turn_proof.json` now says `<temp>`.
 - `bbd4731` -> `a77671f`: the break-pass screenshots are gone from the commit; the files stay on disk. The later guard commit lost its two guard-proof screenshots the same way.
@@ -31,7 +31,7 @@ The 49 commits from before the rewrite keep their messages and order; the later 
 ## The remote
 
 - The remote README was 12 bytes: `# Bubba-1.7B`, GitHub's default. It holds nothing real, so ours replaces it.
-- The remote has one commit, `c92fd00`, with no common ancestor. The push is a force-push, allowed this once, to this repo only. Branch `main`.
+- The remote had one commit, `c92fd00`, with no common ancestor. The push was a force-push, allowed this once, to this repo only. Branch `main`.
 
 ## The licence
 
@@ -45,4 +45,6 @@ The 49 commits from before the rewrite keep their messages and order; the later 
 
 ## The proof
 
-The push, `git ls-remote`, the fresh clone and its tests are recorded in the final entry.
+- The push replaced `c92fd00` with the rewritten `main`. The remote README was 12 bytes: `# Bubba-1.7B`, GitHub's default; it held nothing real.
+- `git ls-remote` returned the rewritten `main`.
+- A fresh clone of the public URL ran `tests/test_public_tree.py` and `tests/test_secrets_hygiene.py`: **6 passed**. The home-path scan found no hit, no artifact folder and no weight or store file.

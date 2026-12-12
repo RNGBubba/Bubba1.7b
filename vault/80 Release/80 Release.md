@@ -6,7 +6,7 @@ updated: 2026-12-12
 path: README.md
 ---
 
-The release is a GGUF, a model card, a serve command and a vault that matches them. The public repository is live on `main`; the history is rewritten and the push follows this commit.
+The release is a GGUF, a model card, a serve command and a vault that matches them. The public repository is live on `main`; the history is rewritten and the guard tests pass.
 
 - [[Release Plan]]: the artefacts, the quantisation and the gate.
 - [[Licence]]: what the base allows, what is still open, and why there is no code licence file.
