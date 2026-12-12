@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bubba Eval — our eval and EvalScope</title>
+<script>
+  // Apply a remembered theme before the first paint, so the page does not flash.
+  try {
+    const saved = window.localStorage.getItem('bubba.theme');
+    if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+  } catch {
+    /* private mode: the system setting stays in charge */
+  }
+</script>
+<link rel="stylesheet" href="theme.css?v=1" />
+<link rel="stylesheet" href="styles.css?v=13" />
+<link rel="stylesheet" href="eval.css?v=1" />
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">B</div>
+      <div>
+        <div class="brand-name">BUBBA<span>/</span>TRAIN</div>
+        <div class="brand-sub">local training console</div>
+      </div>
+    </div>
+
+    <a class="nav-item ev-back" href="/"><span class="nav-num">←</span>Back to the console</a>
+
+    <nav class="nav" aria-label="Sections">
+      <a class="nav-item" href="index.html#overview"><span class="nav-num">01</span>Overview</a>
+      <a class="nav-item" href="index.html#new"><span class="nav-num">02</span>New run</a>
+      <a class="nav-item" href="index.html#runs"><span class="nav-num">03</span>Runs</a>
+      <a class="nav-item" href="index.html#server"><span class="nav-num">04</span>Server</a>
+      <a class="nav-item" href="index.html#chat"><span class="nav-num">05</span>Chat</a>
+      <a class="nav-item active" href="/eval" aria-current="page"><span class="nav-num">06</span>Eval</a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="sidebar-line">one card, one job</div>
+      <div class="sidebar-line muted">127.0.0.1:8765</div>
+      <div class="sidebar-line muted">no login · local only</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="page-head">
+      <div>
+        <div class="eyebrow">Eval</div>
+        <h1>Benchmarks</h1>
+        <p class="hint" id="card-line">Checking the card…</p>
+      </div>
+      <a class="btn ghost small" href="/">← back</a>
+    </header>
+
+    <!-- ------------------------------------------------------------ our eval -->
+    <section class="panel" id="our-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Our eval</h2>
+          <div class="panel-sub">scripts/evalscope_bench.py — the same command the owner types</div>
+        </div>
+        <span class="badge" id="our-state">idle</span>
+      </div>
+
+      <form class="eval-form" id="our-form" autocomplete="off">
+        <div class="field-grid">
+          <label class="field"><span class="field-label">Stage</span>
+            <select class="input" name="stage">
+              <option value="before">before</option>
+              <option value="after">after</option>
+            </select>
+          </label>
+          <label class="field"><span class="field-label">Model</span>
+            <input class="input" name="model" />
+          </label>
+          <label class="field wide"><span class="field-label">Datasets</span>
+            <input class="input" name="datasets" />
+          </label>
+          <label class="field"><span class="field-label">Limit (rows per set)</span>
+            <input class="input" name="limit" type="number" min="1" max="5000" />
+          </label>
+          <label class="field"><span class="field-label">Label</span>
+            <input class="input" name="label" />
+          </label>
+          <label class="field"><span class="field-label">Engine</span>
+            <select class="input" name="engine">
+              <option value="pytorch">pytorch (port 8011)</option>
+              <option value="llamacpp">llamacpp (port 8021)</option>
+            </select>
+          </label>
+          <label class="field"><span class="field-label">Context length</span>
+            <input class="input" name="ctx" type="number" min="512" max="262144" />
+          </label>
+          <label class="field"><span class="field-label">Batch size</span>
+            <input class="input" name="batch_size" type="number" min="1" max="32" />
+          </label>
+          <label class="field wide"><span class="field-label">Dataset args (JSON)</span>
+            <textarea class="input code-area" name="dataset_args" rows="3"></textarea>
+          </label>
+        </div>
+
+        <div class="eval-preview">
+          <div class="field-label">Command</div>
+          <pre class="code-pre" id="our-command">…</pre>
+          <div class="field-label">Writes</div>
+          <div class="file-list" id="our-outputs"></div>
+          <p class="hint" id="our-notes"></p>
+        </div>
+
+        <div class="form-foot">
+          <button class="btn" type="submit" id="our-run">Run our eval</button>
+          <button class="btn ghost" type="button" id="our-stop">Stop</button>
+          <span class="hint" id="our-message"></span>
+        </div>
+      </form>
+
+      <div class="eval-progress" id="our-progress" hidden>
+        <div class="eval-bar"><div class="bar-fill" id="our-bar"></div></div>
+        <div class="eval-kv">
+          <span>State <b id="our-p-state">—</b></span>
+          <span>Dataset <b id="our-p-dataset">—</b></span>
+          <span>Rows <b id="our-p-rows">—</b></span>
+          <span>Time <b id="our-p-time">—</b></span>
+        </div>
+        <div class="field-label">Scores</div>
+        <div id="our-scores" class="eval-scores"><div class="empty small">No score yet.</div></div>
+        <div class="field-label">Log tail</div>
+        <pre class="code-pre eval-log" id="our-log">—</pre>
+      </div>
+    </section>
+
+    <!-- ----------------------------------------------------------- evalscope -->
+    <section class="panel" id="es-panel">
+      <div class="panel-head">
+        <div>
+          <h2>EvalScope</h2>
+          <div class="panel-sub">evalscope eval — writes a folder the dashboard reads</div>
+        </div>
+        <span class="badge" id="es-state">idle</span>
+      </div>
+
+      <form class="eval-form" id="es-form" autocomplete="off">
+        <div class="field-grid">
+          <label class="field wide"><span class="field-label">Datasets</span>
+            <input class="input" name="datasets" />
+          </label>
+          <label class="field"><span class="field-label">Subsets (comma separated)</span>
+            <input class="input" name="subsets" />
+          </label>
+          <label class="field"><span class="field-label">Limit (rows per set)</span>
+            <input class="input" name="limit" type="number" min="1" max="5000" />
+          </label>
+          <label class="field"><span class="field-label">Model id</span>
+            <input class="input" name="model" />
+          </label>
+          <label class="field"><span class="field-label">Context length</span>
+            <input class="input" name="ctx" type="number" min="512" max="262144" />
+          </label>
+          <label class="field"><span class="field-label">Engine</span>
+            <select class="input" name="engine">
+              <option value="pytorch">pytorch (port 8011)</option>
+              <option value="llamacpp">llamacpp (port 8021)</option>
+            </select>
+          </label>
+          <label class="field"><span class="field-label">Output folder name</span>
+            <input class="input" name="output" />
+          </label>
+          <label class="field"><span class="field-label">Label</span>
+            <input class="input" name="label" />
+          </label>
+        </div>
+
+        <div class="eval-preview">
+          <div class="field-label">Command</div>
+          <pre class="code-pre" id="es-command">…</pre>
+          <div class="field-label">Writes</div>
+          <div class="file-list" id="es-outputs"></div>
+          <p class="hint" id="es-notes"></p>
+        </div>
+
+        <div class="form-foot">
+          <button class="btn" type="submit" id="es-run">Run EvalScope</button>
+          <button class="btn ghost" type="button" id="es-stop">Stop</button>
+          <span class="hint" id="es-message"></span>
+        </div>
+      </form>
+    </section>
+
+    <!-- ----------------------------------------------------------- dashboard -->
+    <section class="panel" id="dash-panel">
+      <div class="panel-head">
+        <div>
+          <h2>EvalScope dashboard</h2>
+          <div class="panel-sub">charts, report detail and the compare view</div>
+        </div>
+        <span class="badge" id="dash-state">stopped</span>
+      </div>
+      <div class="form-foot">
+        <button class="btn" type="button" id="dash-start">Start dashboard</button>
+        <button class="btn ghost" type="button" id="dash-stop">Stop dashboard</button>
+        <a class="btn ghost" id="dash-open" href="#" target="_blank" rel="noopener" hidden>Open in a tab</a>
+        <span class="hint" id="dash-message"></span>
+      </div>
+      <p class="hint" id="dash-note">The dashboard runs on 127.0.0.1:8766 only, as a child of this site.</p>
+      <div class="eval-frame-wrap">
+        <iframe id="dash-frame" class="eval-frame" title="EvalScope dashboard" hidden></iframe>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="eval.js?v=2"></script>
+</body>
+</html>

@@ -1,0 +1,73 @@
+# --- weights and large artifacts (never in git) ---
+checkpoints/
+exports/
+snapshots/
+TrainWebsite/exports/
+*.safetensors
+*.gguf
+*.pt
+*.bin
+*.parquet
+*.npz
+
+# --- live data, run state and caches ---
+store/
+data/
+reports/
+inbox/
+TrainWebsite/data/
+TrainWebsite/runs/
+TrainWebsite/logs/
+TrainWebsite/doctor.json
+TrainWebsite/.session-token
+TrainWebsite/server.log
+TrainWebsite/*.log
+.memory-pass.json
+.vault-sync.json
+.cache/
+.hf-cache/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+__pycache__/
+*.pyc
+unsloth_compiled_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# --- environments ---
+.venv/
+.venv-unsloth/
+
+# --- the memory vault mirror (machine-written, private) ---
+vault/01-Memory/
+vault/02-Entities/
+vault/03-Sessions/
+vault/04-Retrieval/
+vault/05-Project/
+vault/06-Contradictions/
+vault/.obsidian/workspace*.json
+
+# --- local tools and secrets ---
+tools/
+.freebuff/
+.env
+.env.*
+!.env.example
+backups/
+*.zip
+
+# --- the private brief: kept on disk, never in a public repo ---
+bubba-ai-the-end-goal-and-the-plan-to-it.md
+
+# --- one-time move records (the record is INVENTORY.md and inventory.json) ---
+/_move.sh
+/_trim_tests.py
+/_inventory.py
+/_copied.txt
+/_test_run*.log
+
+# --- release scratch ---
+.release-prep.py
+reports/jspace/[0-9a-f]*.json

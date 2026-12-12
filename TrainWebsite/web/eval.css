@@ -1,0 +1,39 @@
+/* The Eval page: two forms, one progress panel, one framed dashboard. */
+
+.ev-back { margin-bottom: 10px; }
+
+.eval-form { display: grid; gap: 14px; }
+
+.eval-preview {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-card);
+}
+
+.eval-preview .code-pre { margin: 0; white-space: pre-wrap; word-break: break-all; }
+
+.eval-progress { display: grid; gap: 10px; margin-top: 14px; }
+
+.eval-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.eval-bar .bar-fill { height: 100%; width: 0; background: var(--accent, #6ea8fe); transition: width 0.3s ease; }
+
+.eval-kv { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: var(--text-muted); }
+.eval-kv b { color: var(--text); font-weight: 600; }
+
+.eval-scores { display: grid; gap: 4px; font-size: 13px; }
+.eval-scores .row { display: flex; justify-content: space-between; gap: 12px; }
+
+.eval-log { max-height: 220px; overflow: auto; white-space: pre-wrap; margin: 0; }
+
+.eval-frame-wrap { margin-top: 12px; }
+.eval-frame { width: 100%; height: 720px; border: 1px solid var(--border); border-radius: 10px; background: #0b0d10; }

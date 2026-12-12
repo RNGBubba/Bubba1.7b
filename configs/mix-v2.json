@@ -1,0 +1,415 @@
+{
+  "version": 3,
+  "name": "bubba-mix-v2",
+  "note": "The 1,200.4M trainable-token mix from plans/bubba-mix-v2.md section 13. 'areas' is the cache's interleave ratio; 'slices' is what the builder reads, and a local path is relative to datasets_root in configs/paths.json. Salesforce/APIGen-MT-5k is CC-BY-NC-4.0 and is not used.",
+  "total_tokens": 1200400000,
+  "areas": {
+    "general": 310000000,
+    "code": 228000000,
+    "agentic": 172000000,
+    "tools": 187000000,
+    "memory": 74000000,
+    "reasoning": 229000000,
+    "identity": 400000
+  },
+  "slices": [
+    {
+      "id": "replay_general",
+      "area": "general",
+      "planned_tokens": 250000000,
+      "format": "replay",
+      "local": "bubba-mix-v1/shards/area-general-*.parquet",
+      "filter": "non_empty",
+      "why": "the forgetting brake: v1 general text and chat, kept at 250M"
+    },
+    {
+      "id": "replay_instruct",
+      "area": "general",
+      "planned_tokens": 60000000,
+      "format": "replay",
+      "local": "bubba-mix-v1/shards/area-instruct-*.parquet",
+      "filter": "non_empty",
+      "why": "v1 instruction chat, so the new slices do not overwrite the old tone"
+    },
+    {
+      "id": "opencodeinstruct",
+      "area": "code",
+      "planned_tokens": 122000000,
+      "format": "code_with_tests",
+      "local": "OpenCodeInstruct/data/*.parquet",
+      "filter": "tests_pass_and_judged",
+      "why": "the only set with per-row asserts; tests go in the prompt (plan 13.7); +4M from the needle cut"
+    },
+    {
+      "id": "opencodereasoning",
+      "area": "code",
+      "planned_tokens": 38000000,
+      "format": "pair",
+      "repo": "nvidia/OpenCodeReasoning",
+      "subset": "split_1",
+      "split": "split_1",
+      "pair": ["input", "solution"],
+      "filter": "non_empty",
+      "why": "R1-style code traces; no tests, so it stays behind the sets that have them"
+    },
+    {
+      "id": "magicoder",
+      "area": "code",
+      "planned_tokens": 25000000,
+      "format": "pair",
+      "local": "Magicoder-OSS-Instruct-75K/*.jsonl",
+      "pair": ["problem", "solution"],
+      "filter": "non_empty",
+      "why": "OSS-instruct code, MIT, already on disk"
+    },
+    {
+      "id": "codefeedback",
+      "area": "code",
+      "planned_tokens": 10000000,
+      "format": "pair",
+      "local": "CodeFeedback-Filtered-Instruction/*.jsonl",
+      "pair": ["query", "answer"],
+      "filter": "non_empty",
+      "why": "no test field at all; 10M only, for the shape of an answer"
+    },
+    {
+      "id": "self_oss_sc2",
+      "area": "code",
+      "planned_tokens": 20000000,
+      "format": "pair",
+      "repo": "bigcode/self-oss-instruct-sc2-exec-filter-50k",
+      "split": "train",
+      "pair": ["prompt", "response"],
+      "filter": "non_empty",
+      "why": "execution-filtered generations, ODC-By"
+    },
+    {
+      "id": "self_oss_sc2_more",
+      "area": "code",
+      "planned_tokens": 6000000,
+      "format": "pair",
+      "repo": "bigcode/self-oss-instruct-sc2-exec-filter-50k",
+      "split": "train",
+      "pair": ["prompt", "response"],
+      "filter": "non_empty",
+      "skip_rows": 18723,
+      "why": "the 6M TACO could not give: same set and filter as self_oss_sc2, from row 18,723 on"
+    },
+    {
+      "id": "taco",
+      "planned_tokens": 0,
+      "area": "code",
+      "planned_tokens": 6000000,
+      "format": "taco",
+      "repo": "BAAI/TACO",
+      "split": "train",
+      "filter": "has_tests",
+      "why": "real tests, but they are stdin/stdout; the honest ceiling is 6M"
+    },
+    {
+      "id": "swe_smith",
+      "area": "code",
+      "planned_tokens": 4000000,
+      "format": "pair",
+      "repo": "SWE-bench/SWE-smith-py",
+      "split": "train",
+      "pair": ["problem_statement", "patch"],
+      "filter": "non_empty",
+      "why": "the bug taxonomy matches the misses, but the asserts are node IDs; conditional"
+    },
+    {
+      "id": "return_contract",
+      "area": "code",
+      "planned_tokens": 3000000,
+      "source": "self",
+      "format": "built",
+      "why": "self-built rows: function + asserts + prompt, in the eval's shape; needs its own generator"
+    },
+    {
+      "id": "swe_traces_miniswe",
+      "area": "agentic",
+      "planned_tokens": 60000000,
+      "format": "trajectory",
+      "local": "Open-SWE-Traces/data/minisweagent/*/*/train-*.parquet",
+      "filter": "resolved_search_first",
+      "why": "real repos, real shell steps; resolved only, and the first step must look before it edits"
+    },
+    {
+      "id": "ultradata_code_agent",
+      "area": "agentic",
+      "planned_tokens": 15000000,
+      "format": "trajectory",
+      "local": "UltraData-SFT-Agent-2609/data/Code_Agent/*.jsonl",
+      "filter": "non_empty",
+      "why": "code agents with a real tools column"
+    },
+    {
+      "id": "swe_smith_traj",
+      "area": "agentic",
+      "planned_tokens": 40000000,
+      "format": "trajectory",
+      "repo": "SWE-bench/SWE-smith-trajectories",
+      "split": "tool",
+      "filter": "resolved",
+      "why": "procedural bugs: off-by-one, swapped operators, removed assignments"
+    },
+    {
+      "id": "swe_rebench_openhands",
+      "area": "agentic",
+      "planned_tokens": 32000000,
+      "format": "trajectory",
+      "repo": "nebius/SWE-rebench-openhands-trajectories",
+      "split": "train",
+      "messages_key": "trajectory",
+      "filter": "resolved",
+      "why": "OpenHands trajectories with a tools column"
+    },
+    {
+      "id": "nanoswe",
+      "area": "agentic",
+      "planned_tokens": 25000000,
+      "format": "trajectory",
+      "repo": "nanoswe/nanoswe-trajs-261002",
+      "split": "train",
+      "filter": "resolved",
+      "why": "verified trajectories, graded tasks"
+    },
+    {
+      "id": "toucan_native",
+      "area": "tools",
+      "planned_tokens": 92000000,
+      "format": "toucan_native",
+      "local": "Toucan-1.5M/SFT/*.parquet",
+      "why": "real MCP servers, re-rendered: one call turn, tool turns, 33.5% no-call rows"
+    },
+    {
+      "id": "nemotron_tool",
+      "area": "tools",
+      "planned_tokens": 47000000,
+      "format": "nemotron_native",
+      "repo": "nvidia/Nemotron-SFT-Agentic-v4",
+      "split": "tool_calling",
+      "why": "OpenAI-shaped messages already; the schema is real"
+    },
+    {
+      "id": "w2c_native",
+      "area": "tools",
+      "planned_tokens": 5500000,
+      "format": "w2c_native",
+      "local": "When2Call/train/when2call_train_sft.jsonl",
+      "why": "when to call and when not to; the schema sits beside each row"
+    },
+    {
+      "id": "toolace_native",
+      "area": "tools",
+      "planned_tokens": 6100000,
+      "format": "toolace_native",
+      "local": "ToolACE/data.json",
+      "why": "11,300 rows; calls parsed from prose and re-rendered native"
+    },
+    {
+      "id": "toucan_no_tool",
+      "area": "tools",
+      "planned_tokens": 10400000,
+      "format": "toucan_native",
+      "local": "Toucan-1.5M/SFT/*.parquet",
+      "skip_rows": 95747,
+      "no_call": true,
+      "why": "the rest of Toucan is its irrelevance subset: a schema is given and no call is right. When2Call holds 5.5M not 10M and ToolACE 6.1M not 10M, so this fills the target"
+    },
+    {
+      "id": "toucan_tail",
+      "area": "tools",
+      "planned_tokens": 3300000,
+      "format": "toucan_native",
+      "local": "Toucan-1.5M/SFT/*.parquet",
+      "skip_rows": 100253,
+      "no_call": true,
+      "why": "the last of Toucan, after the rows dropped for a tool result too long to fit"
+    },
+    {
+      "id": "calc_native",
+      "area": "tools",
+      "planned_tokens": 10000000,
+      "format": "calc_native",
+      "repo": "MU-NLPC/Calc-X",
+      "split": "train",
+      "why": "calculator call, tool result, then the plain answer"
+    },
+    {
+      "id": "tool_multi_call",
+      "area": "tools",
+      "planned_tokens": 6000000,
+      "source": "self",
+      "format": "built",
+      "why": "two calls in one assistant turn"
+    },
+    {
+      "id": "tool_nested_args",
+      "area": "tools",
+      "planned_tokens": 4000000,
+      "source": "self",
+      "format": "built",
+      "why": "arguments that are lists and objects"
+    },
+    {
+      "id": "tool_no_tool",
+      "area": "tools",
+      "planned_tokens": 4000000,
+      "source": "self",
+      "format": "built",
+      "why": "a tool list is present and the right answer is plain text"
+    },
+    {
+      "id": "tool_broken_call",
+      "area": "tools",
+      "planned_tokens": 2000000,
+      "source": "self",
+      "format": "built",
+      "why": "a wrong call, an error result, then the fix"
+    },
+    {
+      "id": "orca_math",
+      "area": "reasoning",
+      "planned_tokens": 21000000,
+      "format": "pair",
+      "repo": "microsoft/orca-math-word-problems-200k",
+      "split": "train",
+      "pair": ["question", "answer"],
+      "filter": "non_empty",
+      "why": "short checked arithmetic; +6M from the needle cut"
+    },
+    {
+      "id": "openthoughts",
+      "area": "reasoning",
+      "planned_tokens": 55000000,
+      "format": "pair",
+      "repo": "open-r1/OpenThoughts-114k-math",
+      "split": "train",
+      "pair": ["problem", "solution"],
+      "filter": "correct_true",
+      "why": "only rows the set marks correct"
+    },
+    {
+      "id": "openr1_math",
+      "area": "reasoning",
+      "planned_tokens": 25000000,
+      "format": "pair",
+      "repo": "open-r1/OpenR1-Math-220k",
+      "split": "train",
+      "pair": ["problem", "solution"],
+      "filter": "non_empty"
+    },
+    {
+      "id": "synthetic2",
+      "area": "reasoning",
+      "planned_tokens": 30000000,
+      "format": "replay",
+      "repo": "PrimeIntellect/SYNTHETIC-2-SFT-verified",
+      "split": "train",
+      "filter": "non_empty",
+      "why": "reward-verified traces; the row is already a message list"
+    },
+    {
+      "id": "bespoke_stratos",
+      "area": "reasoning",
+      "planned_tokens": 10000000,
+      "format": "sharegpt",
+      "repo": "bespokelabs/Bespoke-Stratos-17k",
+      "split": "train",
+      "filter": "non_empty"
+    },
+    {
+      "id": "deepscaler",
+      "area": "reasoning",
+      "planned_tokens": 8000000,
+      "format": "pair",
+      "repo": "agentica-org/DeepScaleR-Preview-Dataset",
+      "split": "train",
+      "pair": ["problem", "solution"],
+      "filter": "non_empty"
+    },
+    {
+      "id": "webinstruct_cft",
+      "area": "reasoning",
+      "planned_tokens": 10000000,
+      "format": "cft",
+      "repo": "TIGER-Lab/WebInstruct-CFT",
+      "subset": "WebInstruct-CFT-50K",
+      "split": "train",
+      "filter": "non_empty"
+    },
+    {
+      "id": "numina_rest",
+      "area": "reasoning",
+      "planned_tokens": 12400000,
+      "format": "pair",
+      "repo": "AI-MO/NuminaMath-CoT",
+      "split": "train",
+      "pair": ["problem", "solution"],
+      "filter": "not_orca_math",
+      "skip_rows": 123945,
+      "why": "the rest of the competition set, after the 67M already built"
+    },
+    {
+      "id": "reason_code_trace",
+      "area": "reasoning",
+      "planned_tokens": 2000000,
+      "source": "self",
+      "format": "built",
+      "why": "a short function, a call, and the value the code really returns"
+    },
+    {
+      "id": "reason_causal_chain",
+      "area": "reasoning",
+      "planned_tokens": 2000000,
+      "source": "self",
+      "format": "built",
+      "why": "cause and effect chains with a worked answer"
+    },
+    {
+      "id": "memory_long_horizon",
+      "area": "memory",
+      "planned_tokens": 54000000,
+      "source": "self",
+      "format": "built",
+      "why": "far facts, preferences across topics, corrections, revisits"
+    },
+    {
+      "id": "identity",
+      "area": "identity",
+      "planned_tokens": 400000,
+      "source": "self",
+      "format": "built",
+      "why": "the name, plainly"
+    },
+    {
+      "id": "musique_long",
+      "area": "memory",
+      "planned_tokens": 20000000,
+      "format": "long_doc",
+      "repo": "dgslibisey/MuSiQue",
+      "split": "train",
+      "why": "20 records, one multi-hop question, answer with the records it used"
+    },
+    {
+      "id": "binding_checks",
+      "area": "reasoning",
+      "planned_tokens": 3000000,
+      "source": "self",
+      "format": "built",
+      "why": "self-built rows for the ball-bag misread; needs its own generator"
+    },
+    {
+      "id": "numina",
+      "area": "reasoning",
+      "planned_tokens": 67000000,
+      "format": "pair",
+      "repo": "AI-MO/NuminaMath-CoT",
+      "split": "train",
+      "pair": ["problem", "solution"],
+      "filter": "not_orca_math",
+      "why": "minus its own orca_math rows, so Orca-Math is not counted twice"
+    }
+  ]
+}

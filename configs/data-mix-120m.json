@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "name": "bubba-1_6b-v2-first-pass-120m",
+  "note": "The thin first pass for Bubba 1.6B MoE v2. Five slices, each tokenised with the v2 core's tokenizer at train time. Targets are counted with tools/build_mix_sample.py, never with a characters-per-token guess.",
+  "model": "bubba-1_6b-v2-with-moe",
+  "tokenizer": "the v2 core tokenizer, copied from the pretrained core",
+  "total_tokens": 120000000,
+  "slices": [
+    {
+      "id": "code-pretrain",
+      "kind": "continued-pretrain",
+      "tokens": 20000000,
+      "format": "text",
+      "why": "keep the code syntax and library knowledge the core already has, refreshed on permissive code",
+      "datasets": [
+        { "id": "codeparrot/codeparrot-clean", "field": "content" },
+        { "id": "bigcode/the-stack-v2", "field": "content", "gated": true }
+      ]
+    },
+    {
+      "id": "code-instruct",
+      "kind": "instruction",
+      "tokens": 30000000,
+      "format": "messages",
+      "why": "teach the model to write and explain code in our chat template",
+      "datasets": [
+        { "id": "nvidia/OpenCodeReasoning", "field": "messages" },
+        { "id": "HuggingFaceTB/smoltalk", "subset": "all", "field": "messages" }
+      ]
+    },
+    {
+      "id": "tools",
+      "kind": "tool-use",
+      "tokens": 30000000,
+      "format": "messages",
+      "tools": true,
+      "why": "function calling with the tool schema rendered in the prompt",
+      "datasets": [
+        { "id": "NousResearch/hermes-function-calling-v1", "field": "conversations" },
+        { "id": "glaiveai/glaive-function-calling-v2", "field": "messages" }
+      ]
+    },
+    {
+      "id": "reasoning",
+      "kind": "reasoning",
+      "tokens": 20000000,
+      "format": "messages",
+      "why": "short, correct reasoning traces on maths and code",
+      "datasets": [
+        { "id": "open-r1/OpenR1-Math-220k", "field": "messages" },
+        { "id": "nvidia/OpenMathInstruct-2", "pair": ["problem", "solution"] }
+      ]
+    },
+    {
+      "id": "polish",
+      "kind": "chat",
+      "tokens": 20000000,
+      "format": "messages",
+      "why": "keep the general chat quality and tone",
+      "datasets": [
+        { "id": "HuggingFaceTB/smoltalk", "subset": "all", "field": "messages" },
+        { "id": "allenai/tulu-3-sft-mixture", "field": "messages" }
+      ]
+    }
+  ]
+}

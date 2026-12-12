@@ -1,0 +1,49 @@
+/* The Overview page: the health panel, the expert bars and the settings list. */
+
+.ov-detail { display: grid; gap: 10px; }
+
+.ov-kv {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.ov-kv b { color: var(--text); font-weight: 600; }
+.ov-kv .warn { color: var(--danger, #f2777a); }
+
+.ov-experts { display: grid; gap: 8px; }
+
+/* 64 experts, one bar each: the shape shows a few taking most of the tokens. */
+.ov-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 84px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+
+.ov-bar {
+  flex: 1 1 0;
+  min-width: 1px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent, #6ea8fe);
+  opacity: 0.85;
+}
+
+.ov-bar.near-zero { background: var(--danger, #f2777a); opacity: 0.55; }
+
+.ov-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 6px 18px;
+  font-size: 13px;
+}
+
+.ov-setting { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed var(--border); padding-bottom: 3px; }
+.ov-setting span:first-child { color: var(--text-muted); }
+.ov-setting span:last-child { color: var(--text); font-family: var(--mono, ui-monospace, monospace); text-align: right; word-break: break-all; }

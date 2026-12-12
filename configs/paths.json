@@ -1,0 +1,14 @@
+{
+  "note": "The one file that says where the big folders live. A relative path is read from the project folder. model_roots are searched in order; a new model folder is made in the first root. Nothing here is written to C:.",
+  "model_roots": [
+    "E:/BubbaAIv2/TrainWebsite/exports",
+    "E:/BubbaAIv2/exports"
+  ],
+  "datasets_root": "E:/Datasets",
+  "snapshots_root": "F:/Snapshots",
+  "gguf_root": "F:/bubba-cache/gguf",
+  "converter_path": "F:/bubba-cache/py-gguf",
+  "token_cache_root": "F:/bubba-cache/tokenized",
+  "backup_root": "E:/BubbaAIv2-backups",
+  "evalscope_root": "F:/tools/evalscope"
+}

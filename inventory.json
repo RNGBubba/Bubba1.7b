@@ -1,0 +1,952 @@
+{
+  "copied": 236,
+  "present": 234,
+  "files": [
+    {
+      "path": "TrainWebsite/CONTRACT.md",
+      "reason": "the internal contract for the site API and disk layout"
+    },
+    {
+      "path": "TrainWebsite/app/__init__.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/atomicio.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/chat.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/chatview.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/codeguard.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/codetask.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/codeview.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/config.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/datasets.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/estimate.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/evalpage.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/evalscope.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/fixed_eval.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/history.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/internals.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/jobs.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/llamacpp.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/locations.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/lockfile.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/main.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/metrics.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/modelnames.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/modelnotes.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/overview.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/runform.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/schemas.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/serving.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/app/snapshots.py",
+      "reason": "the site's server: pages, jobs, datasets, serving, chat, eval"
+    },
+    {
+      "path": "TrainWebsite/common/__init__.py",
+      "reason": "the trainer-side path reader and data split helpers"
+    },
+    {
+      "path": "TrainWebsite/common/local_data.py",
+      "reason": "the trainer-side path reader and data split helpers"
+    },
+    {
+      "path": "TrainWebsite/common/paths.py",
+      "reason": "the trainer-side path reader and data split helpers"
+    },
+    {
+      "path": "TrainWebsite/common/splits.py",
+      "reason": "the trainer-side path reader and data split helpers"
+    },
+    {
+      "path": "TrainWebsite/console.py",
+      "reason": "start, status and stop for the site server"
+    },
+    {
+      "path": "TrainWebsite/requirements.txt",
+      "reason": "the pinned environment the kept tests ran on"
+    },
+    {
+      "path": "TrainWebsite/setup.ps1",
+      "reason": "one-time environment and CUDA check"
+    },
+    {
+      "path": "TrainWebsite/start.ps1",
+      "reason": "starts the site on 127.0.0.1:8765"
+    },
+    {
+      "path": "TrainWebsite/tests/_lock_holder.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/_status_writer.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/conftest.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_atomic_write.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_chat_model.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_chat_page.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_chat_view.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_code_page.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_codeview.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_contract.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_data_tools.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_datasets.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_datasets_errors.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_estimate.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_eval_page.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_evalscope.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_expert_lora.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_export_base_roots.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_export_log.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_fixed_eval.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_guards.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_internals_api.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_internals_cancel.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_internals_history_api.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_internals_jobs.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_internals_jspace_api.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_internals_rag_api.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_internals_rag_cancel.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_internals_rag_trace.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_internals_store.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_jobs_app.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_kv_precision.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_llamacpp_engine.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_local_datasets.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_logits_keep.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_merge_loop.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_merge_safety.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_model_notes.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_models.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_overview.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_paths_guard.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_project_graph.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_run_form_controls.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_runs_delete.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_serving_context.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_serving_page.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_shared_paths.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_snapshots.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_startup.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_status_lock.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_theme.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_train_guard.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_trainer_signals.py",
+      "reason": "the site tests that still match the kept code"
+    },
+    {
+      "path": "TrainWebsite/tests/test_v2_model.py",
+      "reason": "the site tests that still match the kept code",
+      "removed": "removed after the copy: every test named or loaded the old v2 export"
+    },
+    {
+      "path": "TrainWebsite/trainer/checkbase.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/compat.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/data.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/doctor.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/expert_kernel.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/export.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/internals.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/lora.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/memory_limit.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/merge_stream.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/pretokenize.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/rag_trace.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/trainer/train.py",
+      "reason": "the trainer core: loop, LoRA, export, data, doctor, internals, trace"
+    },
+    {
+      "path": "TrainWebsite/web/app.js",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/chat.css",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/code.css",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/code.js",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/eval.css",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/eval.html",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/eval.js",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/index.html",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/internals.html",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/internals.js",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/overview.css",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/snapshots.css",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/styles.css",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/theme.css",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "TrainWebsite/web/vendor/cytoscape.min.js",
+      "reason": "the site skeleton: pages, CSS, JS and the vendored graph library"
+    },
+    {
+      "path": "bubba/__init__.py",
+      "reason": "package version and docstring"
+    },
+    {
+      "path": "bubba/budgets.py",
+      "reason": "token budgets the memory config and the router table import"
+    },
+    {
+      "path": "bubba/cli.py",
+      "reason": "the memory CLI front end; the bubba-memory console script imports it"
+    },
+    {
+      "path": "bubba/cognition/__init__.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/cognitive_router.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/compression.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/gnn.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/jspace/__init__.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/jspace/hooks.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/jspace/interventions.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/jspace/jacobian.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/jspace/lens.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/__init__.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/api.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/bench.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/cli.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/config.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/consolidation.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/contradictions.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/daemon.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/db.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/dedupe.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/embeddings.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/graph.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/graphrag.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/guard.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/integrity.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/lexical.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/mcp_server.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/normalize.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/raw_store.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/records.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/retrieval.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/schema.sql",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/memory/vault_mirror.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/runtime.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/cognition/workspace.py",
+      "reason": "memory, graph, J-space, router and workspace: the cognitive wrapper the new build runs beside the base"
+    },
+    {
+      "path": "bubba/data_pipeline/__init__.py",
+      "reason": "the data loader and mix pipeline the build scripts drive"
+    },
+    {
+      "path": "bubba/data_pipeline/__main__.py",
+      "reason": "the data loader and mix pipeline the build scripts drive"
+    },
+    {
+      "path": "bubba/data_pipeline/pipeline.py",
+      "reason": "the data loader and mix pipeline the build scripts drive"
+    },
+    {
+      "path": "bubba/evaluation/__init__.py",
+      "reason": "the evaluation harness"
+    },
+    {
+      "path": "bubba/evaluation/harness.py",
+      "reason": "the evaluation harness"
+    },
+    {
+      "path": "bubba/log.py",
+      "reason": "logging setup the serving wrapper imports"
+    },
+    {
+      "path": "bubba/minhash.py",
+      "reason": "near-duplicate index the data pipeline imports"
+    },
+    {
+      "path": "bubba/modeling/families.py",
+      "reason": "the family table the evaluation harness imports"
+    },
+    {
+      "path": "bubba/modeling/router.py",
+      "reason": "the plan-feasibility table the cognitive router imports; pure Python"
+    },
+    {
+      "path": "bubba/serving/__init__.py",
+      "reason": "the serving wrapper: the HTTP server the site and the model talk to"
+    },
+    {
+      "path": "bubba/serving/__main__.py",
+      "reason": "the serving wrapper: the HTTP server the site and the model talk to"
+    },
+    {
+      "path": "bubba/serving/backend.py",
+      "reason": "the serving wrapper: the HTTP server the site and the model talk to"
+    },
+    {
+      "path": "bubba/serving/kv.py",
+      "reason": "the serving wrapper: the HTTP server the site and the model talk to"
+    },
+    {
+      "path": "bubba/serving/names.py",
+      "reason": "the serving wrapper: the HTTP server the site and the model talk to"
+    },
+    {
+      "path": "bubba/serving/prompts.py",
+      "reason": "the serving wrapper: the HTTP server the site and the model talk to"
+    },
+    {
+      "path": "bubba/serving/quant.py",
+      "reason": "the serving wrapper: the HTTP server the site and the model talk to"
+    },
+    {
+      "path": "bubba/serving/server.py",
+      "reason": "the serving wrapper: the HTTP server the site and the model talk to"
+    },
+    {
+      "path": "bubba/serving/smoke.py",
+      "reason": "the serving wrapper: the HTTP server the site and the model talk to"
+    },
+    {
+      "path": "bubba/serving/stream.py",
+      "reason": "the serving wrapper: the HTTP server the site and the model talk to"
+    },
+    {
+      "path": "bubba/tokenizer/__init__.py",
+      "reason": "chat rendering and tool-call stop strings; the serving wrapper imports it"
+    },
+    {
+      "path": "bubba/tool_calls.py",
+      "reason": "tool-call parsing the serving wrapper imports"
+    },
+    {
+      "path": "bubba/training/__init__.py",
+      "reason": "package marker for bubba.training"
+    },
+    {
+      "path": "bubba/training/data.py",
+      "reason": "parquet shard reader and writer; the mix builder imports it"
+    },
+    {
+      "path": "bubba/util.py",
+      "reason": "shared file, hash and JSON helpers"
+    },
+    {
+      "path": "configs/data-mix-120m.json",
+      "reason": "the first-pass mix the builder reads"
+    },
+    {
+      "path": "configs/hf_datasets.json",
+      "reason": "the dataset catalogue the site shows"
+    },
+    {
+      "path": "configs/mix-v2.json",
+      "reason": "the 1.2004B-token mix contract"
+    },
+    {
+      "path": "configs/training-target.json",
+      "reason": "the 22T token goal for the LFM3 base, with its two sources"
+    },
+    {
+      "path": "plans/bubba-mix-v2.md",
+      "reason": "the mix plan that build_mix_v2.py follows"
+    },
+    {
+      "path": "scripts/_bootstrap.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/backup_memory.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/backup_workspace.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/build_mix_sample.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/build_mix_v2.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/check_eval_set.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/evalscope_bench.py",
+      "reason": "the EvalScope bench driver the eval page reads"
+    },
+    {
+      "path": "scripts/make_eval_set.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/measure_mix.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/retire_embedder_shard.py",
+      "reason": "retires an old vector shard; the memory tests run it in a dry run"
+    },
+    {
+      "path": "scripts/run_eval.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/run_evaluation.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/serve_model.py",
+      "reason": "the mix build, measure and backup scripts the new build needs"
+    },
+    {
+      "path": "scripts/tool_rows.py",
+      "reason": "tool-row rendering that build_mix_v2.py imports"
+    },
+    {
+      "path": "tests/conftest.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_api_links.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_backup.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_compression.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_data_programme.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_entry_points.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_evaluation.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_gnn.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_graph_lows.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_graph_temporal.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_graphrag.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_hf_datasets.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links",
+      "removed": "removed after the copy: it imports scripts/hf_datasets.py, which stayed behind"
+    },
+    {
+      "path": "tests/test_jspace_lows.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_logging.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_mcp.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_memory.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_memory_durability.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_memory_index.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_memory_integrity.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_memory_lows.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_memory_rows.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_reaudit_fixes.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_runtime_links.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_secrets_hygiene.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_serving.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_serving_backend.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_serving_bind.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_serving_concurrency.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_serving_kv.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_serving_kv_unit.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_serving_stream.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_serving_stream_backend.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_shard_retire.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_store_guard.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_tokenizer.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_tool_calls.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    },
+    {
+      "path": "tests/test_web_routing.py",
+      "reason": "the kept library tests: memory, graph, J-space, serving, tokenizer, site links"
+    }
+  ]
+}

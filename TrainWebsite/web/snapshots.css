@@ -1,0 +1,245 @@
+/* Snapshots tab. Every colour, space, radius, size and shadow comes from
+ * theme.css; this file has no literal colour. */
+
+.sn {
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  font: var(--size-md) / var(--leading-normal) var(--font-sans);
+}
+
+.sn-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.sn-head h2 {
+  margin: 0 0 var(--space-1);
+  font: 600 var(--size-xl) / var(--leading-tight) var(--font-sans);
+}
+
+.sn-sub {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--color-text-muted);
+  font: var(--size-sm) / var(--leading-normal) var(--font-sans);
+}
+
+/* The same shape as .btn on the other pages, so one console has one button. */
+.sn-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 8px 13px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font: 500 var(--size-sm) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.sn-btn:hover {
+  background: var(--color-surface-3);
+}
+
+.sn-btn:focus-visible,
+.sn-action:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.sn-btn.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.sn-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sn-error {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-md);
+  color: var(--color-danger);
+  font: var(--size-sm) / var(--leading-normal) var(--font-sans);
+}
+
+.sn-disk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font: var(--size-sm) / var(--leading-normal) var(--font-sans);
+  color: var(--color-text-muted);
+}
+
+.sn-disk strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.sn-warn {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-warning);
+  font: var(--size-sm) / var(--leading-normal) var(--font-sans);
+}
+
+.sn-card {
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.sn-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sn-card-head h3 {
+  margin: 0;
+  font: 600 var(--size-md) / var(--leading-tight) var(--font-sans);
+}
+
+.sn-count {
+  color: var(--color-text-faint);
+  font: var(--size-xs) / var(--leading-tight) var(--font-sans);
+}
+
+.sn-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.sn-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr) auto;
+  gap: var(--space-1) var(--space-4);
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.sn-row:first-child {
+  border-top: none;
+}
+
+.sn-row-main {
+  min-width: 0;
+}
+
+.sn-model {
+  font: 600 var(--size-md) / var(--leading-tight) var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.sn-note {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font: var(--size-xs) / var(--leading-normal) var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.sn-fact {
+  color: var(--color-text-muted);
+  font: var(--size-sm) / var(--leading-tight) var(--font-sans);
+}
+
+.sn-fact span {
+  display: block;
+  color: var(--color-text-faint);
+  font: var(--size-xs) / var(--leading-tight) var(--font-sans);
+}
+
+.sn-actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.sn-action {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font: 500 var(--size-xs) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.sn-action:hover {
+  border-color: var(--color-border-strong);
+}
+
+.sn-action.danger {
+  color: var(--color-danger);
+}
+
+.sn-empty {
+  margin: 0;
+  padding: var(--space-6) var(--space-4);
+  color: var(--color-text-muted);
+  font: var(--size-sm) / var(--leading-normal) var(--font-sans);
+  text-align: center;
+}
+
+.sn-current {
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font: var(--size-sm) / var(--leading-normal) var(--font-sans);
+}
+
+.sn-current .sn-model {
+  font-size: var(--size-md);
+}
+
+.sn-bar {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-3);
+  overflow: hidden;
+}
+
+.sn-bar i {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+}
+
+@media (max-width: 860px) {
+  .sn {
+    padding: var(--space-3);
+  }
+
+  .sn-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .sn-actions {
+    justify-content: flex-start;
+  }
+}

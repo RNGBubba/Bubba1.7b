@@ -1,0 +1,1157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Bubba Train — local training console</title>
+<script>
+  // Apply a remembered theme before the first paint, so the page does not flash.
+  try {
+    const saved = window.localStorage.getItem('bubba.theme');
+    if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+  } catch {
+    /* private mode: the system setting stays in charge */
+  }
+</script>
+<link rel="stylesheet" href="theme.css?v=1" />
+<link rel="stylesheet" href="chat.css?v=1" />
+<link rel="stylesheet" href="code.css?v=1" />
+<link rel="stylesheet" href="snapshots.css?v=1" />
+<link rel="stylesheet" href="styles.css?v=9" />
+<link rel="stylesheet" href="overview.css?v=1" />
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">B</div>
+      <div>
+        <div class="brand-name">BUBBA<span>/</span>TRAIN</div>
+        <div class="brand-sub">local training console</div>
+      </div>
+    </div>
+
+    <nav class="nav" aria-label="Sections">
+      <button class="nav-item" data-view="overview"><span class="nav-num">01</span>Overview</button>
+      <button class="nav-item" data-view="new"><span class="nav-num">02</span>New run</button>
+      <button class="nav-item" data-view="runs"><span class="nav-num">03</span>Runs</button>
+      <button class="nav-item" data-view="server"><span class="nav-num">04</span>Server</button>
+      <button class="nav-item" data-view="chat"><span class="nav-num">05</span>Chat</button>
+      <button class="nav-item nav-more-btn" id="nav-more-btn" type="button"
+              aria-expanded="false" aria-controls="nav-more">More</button>
+      <div class="nav-more" id="nav-more">
+        <button class="nav-item" data-view="datasets"><span class="nav-num">06</span>Datasets</button>
+        <button class="nav-item" data-view="export"><span class="nav-num">07</span>Export</button>
+        <button class="nav-item" data-view="doctor"><span class="nav-num">08</span>Doctor</button>
+        <a class="nav-item" href="internals.html"><span class="nav-num">09</span>Internals</a>
+        <button class="nav-item" data-view="code"><span class="nav-num">10</span>Code</button>
+        <button class="nav-item" data-view="snapshots"><span class="nav-num">11</span>Snapshots</button>
+      </div>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="sidebar-line"><span id="sidebar-run">No active run</span></div>
+      <div class="sidebar-line muted">127.0.0.1:8765</div>
+      <div class="sidebar-line muted">4-bit QLoRA · CUDA</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <div class="eyebrow">BUBBA · LOCAL</div>
+        <h1 id="page-title">Overview</h1>
+      </div>
+      <div class="topbar-status">
+        <span id="pill-server" class="pill"><i class="dot"></i> server</span>
+        <span id="pill-gpu" class="pill"><i class="dot"></i> GPU</span>
+        <button id="global-refresh" class="btn ghost small" title="Refresh all data">Refresh</button>
+      </div>
+    </header>
+
+    <!-- OVERVIEW -->
+    <section id="view-overview" class="view" hidden>
+      <div id="ov-empty" class="panel empty-state">
+        <div class="empty-kicker">NO RUN SELECTED</div>
+        <h2>Train the 1.785B export</h2>
+        <p>Pick a dataset, set the context, and watch loss, accuracy and GPU telemetry live. Runs are local and write only under <code>TrainWebsite/</code>.</p>
+        <a class="btn primary" href="#new">Start a run</a>
+      </div>
+
+      <div id="ov-content" hidden>
+        <header class="panel run-head">
+          <div class="run-head-main">
+            <div class="eyebrow">RUN</div>
+            <h2 id="ov-run-name">—</h2>
+            <div class="run-meta">
+              <span id="ov-model" class="chip">—</span>
+              <span id="ov-dataset" class="muted mono">—</span>
+            </div>
+          </div>
+          <div class="run-head-side">
+            <span id="ov-state" class="badge">—</span>
+            <button id="ov-stop" class="btn danger small" disabled>Stop run</button>
+          </div>
+          <div class="run-progress">
+            <div class="progress-head">
+              <span class="mono"><b id="ov-step">0</b> / <span id="ov-maxstep">0</span> steps</span>
+              <span class="mono muted">elapsed <b id="ov-elapsed">0s</b> · ETA <b id="ov-eta">—</b></span>
+            </div>
+            <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="ov-progress">
+              <div class="progress-fill" id="ov-progress-fill"></div>
+            </div>
+            <div class="run-sub mono muted" id="ov-sub">—</div>
+            <div class="run-sub mono muted" id="ov-usage">—</div>
+          </div>
+        </header>
+
+        <!-- Every start shows its stages here, so a run that is still copying
+             its weights, or one that never reached a trainer, says so in words. -->
+        <section id="ov-launch" class="panel launch-panel" aria-live="polite" hidden>
+          <div class="launch-head">
+            <span class="launch-kicker">START</span>
+            <span id="ov-launch-title" class="launch-title">Starting the run</span>
+            <span id="ov-launch-elapsed" class="mono muted"></span>
+          </div>
+          <ol id="ov-launch-stages" class="launch-stages"></ol>
+          <div id="ov-launch-bar-wrap" class="progress launch-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden>
+            <div class="progress-fill" id="ov-launch-bar"></div>
+          </div>
+          <div id="ov-launch-note" class="launch-note"></div>
+        </section>
+
+        <div class="tiles">
+          <div class="tile"><div class="tile-k">LOSS</div><div class="tile-v mono" id="tile-loss">—</div><div class="tile-s" id="tile-loss-s">train</div></div>
+          <div class="tile"><div class="tile-k">EVAL LOSS</div><div class="tile-v mono" id="tile-eval">—</div><div class="tile-s" id="tile-eval-s">held-out</div></div>
+          <div class="tile"><div class="tile-k">FIXED EVAL</div><div class="tile-v mono" id="tile-fixed">—</div><div class="tile-s" id="tile-fixed-s">score ± noise</div></div>
+          <div class="tile"><div class="tile-k">PERPLEXITY</div><div class="tile-v mono" id="tile-ppl">—</div><div class="tile-s">exp(loss)</div></div>
+          <div class="tile"><div class="tile-k">TOKEN ACC</div><div class="tile-v mono" id="tile-acc">—</div><div class="tile-s">top-1, masked</div></div>
+          <div class="tile"><div class="tile-k">LEARNING RATE</div><div class="tile-v mono" id="tile-lr">—</div><div class="tile-s">optimizer</div></div>
+          <div class="tile"><div class="tile-k">THROUGHPUT</div><div class="tile-v mono" id="tile-toks">—</div><div class="tile-s">tokens / s</div></div>
+          <div class="tile"><div class="tile-k">VRAM</div><div class="tile-v mono" id="tile-vram">—</div><div class="tile-s" id="tile-vram-s">allocated</div></div>
+          <div class="tile"><div class="tile-k">GPU UTIL</div><div class="tile-v mono" id="tile-gpu">—</div><div class="tile-s" id="tile-gpu-s">—</div></div>
+        </div>
+
+        <!-- Measured already, hidden until now: one token count, the pace,
+             the newest snapshot, memory, the backup budget and the settings. -->
+        <div class="tiles" id="ov-more">
+          <div class="tile"><div class="tile-k">TOKENS SEEN</div><div class="tile-v mono" id="tile-tokens">—</div><div class="tile-s" id="tile-tokens-s">of the goal</div></div>
+          <div class="tile"><div class="tile-k">STEPS LEFT</div><div class="tile-v mono" id="tile-steps-left">—</div><div class="tile-s" id="tile-steps-left-s">to max steps</div></div>
+          <div class="tile"><div class="tile-k">STEPS / MIN</div><div class="tile-v mono" id="tile-steps-min">—</div><div class="tile-s" id="tile-steps-min-s">measured</div></div>
+          <div class="tile"><div class="tile-k">LAST SNAPSHOT</div><div class="tile-v mono" id="tile-snapshot">—</div><div class="tile-s" id="tile-snapshot-s">size</div></div>
+          <div class="tile"><div class="tile-k">RAM</div><div class="tile-v mono" id="tile-ram">—</div><div class="tile-s" id="tile-ram-s">cap 60%</div></div>
+          <div class="tile"><div class="tile-k">BACKUPS</div><div class="tile-v mono" id="tile-backup">—</div><div class="tile-s" id="tile-backup-s">of 400 GB</div></div>
+        </div>
+
+        <div class="chart-grid">
+          <article class="panel span-2" id="ov-detail-panel">
+            <div class="panel-head">
+              <div><h3>Health</h3><div class="panel-sub">stability · weights · experts · areas</div></div>
+            </div>
+            <div class="ov-detail">
+              <div class="ov-kv" id="ov-stability">—</div>
+              <div class="ov-kv" id="ov-areas">—</div>
+              <div class="ov-experts">
+                <div class="ov-kv" id="ov-experts-line">No expert record yet.</div>
+                <div class="ov-bars" id="ov-expert-bars"></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="panel span-2" id="ov-settings-panel">
+            <div class="panel-head">
+              <div><h3>Settings</h3><div class="panel-sub">every field of this run's config.json</div></div>
+            </div>
+            <div class="ov-settings" id="ov-settings">—</div>
+          </article>
+        </div>
+
+        <div class="chart-grid">
+          <article class="panel chart-panel span-2">
+            <div class="panel-head">
+              <div><h3>Loss</h3><div class="panel-sub">train · eval · smoothed</div></div>
+              <div class="chart-controls">
+                <label class="inline">Smooth
+                  <select id="loss-smooth">
+                    <option value="0">raw</option>
+                    <option value="0.85" selected>EMA 0.85</option>
+                    <option value="0.95">EMA 0.95</option>
+                  </select>
+                </label>
+                <label class="inline check"><input type="checkbox" id="loss-log" /> log</label>
+              </div>
+            </div>
+            <div class="legend" id="legend-loss"></div>
+            <div class="chart-wrap"><canvas id="chart-loss" data-chart="loss" aria-label="Training loss chart" role="img"></canvas><div class="chart-tip" hidden></div></div>
+          </article>
+
+          <article class="panel chart-panel">
+            <div class="panel-head">
+              <div><h3>Token accuracy</h3><div class="panel-sub">next-token top-1</div></div>
+              <div class="chart-controls">
+                <label class="inline">Smooth
+                  <select id="acc-smooth">
+                    <option value="0">raw</option>
+                    <option value="0.85" selected>EMA 0.85</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div class="legend" id="legend-acc"></div>
+            <div class="chart-wrap"><canvas id="chart-acc" data-chart="acc" aria-label="Token accuracy chart" role="img"></canvas><div class="chart-tip" hidden></div></div>
+          </article>
+
+          <article class="panel chart-panel">
+            <div class="panel-head">
+              <div><h3>LR &amp; gradient norm</h3><div class="panel-sub">left: LR · right: grad norm</div></div>
+            </div>
+            <div class="legend" id="legend-lr"></div>
+            <div class="chart-wrap"><canvas id="chart-lr" data-chart="lr" aria-label="Learning rate and gradient norm chart" role="img"></canvas><div class="chart-tip" hidden></div></div>
+          </article>
+
+          <article class="panel chart-panel span-2">
+            <div class="panel-head">
+              <div><h3>GPU telemetry</h3><div class="panel-sub">utilization · VRAM · temperature</div></div>
+              <span class="mono muted small" id="gpu-name">—</span>
+            </div>
+            <div class="legend" id="legend-gpu"></div>
+            <div class="chart-wrap"><canvas id="chart-gpu" data-chart="gpu" aria-label="GPU utilization and memory chart" role="img"></canvas><div class="chart-tip" hidden></div></div>
+          </article>
+        </div>
+
+        <article class="panel log-panel">
+          <div class="panel-head">
+            <div><h3>Console</h3><div class="panel-sub" id="log-sub">train.log</div></div>
+            <div class="chart-controls">
+              <input id="log-filter" class="input small" type="search" placeholder="filter lines" aria-label="Filter log lines" />
+              <label class="inline check"><input type="checkbox" id="log-autoscroll" checked /> autoscroll</label>
+              <button id="log-clear" class="btn ghost small" type="button">Clear view</button>
+              <button id="log-download" class="btn ghost small" type="button">Save</button>
+            </div>
+          </div>
+          <pre id="log-view" class="log-view" aria-live="polite" tabindex="0">Waiting for log output…</pre>
+        </article>
+      </div>
+    </section>
+
+    <!-- NEW RUN -->
+    <section id="view-new" class="view" hidden>
+      <div class="section-head">
+        <h2>New run</h2>
+        <p>One process at a time. Batch size times accumulation sets one step; there is no worker count, because extra workers on one card do not help.</p>
+      </div>
+
+      <section class="panel start-panel">
+        <div class="panel-head">
+          <div><h3>Start</h3><div class="panel-sub">the last settings you used are filled in</div></div>
+        </div>
+        <div class="start-row">
+          <button type="submit" form="run-form" class="btn primary" id="start-run">Start run</button>
+        </div>
+        <p class="hint">The full configuration is below. Start uses whatever is set there.</p>
+      </section>
+
+      <div class="new-grid">
+        <div class="stack">
+          <section class="panel">
+            <div class="panel-head"><div><h3>Model</h3><div class="panel-sub">from exports/</div></div></div>
+            <div id="model-cards" class="model-cards"><div class="skeleton h96"></div><div class="skeleton h96"></div></div>
+            <p class="warn-inline" id="model-warning" hidden></p>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><div><h3>Dataset</h3><div class="panel-sub">downloaded into the dataset folder on the Folders page</div></div></div>
+            <select id="dataset-select" class="input" aria-label="Dataset"></select>
+            <p class="hint" id="dataset-hint">No datasets yet. <a href="#datasets">Search Hugging Face →</a></p>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><div><h3>Preset</h3><div class="panel-sub">starting points</div></div></div>
+            <div class="preset-row" id="preset-buttons">
+              <button type="button" class="preset active" data-preset="smoke"><b>100-step smoke</b><span>4096 ctx · eval every 25</span></button>
+              <button type="button" class="preset" data-preset="standard"><b>1,000 steps</b><span>4096 ctx · eval every 50</span></button>
+              <button type="button" class="preset" data-preset="custom"><b>Custom</b><span>keep my values</span></button>
+            </div>
+          </section>
+        </div>
+
+        <form id="run-form" class="panel form-panel" novalidate>
+          <div class="panel-head">
+            <div><h3>Configuration</h3><div class="panel-sub">writes runs/&lt;id&gt;/config.json</div></div>
+            <span class="badge neutral" id="vram-badge">~— VRAM</span>
+          </div>
+
+          <div class="field-grid">
+            <label class="field span-2">Run name
+              <input class="input" name="name" id="run-name" value="non-moe smoke" autocomplete="off" />
+            </label>
+            <label class="field">Max steps
+              <input class="input mono" name="max_steps" id="max_steps" type="number" min="1" step="1" value="100" />
+            </label>
+            <label class="field">Context length
+              <select class="input mono" name="seq_len" id="seq_len">
+                <option value="512">512</option>
+                <option value="1024">1024</option>
+                <option value="2048">2048</option>
+                <option value="4096" selected>4096</option>
+                <option value="8192" data-warning="8192 is above the measured fit on a 12 GB card; expect an out-of-memory failure">8192 (may not fit)</option>
+              </select>
+              <span class="hint">4096 is the measured fit on this GPU. 8192 is offered but may run out of memory.</span>
+            </label>
+            <label class="field span-2">Training graph
+              <select class="input" name="train_mode" id="train_mode">
+                <option value="fast" selected>Fast — every sidecar except liquid / recurrent</option>
+                <option value="full">Full — all sidecars (very slow at 4096)</option>
+                <option value="core">Core only — dense blocks, bit-exact</option>
+              </select>
+              <span class="hint">Liquid and recurrent step once per token in Python, which makes the CPU the bottleneck. Fast mode skips only those two; every tensor still runs on CUDA.</span>
+            </label>
+            <div class="field span-2 batch-group">
+              <div class="batch-pair">
+                <label class="field">Batch size
+                  <input class="input mono" name="batch_size" id="batch_size" type="number" min="1" max="8" step="1" value="1" />
+                </label>
+                <label class="field">Gradient accumulation
+                  <input class="input mono" name="grad_accum" id="grad_accum" type="number" min="1" max="64" step="1" value="1" />
+                </label>
+              </div>
+              <span class="hint mono" id="effective-batch">effective batch = 1 x 1 = 1 sample per step</span>
+              <span class="hint" id="batch-vram" hidden></span>
+              <span class="hint">More parallel workers on one card do not make it faster. The gain comes from a bigger batch and from accumulation.</span>
+            </div>
+            <label class="field">Data workers
+              <input class="input mono" name="data_workers" id="data_workers" type="number" min="0" max="8" step="1" value="2" />
+              <span class="hint">Loader processes. They only help when the CPU is the bottleneck; the GPU step is unchanged.</span>
+            </label>
+            <label class="field check-field"><input type="checkbox" name="allow_tf32" id="allow_tf32" checked /> TF32 matmuls</label>
+            <label class="field check-field"><input type="checkbox" name="token_cache" id="token_cache" checked /> Read the token cache</label>
+            <label class="field check-field"><input type="checkbox" name="pin_memory" id="pin_memory" checked /> Page-locked batches</label>
+            <label class="field check-field"><input type="checkbox" name="expert_kernel" id="expert_kernel" checked /> Batched expert kernel</label>
+            <div class="field span-2 ram-group">
+              <label class="field">RAM limit
+                <input class="input" name="ram_percent" id="ram_percent" type="range" min="0" max="60" step="1" value="60" />
+              </label>
+              <span class="hint mono" id="ram-label">60% of — GB</span>
+              <span class="hint">0 percent means no limit. The trainer applies this as a hard cap on its own process before it loads the model.</span>
+            </div>
+            <label class="field">Learning rate
+              <input class="input mono" name="lr" id="lr" type="number" step="any" min="0.000001" value="0.0002" />
+            </label>
+            <label class="field">LoRA rank
+              <input class="input mono" name="lora_r" id="lora_r" type="number" min="1" max="256" value="16" />
+            </label>
+            <label class="field">LoRA alpha
+              <input class="input mono" name="lora_alpha" id="lora_alpha" type="number" min="1" value="32" />
+            </label>
+            <label class="field">LoRA dropout
+              <input class="input mono" name="lora_dropout" id="lora_dropout" type="number" min="0" max="0.9" step="0.01" value="0.05" />
+            </label>
+            <label class="field span-2">Resume from checkpoint (optional)
+              <input class="input mono" name="resume_from" id="resume_from" placeholder="step_0000025 or a path under runs/&lt;id&gt;/checkpoints" autocomplete="off" />
+              <span class="hint">Leave empty to start from the base export. The trainer accepts a step number or a checkpoint path.</span>
+            </label>
+            <label class="field">Warmup steps
+              <input class="input mono" name="warmup_steps" id="warmup_steps" type="number" min="0" value="5" />
+            </label>
+            <label class="field">Eval every
+              <input class="input mono" name="eval_steps" id="eval_steps" type="number" min="1" value="25" />
+            </label>
+            <label class="field">Save every
+              <input class="input mono" name="save_steps" id="save_steps" type="number" min="1" value="25" />
+            </label>
+            <label class="field">Seed
+              <input class="input mono" name="seed" id="seed" type="number" value="3407" />
+            </label>
+            <label class="field">LR schedule
+              <select class="input" name="lr_scheduler" id="lr_scheduler">
+                <option value="linear" selected>linear</option>
+                <option value="cosine">cosine</option>
+                <option value="constant">constant</option>
+              </select>
+            </label>
+          </div>
+
+          <p class="warn-inline" id="ctx-warning" hidden>4096 fits this card in fast mode (~5.6 GB measured, about 4.3 s per optimizer step). Full mode is launch-bound by the token-by-token sidecars and can take minutes per step; use 512 for a full-graph pass.</p>
+          <p class="hint" id="budget-hint">Choose a dataset to estimate how many passes over it these steps will make.</p>
+          <p class="warn-inline" id="epoch-warning" hidden></p>
+
+          <details class="advanced" id="advanced">
+            <summary>Advanced</summary>
+            <div class="field-grid">
+              <label class="field">Weight decay
+                <input class="input mono" name="weight_decay" id="weight_decay" type="number" step="0.001" min="0" value="0.01" />
+              </label>
+              <label class="field">Max grad norm
+                <input class="input mono" name="max_grad_norm" id="max_grad_norm" type="number" step="0.1" min="0" value="1" />
+              </label>
+              <label class="field check-field"><input type="checkbox" name="packing" id="packing" checked /> Pack sequences</label>
+              <label class="field check-field"><input type="checkbox" name="load_in_4bit" id="load_in_4bit" checked /> Load in 4-bit</label>
+              <label class="field check-field"><input type="checkbox" name="gradient_checkpointing" id="gradient_checkpointing" checked /> Gradient checkpointing</label>
+            </div>
+            <p class="hint">Packing concatenates documents to fill the context. Turn it off for chat data if you need strict turn boundaries.</p>
+          </details>
+
+          <div class="form-foot">
+            <div class="estimate mono" id="est-detail">—</div>
+          </div>
+          <p class="form-error" id="form-error" role="alert" hidden></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- DATASETS -->
+    <section id="view-datasets" class="view" hidden>
+      <div class="section-head">
+        <h2>Datasets</h2>
+        <p>Search the Hub, inspect splits, download a bounded slice or the full corpus. Files land in the dataset folder on the Folders page.</p>
+      </div>
+
+      <div class="ds-layout">
+        <section class="panel ds-search-panel">
+          <form id="ds-search-form" class="search-row">
+            <input id="ds-search" class="input" type="search" placeholder="Search datasets, e.g. fineweb-edu" aria-label="Search Hugging Face datasets" />
+            <button class="btn primary" type="submit">Search</button>
+          </form>
+          <div class="quick-row">
+            <button class="chip-btn" data-q="TinyStories">TinyStories</button>
+            <button class="chip-btn" data-q="fineweb-edu">FineWeb-Edu</button>
+            <button class="chip-btn" data-q="allenai/c4">C4</button>
+            <button class="chip-btn" data-q="smoltalk">SmolTalk</button>
+            <button class="chip-btn" data-q="ultrachat">UltraChat</button>
+          </div>
+          <div id="ds-results" class="result-list"><div class="empty small">Search the Hub or pick a shortcut.</div></div>
+        </section>
+
+        <section class="panel ds-detail-panel">
+          <div id="ds-detail" class="empty small">Select a dataset to inspect its configs, splits and preview.</div>
+        </section>
+      </div>
+
+      <section class="panel" id="ds-import-panel">
+        <div class="panel-head"><div><h3>Import a folder</h3><div class="panel-sub">a folder you already have, read where it is</div></div></div>
+        <form id="ds-import-form" class="search-row">
+          <select id="ds-import-drive" class="input" aria-label="Drives on this machine"></select>
+          <input id="ds-import-path" class="input mono" placeholder="E:\Datasets\MyFolder" aria-label="Folder path" />
+          <button class="btn ghost" type="button" id="ds-import-scan">Scan</button>
+          <button class="btn primary" type="submit" id="ds-import-submit" disabled>Import</button>
+        </form>
+        <p class="hint">Type or paste the full path of a folder with .parquet, .jsonl, .json or .csv files, then Scan. The site reads the folder where it is: nothing is copied or moved, and a run can use it at once.</p>
+        <div id="ds-import-result"><div class="empty small">Scan a folder to see what it holds.</div></div>
+      </section>
+
+      <div class="two-col">
+        <section class="panel">
+          <div class="panel-head"><div><h3>Installed</h3><div class="panel-sub">ready for training</div></div><button class="btn ghost small" id="ds-refresh-installed" type="button">Refresh</button></div>
+          <div id="ds-installed"><div class="empty small">No local datasets yet.</div></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><h3>Downloads</h3><div class="panel-sub">streaming · parquet shards</div></div></div>
+          <div id="ds-jobs"><div class="empty small">No active downloads.</div></div>
+        </section>
+      </div>
+
+      <section class="panel" id="ds-folders-panel">
+        <div class="panel-head"><div><h3>Folders</h3><div class="panel-sub">where the big files live · one setting each, no restart</div></div><button class="btn ghost small" id="ds-folders-refresh" type="button">Refresh</button></div>
+        <div id="ds-folders"><div class="empty small">Loading folders…</div></div>
+      </section>
+
+      <section class="panel danger-zone">
+        <div>
+          <h3>Download the recommended five</h3>
+          <p class="hint">TinyStories 7.6 GB · FineWeb-Edu 10BT 28.5 GB · SmolTalk 4.2 GB · UltraChat 1.6 GB · C4 en 305 GB. Full mode is about 347 GB and can take days.</p>
+        </div>
+        <div class="danger-actions">
+          <button class="btn" id="download-all-slice" type="button">Slice 100k each</button>
+          <button class="btn danger" id="download-all-full" type="button">Download all (~347 GB)</button>
+        </div>
+      </section>
+    </section>
+
+    <!-- RUNS -->
+    <section id="view-runs" class="view" hidden>
+      <div class="section-head">
+        <h2>Runs</h2>
+        <p>Every run keeps its config, metrics, console log and adapter checkpoints.</p>
+      </div>
+
+      <section class="panel">
+        <div class="table-toolbar">
+          <input id="runs-filter" class="input small" type="search" placeholder="Filter runs" aria-label="Filter runs" />
+          <div class="toolbar-right">
+            <button id="runs-compare" class="btn small" type="button" disabled>Compare selected (0)</button>
+            <button id="runs-refresh" class="btn ghost small" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="runs-table">
+            <thead>
+              <tr>
+                <th class="w-check"></th>
+                <th data-sort="name">Run</th>
+                <th data-sort="model">Model</th>
+                <th data-sort="dataset">Dataset</th>
+                <th data-sort="state">State</th>
+                <th data-sort="step" class="num">Step</th>
+                <th data-sort="loss" class="num">Loss</th>
+                <th data-sort="eval_loss" class="num">Eval</th>
+                <th data-sort="token_acc" class="num">Acc</th>
+                <th data-sort="created_at">Created</th>
+              </tr>
+            </thead>
+            <tbody id="runs-body"><tr><td colspan="10"><div class="empty small">No runs yet.</div></td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="compare-panel" hidden>
+        <div class="panel-head">
+          <div><h3>Compare</h3><div class="panel-sub">train loss overlay</div></div>
+          <button class="btn ghost small" id="compare-close" type="button">Close</button>
+        </div>
+        <div class="legend" id="legend-compare"></div>
+        <div class="chart-wrap tall"><canvas id="chart-compare" data-chart="compare" aria-label="Run comparison chart" role="img"></canvas><div class="chart-tip" hidden></div></div>
+        <div id="compare-table"></div>
+      </section>
+    </section>
+
+    <!-- EXPORT -->
+    <section id="view-export" class="view" hidden>
+      <div class="section-head">
+        <h2>Export</h2>
+        <p>Merge the adapter back into the base, or convert the dense core to GGUF for llama.cpp / Ollama / LM Studio.</p>
+      </div>
+
+      <div class="notice">
+        <b>Test the merged export, not the base.</b> The 1.785B base folders in <code>../exports</code> are random initialization (the 154M development checkpoints are also untrained), and the normal serving command loads them without an adapter. After a merged export finishes, serve that folder explicitly:<br />
+        <code>python -m bubba.serving --model TrainWebsite/exports/&lt;run_id&gt;/merged</code>
+      </div>
+
+      <div class="export-grid">
+        <form id="export-form" class="panel">
+          <div class="field-grid">
+            <label class="field span-2">Run
+              <select class="input" id="export-run"></select>
+            </label>
+            <label class="field span-2">Checkpoint
+              <select class="input" id="export-checkpoint"></select>
+            </label>
+            <label class="field span-2">Format
+              <select class="input" id="export-kind">
+                <option value="merged">Merged HF (full model, sidecars intact)</option>
+                <option value="gguf">GGUF (dense core only)</option>
+              </select>
+            </label>
+            <label class="field span-2" id="quant-field" hidden>GGUF quantization
+              <select class="input" id="export-quant">
+                <option value="q4_k_m" selected>Q4_K_M</option>
+                <option value="q5_k_m">Q5_K_M</option>
+                <option value="q8_0">Q8_0</option>
+                <option value="bf16">BF16</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="notice" id="gguf-notice" hidden>
+            <b>GGUF is core-only.</b> The 36 dense blocks are remapped to the Llama layout. Sidecars, the gated bus, MoE and LatentMoE are not representable in llama.cpp's Bubba-less runtime and are dropped. Use Merged HF for the faithful full model.
+          </div>
+
+          <div class="form-foot">
+            <div class="estimate mono" id="export-hint">Choose a run with a checkpoint.</div>
+            <button class="btn primary" id="export-start" type="submit" disabled>Start export</button>
+          </div>
+        </form>
+
+        <section class="panel">
+          <div class="panel-head"><div><h3>Export status</h3><div class="panel-sub" id="export-state">idle</div></div></div>
+          <div id="export-files" class="file-list"><div class="empty small">No export yet.</div></div>
+          <div class="hint" id="export-quant-line" hidden></div>
+          <div class="serve-block" id="serve-block" hidden>
+            <h4 class="mini-head">Serve this export</h4>
+            <div class="serve-row">
+              <code class="mono" id="serve-command">—</code>
+              <button class="btn ghost small" id="serve-copy" type="button">Copy</button>
+            </div>
+            <div class="hint" id="serve-hint"></div>
+          </div>
+          <h4 class="mini-head">Log</h4>
+          <pre id="export-log" class="log-view short">—</pre>
+        </section>
+      </div>
+    </section>
+
+    <!-- DOCTOR -->
+    <section id="view-doctor" class="view" hidden>
+      <div class="section-head">
+        <h2>Doctor</h2>
+        <p>Proves the non-Unsloth path on this machine: CUDA, bitsandbytes, 4-bit load, LoRA grads and checkpointed forward/backward at each context.</p>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div><h3>Feasibility report</h3><div class="panel-sub" id="doctor-time">not run</div></div>
+          <button class="btn primary" id="doctor-run" type="button">Run doctor</button>
+        </div>
+        <div id="doctor-report"><div class="empty small">No report yet. The doctor loads the non-MoE export, attaches LoRA and runs one backward pass at progressively longer contexts.</div></div>
+      </section>
+    </section>
+
+    <!-- SERVER -->
+    <section id="view-server" class="view" hidden>
+      <div class="section-head">
+        <h2>Start server</h2>
+        <p>Runs one inference server on this machine. Any OpenAI-compatible app can then talk to it. One model at a time: starting another stops the first.</p>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div><h3>Model and port</h3><div class="panel-sub">A model folder holds <code>config.json</code> and <code>model.safetensors</code>.</div></div>
+          <span id="srv-pill" class="pill"><i class="dot"></i><span id="srv-pill-text">stopped</span></span>
+        </div>
+        <form id="srv-form" class="srv-form" novalidate>
+          <div class="field">
+            <label class="field-label" for="srv-model">Model folder</label>
+            <select id="srv-model" class="input" aria-describedby="srv-model-hint"></select>
+            <div class="hint" id="srv-model-hint">Loading model folders…</div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="srv-engine">Engine</label>
+            <select id="srv-engine" class="input" aria-describedby="srv-engine-hint">
+              <option value="pytorch">PyTorch (default)</option>
+              <option value="llamacpp">llama.cpp (GGUF)</option>
+            </select>
+            <div class="hint" id="srv-engine-hint">PyTorch is the engine this page has always used. llama.cpp runs a converted GGUF through <code>llama-server</code>, and the HF folder still names the model.</div>
+            <div class="form-error" id="srv-engine-error" hidden></div>
+          </div>
+          <div class="field srv-limit-field" id="srv-gguf-field" hidden>
+            <label class="field-label" for="srv-gguf">GGUF file</label>
+            <div class="srv-limit">
+              <input id="srv-gguf" class="input mono srv-gguf-input" type="text" placeholder="bubba-7b-a1b-Q6_K-2026-12-12.gguf (the GGUF folder on Settings)" autocomplete="off" aria-describedby="srv-gguf-state" />
+              <button class="btn ghost small" id="srv-gguf-use" type="button">Use this file</button>
+            </div>
+            <div class="hint mono" id="srv-gguf-state">No GGUF chosen yet.</div>
+            <div class="notice" id="srv-gguf-stale" hidden>
+              <span id="srv-gguf-stale-text">The GGUF is older than the weights.</span>
+              <button class="btn small" id="srv-gguf-export" type="button">Export GGUF now</button>
+            </div>
+            <div class="hint" id="srv-gguf-export-state"></div>
+            <div class="form-error" id="srv-gguf-error" hidden></div>
+          </div>
+          <div class="field srv-limit-field">
+            <label class="field-label" for="srv-limit-num">Context limit</label>
+            <div class="srv-limit">
+              <input id="srv-limit" class="srv-range" type="range" min="0" max="8" step="1" value="3" aria-label="Context limit steps" aria-describedby="srv-limit-hint" />
+              <input id="srv-limit-num" class="input srv-limit-num" type="number" min="1" max="262144" step="1" value="4096" inputmode="numeric" aria-describedby="srv-limit-hint" />
+              <span class="srv-limit-unit">tokens</span>
+            </div>
+            <div class="srv-cache" role="radiogroup" aria-label="Cache size">
+              <span class="srv-cache-label">CACHE</span>
+              <label class="srv-cache-opt"><input type="radio" name="srv-cache" value="bf16" checked /> Normal (bf16)</label>
+              <label class="srv-cache-opt"><input type="radio" name="srv-cache" value="fp8" /> Half size (fp8)</label>
+            </div>
+            <div class="hint" id="srv-cache-hint">Normal stores K and V at full width and is exact. Half size uses 8 bits: about half the memory and slightly less exact.</div>
+            <div class="hint" id="srv-limit-hint">The model's window is 256k (262,144 tokens), so 1M is not offered.</div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="srv-port">Port</label>
+            <input id="srv-port" class="input" type="number" min="1024" max="65535" step="1" value="8000" inputmode="numeric" />
+            <div class="hint">Default 8000. Clients use <code>http://127.0.0.1:&lt;port&gt;/v1</code>.</div>
+          </div>
+          <div class="field">
+            <label class="check-field" for="srv-jspace"><input id="srv-jspace" type="checkbox" checked /> J-Space readout</label>
+            <div class="hint">Adds <code>--jspace</code>: each chat answer then carries a readout. Needs the memory store.</div>
+          </div>
+          <div class="form-foot">
+            <div class="estimate mono" id="srv-hint">Checking the server…</div>
+            <div class="notice" id="srv-stale" hidden>
+              <span id="srv-stale-text">The weights changed after this server started.</span>
+              <button class="btn small" id="srv-restart" type="button">Restart with the new weights</button>
+            </div>
+            <div class="row-actions">
+              <button class="btn ghost" id="srv-stop" type="button" disabled>Stop server</button>
+              <button class="btn primary" id="srv-start" type="submit">Start server</button>
+            </div>
+          </div>
+          <div class="form-error" id="srv-error" hidden></div>
+        </form>
+        <p class="hint">No API key: this server listens on 127.0.0.1 only.</p>
+      </section>
+
+      <section class="panel" id="srv-bench-panel">
+        <div class="panel-head">
+          <div><h3>Benchmark (EvalScope)</h3><div class="panel-sub">before and after training · read only</div></div>
+          <button class="btn ghost small" id="srv-bench-refresh" type="button">Refresh</button>
+        </div>
+        <div id="srv-bench-list"><div class="empty small">Loading benchmark reports…</div></div>
+        <p class="hint">Run <code>python scripts/evalscope_bench.py --stage before</code> before training, and <code>--stage after</code> after it. Then <code>--compare</code> puts the two side by side. The reports sit in the EvalScope folder on the Folders page. This panel only reads them; it never starts a benchmark.</p>
+      </section>
+
+      <section class="panel" id="srv-fixed-panel">
+        <div class="panel-head">
+          <div><h3>Fixed eval</h3><div class="panel-sub">held-out items · score with its noise band · read only</div></div>
+          <button class="btn ghost small" id="srv-fixed-refresh" type="button">Refresh</button>
+        </div>
+        <div id="srv-fixed-list"><div class="empty small">Loading fixed-eval reports…</div></div>
+        <p class="hint">Run <code>python scripts/bench_all.py --stage before</code> before training and <code>--stage after</code> after it. <code>--compare</code> shows the old score, the new score, the change and the noise band. A move smaller than the band is not a move. This panel only reads the reports; it never starts a run.</p>
+      </section>
+
+      <section class="panel" id="srv-cost-panel">
+        <div class="panel-head">
+          <div><h3>What this limit costs</h3><div class="panel-sub" id="srv-cost-sub">at 100,000 tokens</div></div>
+          <span class="pill" id="srv-verdict-pill"><i class="dot"></i><span id="srv-verdict">—</span></span>
+        </div>
+        <div class="srv-cost-grid">
+          <div class="srv-cell"><div class="srv-k">WEIGHTS AND SIDECARS</div><div class="srv-v mono" id="srv-cost-weights">—</div></div>
+          <div class="srv-cell"><div class="srv-k">CACHE AT THE LIMIT</div><div class="srv-v mono" id="srv-cost-cache">—</div></div>
+          <div class="srv-cell"><div class="srv-k">ATTENTION WORKING SET</div><div class="srv-v mono" id="srv-cost-attn">—</div></div>
+          <div class="srv-cell"><div class="srv-k">ACTIVATIONS AT THE LIMIT</div><div class="srv-v mono" id="srv-cost-actv">—</div></div>
+          <div class="srv-cell"><div class="srv-k">LOGITS AT THE LIMIT</div><div class="srv-v mono" id="srv-cost-logits">—</div></div>
+          <div class="srv-cell"><div class="srv-k">RUNTIME RESERVE</div><div class="srv-v mono" id="srv-cost-reserve">—</div></div>
+          <div class="srv-cell"><div class="srv-k">TOTAL</div><div class="srv-v mono" id="srv-cost-total">—</div></div>
+          <div class="srv-cell"><div class="srv-k">HEADROOM ON THE CARD</div><div class="srv-v mono" id="srv-cost-headroom">—</div></div>
+        </div>
+        <p class="srv-verdict-text" id="srv-verdict-text">Choose a model to see the estimate.</p>
+        <p class="hint" id="srv-cost-covers"></p>
+        <p class="hint" id="srv-cost-grows"></p>
+        <p class="hint" id="srv-cost-caveat"></p>
+        <p class="hint" id="srv-cost-logits-note"></p>
+        <details class="srv-how">
+          <summary>How this is counted</summary>
+          <div class="srv-how-body">
+            <p class="mono" id="srv-cost-formula">—</p>
+            <p class="hint" id="srv-cost-how"></p>
+          </div>
+        </details>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div><h3>Models</h3><div class="panel-sub">Local models in this project, with the tokens each one has seen.</div></div>
+        </div>
+        <div class="srv-goal">
+          <label class="field-label" for="srv-goal">Token goal</label>
+          <input id="srv-goal" class="input srv-goal-input" type="number" min="0" step="1000000000" value="0" inputmode="numeric" aria-describedby="srv-goal-hint" />
+          <button class="btn ghost small" id="srv-goal-save" type="button">Save goal</button>
+          <span class="hint" id="srv-goal-hint">0 means no goal. Every percent on every page uses this number.</span>
+        </div>
+        <div class="srv-models" id="srv-models"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div><h3>Status</h3><div class="panel-sub" id="srv-status-sub">not checked yet</div></div>
+          <button class="btn ghost small" id="srv-refresh" type="button">Refresh</button>
+        </div>
+        <div class="srv-grid">
+          <div class="srv-cell"><div class="srv-k">STATE</div><div class="srv-v mono" id="srv-state">—</div></div>
+          <div class="srv-cell"><div class="srv-k">MODEL</div><div class="srv-v mono" id="srv-model-live">—</div></div>
+          <div class="srv-cell"><div class="srv-k">PORT</div><div class="srv-v mono" id="srv-port-live">—</div></div>
+          <div class="srv-cell"><div class="srv-k">UP FOR</div><div class="srv-v mono" id="srv-uptime">—</div></div>
+          <div class="srv-cell"><div class="srv-k">KV CACHE</div><div class="srv-v mono" id="srv-kv">—</div></div>
+          <div class="srv-cell"><div class="srv-k">DEVICE</div><div class="srv-v mono" id="srv-device">—</div></div>
+          <div class="srv-cell"><div class="srv-k">ENGINE</div><div class="srv-v mono" id="srv-engine-live">—</div></div>
+          <div class="srv-cell"><div class="srv-k">VRAM IN USE</div><div class="srv-v mono" id="srv-vram-live">—</div></div>
+        </div>
+        <div class="notice" id="srv-starting" hidden>The model is loading. <code>/health</code> answers when it is ready; this usually takes under a minute.</div>
+        <div class="warn-inline" id="srv-failed" hidden></div>
+        <div class="hint" id="srv-kv-reason"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><h3>Connection</h3><div class="panel-sub">Copy these into any app that speaks the OpenAI API.</div></div></div>
+        <div class="srv-snip">
+          <div class="srv-snip-head"><span class="mini-head">Base URL</span><button class="btn ghost small" type="button" data-copy="srv-base-url">Copy</button></div>
+          <pre class="srv-pre" id="srv-base-url">—</pre>
+        </div>
+        <div class="srv-snip">
+          <div class="srv-snip-head"><span class="mini-head">Model name</span><button class="btn ghost small" type="button" data-copy="srv-model-name">Copy</button></div>
+          <pre class="srv-pre" id="srv-model-name">—</pre>
+        </div>
+        <div class="srv-snip">
+          <div class="srv-snip-head"><span class="mini-head">curl</span><button class="btn ghost small" type="button" data-copy="srv-curl">Copy</button></div>
+          <pre class="srv-pre" id="srv-curl">—</pre>
+        </div>
+        <div class="srv-snip">
+          <div class="srv-snip-head"><span class="mini-head">Python</span><button class="btn ghost small" type="button" data-copy="srv-python">Copy</button></div>
+          <pre class="srv-pre" id="srv-python">—</pre>
+        </div>
+        <div class="srv-snip">
+          <div class="srv-snip-head"><span class="mini-head">Client setting</span><button class="btn ghost small" type="button" data-copy="srv-client">Copy</button></div>
+          <pre class="srv-pre" id="srv-client">—</pre>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div><h3>Server log</h3><div class="panel-sub" id="srv-log-sub">not started yet</div></div>
+          <button class="btn ghost small" id="srv-log-refresh" type="button">Refresh log</button>
+        </div>
+        <pre id="srv-log" class="log-view short">—</pre>
+      </section>
+    </section>
+
+    <!-- CHAT -->
+    <section id="view-chat" class="view cw" hidden>
+      <header class="cw-head">
+        <button class="cw-icon-btn" id="cw-side-toggle" type="button" aria-label="Show conversations" aria-expanded="false" aria-controls="cw-side">☰</button>
+        <div class="cw-head-main">
+          <h2 id="chat-title">New chat</h2>
+          <div class="cw-sub" id="chat-server-sub">checking the server…</div>
+        </div>
+        <div class="cw-head-actions">
+          <div class="cw-model">
+            <button class="cw-btn cw-model-btn" id="cw-model-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="cw-model-menu" aria-label="Choose a model">
+              <span id="cw-model-name">No model</span><span class="cw-model-caret" aria-hidden="true">▾</span>
+            </button>
+            <div class="cw-model-menu" id="cw-model-menu" role="listbox" aria-label="Models" hidden></div>
+          </div>
+          <button class="cw-btn" id="chat-rename" type="button" disabled>Rename</button>
+          <button class="cw-btn" id="chat-delete" type="button" disabled>Delete</button>
+          <button class="cw-btn" id="chat-settings-toggle" type="button" aria-expanded="false" aria-controls="chat-settings">Settings</button>
+          <button class="cw-btn" id="cw-project-toggle" type="button" aria-expanded="false" aria-controls="cw-project">Project</button>
+          <button class="cw-btn cw-theme-btn" id="cw-theme" type="button" aria-label="Switch between light and dark">Dark</button>
+        </div>
+      </header>
+
+      <p class="cw-stale" id="chat-stale" hidden>
+        <span id="chat-stale-text"></span>
+        <a href="#server">Open the Server page to restart it</a>
+      </p>
+
+      <section id="chat-noserver" class="empty-state" hidden>
+        <div class="empty-kicker">NO SERVER</div>
+        <h3>No inference server is running</h3>
+        <p>This page does not start one. Open the Server page, choose a model folder and press Start server, then come back.</p>
+        <a class="btn primary" href="#server">Go to Server</a>
+      </section>
+
+      <div class="cw-body" id="chat-layout" hidden>
+        <aside class="cw-side" id="cw-side" aria-label="Conversations">
+          <button class="cw-new" id="chat-new" type="button"><span aria-hidden="true">＋</span> New chat</button>
+          <div class="cw-side-label" id="chat-count">No chats yet</div>
+          <nav class="cw-list" id="chat-list" aria-label="Saved conversations"></nav>
+        </aside>
+
+        <div class="cw-main">
+          <div class="cw-scroll" id="chat-transcript" role="log" aria-live="polite" aria-label="Conversation"></div>
+
+          <div class="form-error" id="chat-error" role="alert" hidden></div>
+
+          <form id="chat-form" class="cw-composer" novalidate>
+            <div class="cw-composer-box">
+              <textarea id="chat-input" class="cw-input" rows="1" placeholder="Message the model" maxlength="20000" aria-label="Message"></textarea>
+              <button class="cw-stop" id="chat-stop" type="button" hidden>Stop</button>
+              <button class="cw-send" id="chat-send" type="submit" aria-label="Send message">↑</button>
+            </div>
+            <div class="cw-composer-foot">
+              <span id="chat-composer-hint">Enter sends · Shift+Enter adds a line</span>
+              <span id="chat-sub">no messages yet</span>
+            </div>
+          </form>
+
+          <div class="cw-drawer" id="chat-settings" hidden role="dialog" aria-modal="false" aria-labelledby="chat-settings-title">
+            <div class="cw-drawer-head">
+              <h3 id="chat-settings-title">Settings</h3>
+              <button class="cw-icon-btn" id="cw-settings-close" type="button" aria-label="Close settings">✕</button>
+            </div>
+            <div class="cw-field">
+              <label for="chat-system">System prompt</label>
+              <textarea id="chat-system" rows="3" placeholder="Optional. Sent as the first message of every request." maxlength="8000"></textarea>
+            </div>
+            <div class="cw-settings-row">
+              <div class="cw-field">
+                <label for="chat-temp">Temperature</label>
+                <input id="chat-temp" type="number" min="0" max="2" step="0.1" value="0.7" />
+                <div class="cw-hint">0 is steady, 1 is varied.</div>
+              </div>
+              <div class="cw-field">
+                <label for="chat-max">Max tokens</label>
+                <input id="chat-max" type="number" min="1" max="262144" step="1" value="1024" />
+                <div class="cw-hint">Context is the prompt plus the answer; max tokens is only the answer.</div>
+              </div>
+            </div>
+            <label class="cw-check" for="chat-mem"><input id="chat-mem" type="checkbox" checked /> Use memory</label>
+            <div class="cw-hint" id="chat-mem-hint">Sends <code>use_memory: true</code> and writes each turn back to memory and the graph.</div>
+            <label class="cw-check" for="chat-tools"><input id="chat-tools" type="checkbox" /> Send a demo tool</label>
+            <div class="cw-hint">Sends one <code>get_weather</code> tool with the request. A call the model makes is shown under the answer. PyTorch engine only.</div>
+            <div class="cw-hint">Each answer has a J-Space panel. A readout exists only when the server was started with <code>--jspace</code>.</div>
+            <div class="cw-hint">Chats are saved under <code>data/chat/</code>. No API key: this page talks to the local server through the console.</div>
+          </div>
+        </div>
+
+        <aside class="cw-project" id="cw-project" hidden aria-label="Project">
+          <div class="cw-project-head">
+            <h3>Project</h3>
+            <button class="cw-icon-btn" id="cw-project-close" type="button" aria-label="Close project panel">✕</button>
+          </div>
+          <div class="cw-project-body" id="cw-project-body"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- CODE -->
+    <section id="view-code" class="view cd" hidden>
+      <header class="cd-bar">
+        <button class="cd-icon cd-only-narrow" id="cd-tree-toggle" type="button" aria-label="Show files" aria-expanded="false" aria-controls="cd-pane-tree">☰</button>
+        <div class="cd-bar-main">
+          <div class="cd-sub" id="cd-sub">No folder picked yet</div>
+        </div>
+        <div class="cd-bar-actions">
+          <button class="cd-btn" id="cd-folder-btn" type="button">Choose folder…</button>
+          <button class="cd-btn cd-theme" id="cd-theme" type="button" aria-label="Switch between light and dark">Dark</button>
+        </div>
+      </header>
+
+      <div class="cd-tabs" id="cd-tabs" role="tablist" aria-label="Panes">
+        <button class="cd-tab is-on" type="button" role="tab" aria-selected="true" data-cd-pane="tree">Files</button>
+        <button class="cd-tab" type="button" role="tab" aria-selected="false" data-cd-pane="main">Editor</button>
+        <button class="cd-tab" type="button" role="tab" aria-selected="false" data-cd-pane="ai">AI</button>
+      </div>
+
+      <div class="cd-body" id="cd-body">
+        <aside class="cd-pane cd-tree is-on" id="cd-pane-tree" aria-label="Files">
+          <div class="cd-pane-head">
+            <span class="cd-k">FILES</span>
+            <button class="cd-icon" id="cd-tree-refresh" type="button" aria-label="Reload the tree">↻</button>
+          </div>
+          <div class="cd-tree-list" id="cd-tree" role="tree" aria-label="Project files"></div>
+          <p class="cd-tree-foot" id="cd-tree-foot">Choose a folder to see its files.</p>
+        </aside>
+
+        <section class="cd-pane cd-main" id="cd-pane-main" aria-label="File">
+          <div class="cd-toolbar">
+            <div class="cd-crumbs">
+              <span class="cd-path" id="cd-path">No file open</span>
+              <span class="cd-dirty" id="cd-dirty" hidden title="Unsaved changes">● unsaved</span>
+            </div>
+            <div class="cd-tools">
+              <button class="cd-btn" id="cd-edit" type="button" disabled>Edit</button>
+              <button class="cd-btn" id="cd-wrap" type="button" aria-pressed="false">Wrap long lines</button>
+              <button class="cd-btn" id="cd-fold" type="button" disabled aria-expanded="false">Fold range…</button>
+              <button class="cd-btn cd-save" id="cd-save" type="button" disabled>Save</button>
+            </div>
+          </div>
+
+          <div class="cd-foldbar" id="cd-foldbar" hidden>
+            <label class="cd-label" for="cd-fold-start">From line</label>
+            <input class="cd-input cd-num" id="cd-fold-start" type="number" min="1" step="1" />
+            <label class="cd-label" for="cd-fold-end">to</label>
+            <input class="cd-input cd-num" id="cd-fold-end" type="number" min="1" step="1" />
+            <button class="cd-btn" id="cd-fold-apply" type="button">Fold</button>
+            <button class="cd-btn" id="cd-fold-clear" type="button">Unfold all</button>
+            <span class="cd-hint" id="cd-fold-hint"></span>
+          </div>
+
+          <div class="cd-viewer" id="cd-viewer" tabindex="0" role="region" aria-label="File text">
+            <div class="cd-rows" id="cd-rows"></div>
+            <p class="cd-empty" id="cd-empty">Choose a file in the tree.</p>
+          </div>
+
+          <div class="cd-editor" id="cd-editor" hidden>
+            <div class="cd-gutter" id="cd-gutter" aria-hidden="true"></div>
+            <textarea id="cd-text" spellcheck="false" wrap="off" aria-label="File text, editable"></textarea>
+          </div>
+
+          <p class="cd-status" id="cd-status" role="status">—</p>
+        </section>
+
+        <aside class="cd-pane cd-ai" id="cd-pane-ai" aria-label="AI">
+          <div class="cd-pane-head">
+            <span class="cd-k">AI</span>
+            <span class="cd-pill" id="cd-ai-model">no model</span>
+          </div>
+          <p class="cd-hint" id="cd-ai-stale" hidden></p>
+          <div class="cd-ai-body">
+            <div class="cd-ai-block">
+              <label class="cd-label" for="cd-ai-ask">Change the open file</label>
+              <textarea class="cd-input" id="cd-ai-ask" rows="3" maxlength="2000" placeholder="e.g. Add a --verbose flag and a test for it."></textarea>
+              <div class="cd-ai-row">
+                <button class="cd-btn primary" id="cd-ai-propose" type="button" disabled>Propose edit</button>
+                <span class="cd-hint" id="cd-ai-hint">The model reads the open file and answers with a whole new file. Nothing is written.</span>
+              </div>
+            </div>
+
+            <div class="cd-diff" id="cd-ai-diff" hidden>
+              <div class="cd-diff-head">
+                <span id="cd-ai-diff-sub">Proposal</span>
+                <button class="cd-icon" id="cd-ai-diff-close" type="button" aria-label="Close the proposal">✕</button>
+              </div>
+              <div class="cd-diff-body" id="cd-ai-diff-body"></div>
+              <div class="cd-ai-row">
+                <button class="cd-btn primary" id="cd-ai-apply" type="button">Apply edit</button>
+                <button class="cd-btn" id="cd-ai-discard" type="button">Discard</button>
+              </div>
+              <p class="cd-hint" id="cd-ai-apply-hint">Apply writes the file to disk and adds a row to the change log.</p>
+            </div>
+
+            <p class="cd-error" id="cd-ai-error" role="alert" hidden></p>
+
+            <details class="cd-ai-task" id="cd-ai-task">
+              <summary>Agent task on this folder</summary>
+              <div class="cd-ai-task-body">
+                <p class="cd-hint">The older path, kept: the model lists, reads, writes and runs checks step by step. A command asks first, and a write is shown as a diff.</p>
+                <label class="cd-label" for="cd-task-goal">What should the task do?</label>
+                <textarea class="cd-input" id="cd-task-goal" rows="3" maxlength="2000" placeholder="e.g. Make scripts/check.py print a summary line."></textarea>
+                <div class="cd-ai-row">
+                  <button class="cd-btn primary" id="cd-task-start" type="button">Start task</button>
+                  <button class="cd-btn danger" id="cd-task-stop" type="button" hidden>Stop</button>
+                  <span class="cd-pill" id="cd-task-state" hidden>—</span>
+                </div>
+                <p class="cd-error" id="cd-task-error" role="alert" hidden></p>
+                <div class="cd-task-steps" id="cd-task-steps"></div>
+                <div class="cd-ai-row" id="cd-task-undo-row" hidden>
+                  <button class="cd-btn" id="cd-task-undo" type="button">Undo this task</button>
+                </div>
+                <div id="cd-task-undo-result" hidden></div>
+              </div>
+            </details>
+          </div>
+        </aside>
+      </div>
+
+      <section class="cd-log" id="cd-log-panel" aria-label="Change log">
+        <div class="cd-pane-head">
+          <button class="cd-icon" id="cd-log-toggle" type="button" aria-expanded="true" aria-controls="cd-log" aria-label="Collapse the change log">▾</button>
+          <span class="cd-k">CHANGE LOG</span>
+          <span class="cd-hint" id="cd-log-sub">newest first</span>
+          <button class="cd-btn" id="cd-log-refresh" type="button">Refresh</button>
+        </div>
+        <div class="cd-confirm" id="cd-confirm" hidden role="alertdialog" aria-live="assertive">
+          <span id="cd-confirm-text">Revert writes the earlier text to disk. Do it?</span>
+          <button class="cd-btn danger" id="cd-confirm-yes" type="button">Yes, revert</button>
+          <button class="cd-btn" id="cd-confirm-no" type="button">Cancel</button>
+        </div>
+        <div class="cd-log-list" id="cd-log"></div>
+      </section>
+
+      <div class="cd-picker" id="cd-picker" hidden>
+        <div class="cd-picker-card" role="dialog" aria-modal="true" aria-labelledby="cd-picker-title">
+          <h3 id="cd-picker-title">Choose the project folder</h3>
+          <div class="cd-picker-row">
+            <button class="cd-btn" id="cd-picker-up" type="button">Up</button>
+            <code id="cd-picker-path">—</code>
+          </div>
+          <div class="cd-picker-roots" id="cd-picker-roots"></div>
+          <div class="cd-picker-list" id="cd-picker-entries"></div>
+          <p class="cd-error" id="cd-picker-error" role="alert" hidden></p>
+          <div class="cd-picker-actions">
+            <button class="cd-btn" id="cd-picker-cancel" type="button">Cancel</button>
+            <button class="cd-btn primary" id="cd-picker-use" type="button">Use this folder</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SNAPSHOTS -->
+    <section id="view-snapshots" class="view sn" hidden>
+      <div class="sn-head">
+        <div>
+          <p class="sn-sub">
+            Every run copies the weights it starts from here before it writes
+            anything. A roll back puts one back and keeps the weights it replaced.
+          </p>
+        </div>
+        <button class="sn-btn" id="sn-refresh" type="button">Refresh</button>
+      </div>
+
+      <p class="sn-error" id="sn-error" role="alert" hidden></p>
+
+      <div class="sn-disk" id="sn-disk"></div>
+
+      <div class="sn-card">
+        <div class="sn-card-head">
+          <h3>Snapshots on disk</h3>
+          <span class="sn-count" id="sn-count">—</span>
+        </div>
+        <div class="sn-list" id="sn-list" aria-live="polite"></div>
+      </div>
+
+      <div class="sn-card">
+        <div class="sn-card-head"><h3>Current weights</h3></div>
+        <div class="sn-current" id="sn-current">—</div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>TrainWebsite · local only</span>
+      <span class="muted">No Unsloth · no TRL · no PEFT</span>
+    </footer>
+  </main>
+</div>
+
+<div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close="1"></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title">Confirm</h2>
+    <div id="modal-body" class="modal-body"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="modal-cancel" type="button">Cancel</button>
+      <button class="btn danger" id="modal-confirm" type="button">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<noscript><div class="noscript">TrainWebsite needs JavaScript. The API is local at 127.0.0.1:8765.</div></noscript>
+<script type="module" src="app.js?v=15"></script>
+<script type="module" src="code.js?v=2"></script>
+<script>
+  // The last settings a run used, kept in this browser. app.js owns the form
+  // fields, so this only fills them in before app.js reads them.
+  (function () {
+    const KEY = 'bubba.run.settings.v1';
+    const form = document.getElementById('run-form');
+    if (!form) return;
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(KEY) || 'null');
+      if (saved) {
+        for (const [name, value] of Object.entries(saved)) {
+          const field = form.elements[name];
+          if (!field) continue;
+          if (field.type === 'checkbox') field.checked = Boolean(value);
+          else if (field.value !== undefined) field.value = value;
+        }
+      }
+    } catch (error) {
+      // A corrupt entry must never stop the page.
+    }
+    form.addEventListener('submit', function () {
+      const out = {};
+      for (const field of form.elements) {
+        if (!field.name || field.disabled) continue;
+        out[field.name] = field.type === 'checkbox' ? field.checked : field.value;
+      }
+      try {
+        window.localStorage.setItem(KEY, JSON.stringify(out));
+      } catch (error) {
+        // A full store must never stop a run.
+      }
+    });
+  })();
+
+  // The "More" group: hidden on a phone until asked for, always open on a
+  // desktop, and the current page stays visible even when it is inside.
+  (function () {
+    const button = document.getElementById('nav-more-btn');
+    const group = document.getElementById('nav-more');
+    if (!button || !group) return;
+    const setOpen = (open) => {
+      group.classList.toggle('open', open);
+      button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    button.addEventListener('click', () => setOpen(!group.classList.contains('open')));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && group.classList.contains('open')) {
+        setOpen(false);
+        button.focus();
+      }
+    });
+    document.addEventListener('click', (event) => {
+      if (!group.classList.contains('open')) return;
+      if (group.contains(event.target) || button.contains(event.target)) return;
+      setOpen(false);
+    });
+  })();
+</script>
+</body>
+</html>
