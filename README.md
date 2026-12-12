@@ -72,6 +72,8 @@ The code and the site are here. Weights and GGUFs publish to Hugging Face when t
 
 **If we publish weights:** a merged model is a derivative work. The licence does not name an adapter; the safe reading is to treat an adapter alone as a derivative work too. Any published weights must include a copy of the LFM Open License v1.0, keep the base's copyright, patent, trademark and attribution notices, mark changed files, and include any NOTICE attribution. The licence does not prescribe a specific attribution sentence; a safe wording is: "Bubba 1.7B is a derivative of LFM3-1.7B by Liquid AI, Inc., used under the LFM Open License v1.0."
 
+The release notice is [NOTICE.md](NOTICE.md); the derivative statement is [DERIVATIVE_STATEMENT.md](release/DERIVATIVE_STATEMENT.md).
+
 The card holds 12,288 MiB; 8,192 tokens is the safe sequence and 32,768 does not fit. Measured 2026-12-12, [Hardware Budget](vault/20%20Trainer/Hardware%20Budget.md) (the table).
 
 What is not built: no release adapter or release merge; the Hugging Face download and the rest of the export chain are open; the S2 benchmark is repinned and **8 passed** against the 228-row / 224-active store (2026-12-12); the dashboard (D17) and the eval consumer (D08) are unfinished; there is no vision. The full list: [Release Plan](vault/80%20Release/Release%20Plan.md) (what ships), [Test Run](vault/60%20Testing/Test%20Run%202026-12-12.md) (open tests), [Site Rebuild Results](vault/50%20Website/Site%20Rebuild%20Results%202026-12-12.md) (open defects), [Licence](vault/80%20Release/Licence.md) (the terms).

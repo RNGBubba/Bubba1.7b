@@ -16,12 +16,13 @@ The code is MIT licensed. The LFM Open License v1.0 permits distribution of the 
 
 ## The base
 
-- The base is LFM3-1.7B, under the LFM Open License v1.0. The base folder's cached tree lists `LICENSE` at 10,574 bytes (Git blob `25e731c697c4fe4c52ee654cedf7106a827748d2`); the base download omitted the file, so I read that exact blob.
+- The base is LFM3-1.7B, under the LFM Open License v1.0. The base licence is now at `F:/bubba-cache/lfm3/LICENSE`: 10,574 bytes, Git blob `25e731c697c4fe4c52ee654cedf7106a827748d2`, SHA-256 `4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c`. It matches the base tree; no other base file changed.
 - Section 2 grants the right to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works. Any distribution must meet Section 4.
 - The revenue cap is 10 million US dollars a year. The licence does not settle the exact boundary at $10M: Section 5(a) conditions commercial use on not exceeding the Threshold, while Section 5(b) excludes a Legal Entity that exceeds it. The safest reading is to stay below $10 million.
 - A merged model is a derivative work. The licence does not name adapters; treat an adapter alone as a derivative work too.
 - Any published weights must carry a copy of the LFM Open License v1.0, the base notices, modified-file notices and any NOTICE attribution. The licence does not prescribe an exact attribution sentence; a safe wording is: "Bubba 1.7B is a derivative of LFM3-1.7B by Liquid AI, Inc., used under the LFM Open License v1.0."
 - The repository carries no weight files. They go to Hugging Face when they are ready; a Git repository is the wrong place for multi-gigabyte files.
+- A weight release carries the base `LICENSE`, `NOTICE.md`, `MODEL_CARD.md` and `release/DERIVATIVE_STATEMENT.md`; `scripts/package_weight_release.py` refuses missing files or a changed base licence.
 
 ## The public repository
 

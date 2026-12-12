@@ -10,6 +10,8 @@ The code in this repository is MIT licensed (see `LICENSE`); the weights are not
 
 **If we publish weights:** a merged model is a derivative work. The licence does not name an adapter; the safe reading is to treat an adapter alone as a derivative work too. Any published weights must include a copy of the LFM Open License v1.0, keep the base's copyright, patent, trademark and attribution notices, mark changed files, and include any NOTICE attribution. The licence does not prescribe a specific attribution sentence; a safe wording is: "Bubba 1.7B is a derivative of LFM3-1.7B by Liquid AI, Inc., used under the LFM Open License v1.0."
 
+The release notice is `NOTICE.md`; the derivative statement is `release/DERIVATIVE_STATEMENT.md`.
+
 ## What this is
 
 Bubba is the frozen LFM3-1.7B base, a LoRA adapter that sits beside it, and a local wrapper that adds memory, a graph and a website. The adapter is not trained for release yet, so no merged model exists. The serving path runs the base as a GGUF through llama.cpp.

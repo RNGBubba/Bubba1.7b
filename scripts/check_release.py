@@ -177,6 +177,67 @@ def check_licence(readme: str) -> tuple[list[str], str]:
     return fails, summary
 
 
+def check_notice() -> tuple[list[str], str]:
+    """If a notice or licence copy is in the repo, keep the three texts aligned."""
+    notice_path = ROOT / "NOTICE.md"
+    copies = [
+        path
+        for path in [*ROOT.glob("LICENSE*"), *ROOT.glob("release/LICENSE*"), *ROOT.glob("licences/LICENSE*")]
+        if path.is_file() and path.name not in {"LICENSE", "LICENSE.md"}
+    ]
+    if not notice_path.is_file() and not copies:
+        return [], "no repo licence copy or notice"
+    if not notice_path.is_file():
+        return ["NOTICE.md is missing while a licence copy is in the repo"], "notice missing"
+
+    notice = read_text(notice_path)
+    readme = read_text(ROOT / "README.md")
+    card = read_text(ROOT / "MODEL_CARD.md")
+    fails = []
+
+    if "Copyright (c) Liquid AI, Inc." not in notice:
+        fails.append("NOTICE.md has no base copyright line")
+
+    attribution = re.search(r'^Attribution:\s*"([^"]+)"\s*$', notice, re.M)
+    if not attribution:
+        fails.append("NOTICE.md has no Attribution line")
+    else:
+        sentence = attribution.group(1).strip()
+        for name, text in (("README.md", readme), ("MODEL_CARD.md", card)):
+            if sentence not in text:
+                fails.append(f"{name} does not contain the notice attribution")
+
+    facts = ("LFM Open License v1.0", "10 million US dollars a year", "not open source")
+    for fact in facts:
+        for name, text in (("NOTICE.md", notice), ("README.md", readme), ("MODEL_CARD.md", card)):
+            if fact not in text:
+                fails.append(f"{name} does not state {fact}")
+
+    marker = "Weights and GGUFs publish to Hugging Face"
+
+    def weight_paragraph(text: str) -> str:
+        for part in re.split(r"\n\s*\n", text):
+            if marker in part:
+                return " ".join(part.split())
+        return ""
+
+    readme_weight = weight_paragraph(readme)
+    card_weight = weight_paragraph(card)
+    if not readme_weight:
+        fails.append("README.md has no weight publication paragraph")
+    if not card_weight:
+        fails.append("MODEL_CARD.md has no weight publication paragraph")
+    if readme_weight and card_weight and readme_weight != card_weight:
+        fails.append("README.md and MODEL_CARD.md weight paragraphs differ")
+
+    for copy in copies:
+        if "LFM Open License v1.0" not in read_text(copy):
+            fails.append(f"licence copy does not name the LFM Open License v1.0: {rel(copy)}")
+
+    summary = "NOTICE.md; README and card agree" if not fails else "notice drift"
+    return fails, summary
+
+
 def scan_current(files: list[str]) -> list[str]:
     fails = []
     paths = [ROOT / path for path in files]
@@ -360,6 +421,8 @@ def main() -> int:
     readme = read_text(ROOT / "README.md")
     licence_fails, licence_summary = check_licence(readme)
     checks.append(("licence", licence_fails, licence_summary))
+    notice_fails, notice_summary = check_notice()
+    checks.append(("notice", notice_fails, notice_summary))
     privacy_fails, privacy_summary = check_privacy()
     checks.append(("privacy", privacy_fails, privacy_summary))
     readme_fails, readme_summary, links = check_readme()
