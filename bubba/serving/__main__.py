@@ -5,21 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
+import sys
 import time
 from pathlib import Path
 
 from ..log import configure, get_logger, new_request_id
 from . import names
-from .backend import TransformersBackend
-from .server import (
-    ALLOW_REMOTE_ENV,
-    RemoteBindRefused,
-    ServingConfig,
-    allow_remote_bind,
-    assert_loopback,
-    create_server,
-    serve_forever,
-)
+
+# The PyTorch backend imports torch. It is loaded after the engine check, so
+# ``--engine llamacpp`` runs in the site's venv, which has no torch.
 
 LOG = get_logger("serving.cli")
 
@@ -63,6 +58,82 @@ def _untrained_reason(path: Path) -> str | None:
     return None
 
 
+def _serve_llamacpp(args: argparse.Namespace, requested_len: int | None) -> int:
+    """Start llama-server, then the proxy the site talks to. No torch import."""
+
+    from .llamacpp import AlreadyRunning, LlamaCppApp, LlamaCppConfig, StartupFailed
+
+    if hasattr(signal, "SIGBREAK"):
+        # Windows sends Ctrl+Break as SIGBREAK. Treat it as Ctrl+C so the child
+        # is stopped on either key instead of dying with the parent.
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
+    if args.memory_store:
+        print(
+            "llama.cpp: --memory-store is not read on this path; the site adds memory "
+            "around this server. Start without it.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.jspace:
+        print(
+            "llama.cpp: --jspace needs the Python model's hidden states, so this engine "
+            "cannot capture it. Start the python engine for J-space.",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        engine = LlamaCppConfig.load(args.config, gguf=args.gguf)
+        context = int(requested_len if requested_len is not None else engine.context)
+        warnings = engine.check_context(context)
+    except (OSError, ValueError) as exc:  # ContextRefused is a ValueError
+        print(f"llama.cpp: {exc}", file=sys.stderr)
+        return 2
+    app = LlamaCppApp(engine, context, port=args.port)
+    try:
+        state = app.start()
+    except AlreadyRunning as exc:
+        print(f"llama.cpp: {exc}", file=sys.stderr)
+        return 3
+    except StartupFailed as exc:
+        LOG.error("%s", exc)
+        print(f"llama.cpp: {exc}", file=sys.stderr)
+        return 1
+    for line in warnings:
+        LOG.warning("%s", line)
+        print(f"llama.cpp: warning: {line}", file=sys.stderr)
+    # The exact command goes into this banner, the log and /health.result.
+    print(
+        json.dumps(
+            {
+                "engine": "llamacpp",
+                "model": engine.alias,
+                "model_name": engine.model_name,
+                "gguf": str(engine.gguf),
+                "context": context,
+                "host": engine.host,
+                "port": app.port,
+                "base_url": app.base_url,
+                "chat": True,
+                "training": False,
+                "weights_written": False,
+                "command": " ".join(app.manager.command),
+                "result": state,
+                "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "request_id": new_request_id(),
+            },
+            indent=2,
+        ),
+        flush=True,
+    )
+    try:
+        app.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        app.stop()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Inference-only HTTP server for a Bubba export")
     parser.add_argument(
@@ -70,9 +141,28 @@ def main(argv: list[str] | None = None) -> int:
         default=str(Path("exports") / "bubba-1_785b-256k-non-moe"),
         help="exported checkpoint directory",
     )
+    parser.add_argument(
+        "--engine",
+        choices=("python", "llamacpp"),
+        default="python",
+        help=("python loads the model here; llamacpp starts llama-server from the GGUF "
+              "and forwards the same calls (default: python)"),
+    )
+    parser.add_argument(
+        "--config",
+        default=None,
+        help="engine config for --engine llamacpp (default: configs/serving-llamacpp.json)",
+    )
+    parser.add_argument("--gguf", default=None, help="GGUF file for --engine llamacpp")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--max-model-len", type=int, default=262144)
+    parser.add_argument(
+        "--max-model-len",
+        type=int,
+        default=None,
+        help=("context window; the python engine defaults to 262144, llamacpp to the "
+              "config's context"),
+    )
     parser.add_argument("--default-max-len", type=int, default=32768)
     parser.add_argument(
         "--default-max-tokens",
@@ -121,10 +211,25 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    requested_len = args.max_model_len
+    args.max_model_len = 262144 if requested_len is None else requested_len
     configure(
         level=os.environ.get("BUBBA_LOG_LEVEL", "INFO"),
         path=os.environ.get("BUBBA_LOG_FILE") or None,
     )
+    if args.engine == "llamacpp":
+        return _serve_llamacpp(args, requested_len)
+    from .backend import TransformersBackend
+    from .server import (
+        ALLOW_REMOTE_ENV,
+        RemoteBindRefused,
+        ServingConfig,
+        allow_remote_bind,
+        assert_loopback,
+        create_server,
+        serve_forever,
+    )
+
     if args.max_concurrency < 1:
         parser.error("--max-concurrency must be at least 1")
     # AI-12 / FS-12: fail before the model loads, so a typo costs nothing.

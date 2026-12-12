@@ -1,0 +1,30 @@
+{
+  "note": "The llama.cpp serving engine. bubba/serving/llamacpp.py builds the command from every flag and limit below; nothing in the code hard-codes one. The exe, the GGUF and the template are the only machine paths. Temp, logs and state go under E:/BubbaAIv2/.cache/llamacpp by code.",
+  "engine": "llamacpp",
+  "exe": "E:/BubbaAI/tools/llama-b13132-cuda12/llama-server.exe",
+  "gguf": "F:/bubba-cache/lfm3/LFM3-1.7B-F16.gguf",
+  "chat_template_file": "F:/bubba-cache/lfm3/chat_template.jinja",
+  "alias": "lfm3",
+  "model_name": "LFM3 1.7B",
+  "host": "127.0.0.1",
+  "port": 8090,
+  "context": 8192,
+  "min_context": 4096,
+  "max_context": 262144,
+  "warn_above": 32768,
+  "n_gpu_layers": 999,
+  "cache_type_k": "q8_0",
+  "cache_type_v": "q8_0",
+  "flash_attn": "on",
+  "slots": 1,
+  "cache_idle_slots": true,
+  "jinja": true,
+  "chat_template_kwargs": {
+    "enable_thinking": false
+  },
+  "tool_call_parser": null,
+  "seed": 42,
+  "extra_args": [],
+  "startup_timeout_s": 900,
+  "request_timeout_s": 3600
+}

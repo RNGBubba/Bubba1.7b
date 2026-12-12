@@ -36,6 +36,8 @@ The bind is loopback only. `BUBBA_SERVING_ALLOW_REMOTE=1` lifts that, and it is 
 
 The site picks the engine in `TrainWebsite/data/serving.json`. The engine is chosen before a start and never swapped under a live answer.
 
+The llama.cpp path runs `llama-server` as a child, keeps its flags in `configs/serving-llamacpp.json`, and puts a loopback proxy in front so the site's chat call, its stream frames and its `timings` do not change. One server at a time, and the exact command is in `result` of `/health`. What it is, what it measured and what the site still has to do: [[The llama.cpp Serving Path]].
+
 ## The cache is off on purpose
 
 Every decode step re-reads the prefix. That is not a missing feature: the base's own key/value cache repeats one token after the first (` Paris#######################`), so serving never uses it. `allow_cache=True` on `TransformersBackend` is the only opt-in, and no server path passes it. What happens, the measurement and what must be true before the cache returns: [[The Base Cache Defect]].
@@ -48,7 +50,9 @@ Measured on 2026-12-12: LFM3-1.7B-Base served from `F:/bubba-cache/lfm3` as bf16
 
 The old build's context estimate (`TrainWebsite/app/estimate.py`) is real code: weights, cache, attention blocks, last-token logits and activations, with the card read from the machine. Its verdict bands are 0.50 fits easily, 0.80 fits, 1.00 tight, above that will not fit.
 
-Planned for Phase 9: the measured curve at 8k, 32k, 128k and 256k, and an estimate within 10% of reality.
+The llama.cpp curve at 4,096, 8,192, 32,768, 131,072 and 262,144 is measured through the release path in [[The llama.cpp Serving Path]]. The estimate's 10% target is still open.
+
+The base alone can answer with reasoning text, as the answer in [[The Base Cache Defect]] does. That is the model, not a serving fault. A chat template that turns thinking off puts the answer in `content` instead.
 
 ## The wrapper contract
 

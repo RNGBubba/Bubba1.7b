@@ -152,7 +152,7 @@ def _code_block(answer: str, name: str = "") -> str:
     reported a NameError or a SyntaxError for code that was correct.
     """
 
-    fenced = re.findall(r"```(?:python|py)?\s*\n(.*?)```", answer, re.S)
+    fenced = re.findall(r"```(?:python|py)?\s*\n(.*?)```", answer, re.DOTALL)
     if fenced:
         if name:
             for block in fenced:
@@ -325,17 +325,19 @@ def ask(port: int, item: dict, cap: int, seed: int, temperature: float, raw: boo
 
 def _hf_answers(
     model_id: str, items: list[dict], seed: int, temperature: float, four_bit: bool = False
-) -> tuple[list[str], dict]:
+) -> tuple[list[str], dict, list[dict]]:
     """Answers from a HuggingFace folder or repo id, on the card.
 
     The items, the caps, the prompt and the scoring are the same as the llama.cpp
-    path: the item is a user turn through the model's chat template.
+    path: the item is a user turn through the model's chat template. A collapsed
+    answer is returned as an empty answer and recorded, so the item is scored as
+    a failure without stopping the other 299.
     """
 
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    from bubba.serving.safe_gen import RepeatLoop, answer_collapsed
+    from bubba.serving.safe_gen import answer_collapsed
 
     torch.manual_seed(seed)
     tokenizer = AutoTokenizer.from_pretrained(model_id)
@@ -361,6 +363,7 @@ def _hf_answers(
     if isinstance(turn_end, int) and turn_end >= 0 and turn_end not in stops:
         stops.append(turn_end)
     answers: list[str] = []
+    collapsed: list[dict] = []
     for item in items:
         cap = int(item.get("max_words") or 60)
         text = tokenizer.apply_chat_template(
@@ -381,13 +384,15 @@ def _hf_answers(
                 use_cache=False,
             )
         new_tokens = out[0][inputs["input_ids"].shape[1] :].tolist()
+        text = tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
         reason = answer_collapsed(new_tokens)
         if reason:
-            raise RepeatLoop(
-                f"item {item['id']}: the answer collapsed into a loop ({reason}); "
-                "refusing to score a broken answer"
-            )
-        answers.append(tokenizer.decode(new_tokens, skip_special_tokens=True).strip())
+            # No credit and no retry: the id and the text go to the report, the
+            # item is scored as a failure, and the run continues.
+            collapsed.append({"id": item.get("id"), "reason": reason, "answer": text[:600]})
+            answers.append("")
+            continue
+        answers.append(text)
     template = _template_record(
         getattr(tokenizer, "chat_template", "") or "",
         "hf tokenizer.apply_chat_template",
@@ -396,7 +401,7 @@ def _hf_answers(
     )
     del model
     torch.cuda.empty_cache()
-    return answers, template
+    return answers, template, collapsed
 
 
 def _noise(passes: list[dict], total: int) -> dict:
@@ -532,16 +537,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.hf:
         passes = []
         template = {}
+        collapse_rows: list[dict] = []
         for seed in seeds:
-            answers, template = _hf_answers(
+            answers, template, collapsed = _hf_answers(
                 args.hf, items, seed, temperature, four_bit=bool(args.hf_4bit)
             )
+            collapse_rows.extend(collapsed)
+            by_id = {row["id"]: row for row in collapsed}
             per_area: dict[str, dict[str, int]] = {}
             failures: list[dict] = []
             passed = 0
             noted = 0
             for item, answer in zip(items, answers, strict=True):
-                verdict = score(item, answer)
+                if item.get("id") in by_id:
+                    # A collapsed answer is a failed item, not a miss to explain.
+                    verdict = {"pass": False, "reasons": ["collapsed"], "notes": []}
+                else:
+                    verdict = score(item, answer)
                 area = item.get("area") or item.get("category") or "other"
                 bucket = per_area.setdefault(area, {"pass": 0, "total": 0})
                 bucket["total"] += 1
@@ -568,10 +580,14 @@ def main(argv: list[str] | None = None) -> int:
                     "total": len(items),
                     "per_area": per_area,
                     "notes": noted,
+                    "collapsed": len(collapsed),
                     "failures": failures,
                 }
             )
-        return _finish(args, items, passes, args.hf, torch, template, seeds, temperature)
+        return _finish(
+            args, items, passes, args.hf, torch, template, seeds, temperature,
+            collapse_rows=collapse_rows,
+        )
 
     port = _free_port()
     process = subprocess.Popen(
@@ -629,8 +645,17 @@ def main(argv: list[str] | None = None) -> int:
     return _finish(args, items, passes, args.gguf.name, torch, template, seeds, temperature)
 
 
-def _finish(args, items, passes, model_name, torch, template, seeds, temperature) -> int:
-    """Print the summary and write the report. Both paths end here."""
+def _finish(
+    args, items, passes, model_name, torch, template, seeds, temperature, collapse_rows=None
+) -> int:
+    """Print the summary and write the report. Both paths end here.
+
+    A collapsed answer (the base with its cache on) is recorded, scored as a
+    failure and counted out loud. The run's exit code fails when any appeared,
+    so a caller can never read a run with a broken answer as clean.
+    """
+
+    collapse_rows = list(collapse_rows or [])
 
     total = len(items)
     noise = _noise(passes, total)
@@ -668,6 +693,8 @@ def _finish(args, items, passes, model_name, torch, template, seeds, temperature
         "noise": noise,
         "passes": passes,
         "failures": best["failures"],
+        "collapsed": len(collapse_rows),
+        "collapse_failures": collapse_rows,
     }
     stem = args.gguf.stem if args.gguf else re.sub(r"[^A-Za-z0-9_.-]+", "_", str(model_name))
     out = args.out or PROJECT / "reports" / f"eval_{stem}_{date.today().isoformat()}.json"
@@ -679,6 +706,15 @@ def _finish(args, items, passes, model_name, torch, template, seeds, temperature
             f"notes: {best['notes']} answers repeated a phrase or ran long (not counted as misses)"
         )
     print(f"report {out}", flush=True)
+    if collapse_rows:
+        ids = ", ".join(str(row.get("id")) for row in collapse_rows[:10])
+        print(
+            f"COLLAPSED: {len(collapse_rows)} answer(s) repeated one token and were scored "
+            f"as failures (ids: {ids}{', ...' if len(collapse_rows) > 10 else ''}). "
+            "The run fails; the report has the text of each one.",
+            flush=True,
+        )
+        return 1
     return 0
 
 

@@ -1,0 +1,800 @@
+"""The llama.cpp serving path: one ``llama-server`` behind one loopback URL.
+
+The PyTorch engine loads the model into this Python process. This engine starts
+``llama-server`` as a child, waits until its health answers, and forwards the
+OpenAI calls the site already makes (``/v1/chat/completions`` and
+``/v1/completions``) to it. llama-server keeps the chat template (``--jinja``),
+the tool calls and the KV cache; this module keeps the flags, the health gate,
+the single-instance rule and the exact command.
+
+Why a child and a proxy: the site starts one process and talks to one port. The
+flags (all layers on the card, 8-bit K and V, flash attention, one slot, the
+prompt cache) are the ones this project measured, and they live in
+``configs/serving-llamacpp.json``. Nothing about them is hard-coded here.
+
+Only one llama-server may run: it owns the card. A second start is refused with
+the pid and port of the one already running.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Self
+from urllib.parse import urlparse
+
+from ..log import get_logger
+
+LOG = get_logger("serving.llamacpp")
+
+PROJECT = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG = PROJECT / "configs" / "serving-llamacpp.json"
+RUNTIME = PROJECT / ".cache" / "llamacpp"
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+# Headers that belong to one hop, never to both.
+HOP_HEADERS = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+    "host",
+    "content-length",
+}
+
+
+class LlamaCppError(RuntimeError):
+    """The llama.cpp path cannot do what was asked."""
+
+
+class AlreadyRunning(LlamaCppError):
+    """A llama-server already owns the card."""
+
+
+class ContextRefused(ValueError):
+    """The context is outside what this build supports."""
+
+
+class StartupFailed(LlamaCppError):
+    """llama-server exited or did not answer /health in time."""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _expand(value: str | os.PathLike[str]) -> Path:
+    path = Path(str(value)).expanduser()
+    return path if path.is_absolute() else (PROJECT / path).resolve()
+
+
+def free_port(host: str = "127.0.0.1") -> int:
+    """One free loopback port, chosen and released."""
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind((host, 0))
+        return int(probe.getsockname()[1])
+
+
+@dataclass(frozen=True)
+class LlamaCppConfig:
+    """The engine's flags, read from JSON, with the paths it needs.
+
+    Rebuild it with :meth:`load`; the frozen fields are what the command line
+    and the health call show.
+    """
+
+    exe: Path
+    gguf: Path
+    alias: str = "lfm3"
+    model_name: str = "LFM3 1.7B"
+    context: int = 8192
+    min_context: int = 4096
+    max_context: int = 262144
+    warn_above: int = 32768
+    n_gpu_layers: int = 999
+    cache_type_k: str = "q8_0"
+    cache_type_v: str = "q8_0"
+    flash_attn: str = "on"
+    slots: int = 1
+    cache_idle_slots: bool = True
+    jinja: bool = True
+    chat_template_file: Path | None = None
+    chat_template_kwargs: dict[str, Any] | None = None
+    tool_call_parser: str | None = None
+    seed: int = 42
+    extra_args: tuple[str, ...] = ()
+    host: str = "127.0.0.1"
+    port: int = 8090
+    startup_timeout_s: float = 900.0
+    request_timeout_s: float = 3600.0
+
+    def __post_init__(self) -> None:
+        if self.host not in LOOPBACK:
+            raise ValueError(
+                f"llama-server must bind loopback, not {self.host!r}: this server has no login"
+            )
+        if not self.exe.is_file():
+            raise ValueError(f"llama-server is not at {self.exe}")
+        if not self.gguf.is_file():
+            raise ValueError(f"the GGUF is not at {self.gguf}")
+        if self.chat_template_file is not None and not self.chat_template_file.is_file():
+            raise ValueError(f"the chat template is not at {self.chat_template_file}")
+        if not 0 < self.min_context <= self.max_context:
+            raise ValueError("min_context must be positive and no larger than max_context")
+        if not self.min_context <= self.context <= self.max_context:
+            raise ValueError(
+                f"context {self.context} is outside {self.min_context}..{self.max_context}"
+            )
+        if self.slots < 1:
+            raise ValueError("slots must be at least 1")
+        if self.flash_attn not in {"on", "off", "auto"}:
+            raise ValueError("flash_attn must be on, off or auto")
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> LlamaCppConfig:
+        def path(key: str) -> Path | None:
+            value = data.get(key)
+            return _expand(value) if value else None
+
+        tool = data.get("tool_call_parser")
+        return cls(
+            exe=_expand(data.get("exe") or ""),
+            gguf=_expand(data.get("gguf") or ""),
+            alias=str(data.get("alias") or "lfm3"),
+            model_name=str(data.get("model_name") or "LFM3 1.7B"),
+            context=int(data.get("context") or 8192),
+            min_context=int(data.get("min_context") or 4096),
+            max_context=int(data.get("max_context") or 262144),
+            warn_above=int(data.get("warn_above") or 32768),
+            n_gpu_layers=int(data.get("n_gpu_layers") or 999),
+            cache_type_k=str(data.get("cache_type_k") or "q8_0"),
+            cache_type_v=str(data.get("cache_type_v") or "q8_0"),
+            flash_attn=str(data.get("flash_attn") or "on").lower(),
+            slots=int(data.get("slots") or 1),
+            cache_idle_slots=bool(data.get("cache_idle_slots", True)),
+            jinja=bool(data.get("jinja", True)),
+            chat_template_file=path("chat_template_file"),
+            chat_template_kwargs=dict(data.get("chat_template_kwargs") or {}) or None,
+            tool_call_parser=str(tool) if tool else None,
+            seed=int(data.get("seed") or 42),
+            extra_args=tuple(str(item) for item in data.get("extra_args") or ()),
+            host=str(data.get("host") or "127.0.0.1"),
+            port=int(data.get("port") or 8090),
+            startup_timeout_s=float(data.get("startup_timeout_s") or 900.0),
+            request_timeout_s=float(data.get("request_timeout_s") or 3600.0),
+        )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None, *, gguf: str | Path | None = None):
+        """Read the config file; ``gguf`` overrides the file's own path."""
+
+        source = Path(path) if path else DEFAULT_CONFIG
+        if not source.is_file():
+            raise FileNotFoundError(
+                f"no llama.cpp engine config at {source}; copy configs/serving-llamacpp.json "
+                "and set exe and gguf"
+            )
+        try:
+            data = json.loads(source.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{source} is not valid JSON: {exc}") from exc
+        if not isinstance(data, dict):
+            # Config data, not a programming mistake: the CLI catches ValueError.
+            raise ValueError(f"{source} must hold a JSON object")  # noqa: TRY004
+        if gguf is not None:
+            data["gguf"] = str(gguf)
+        return cls.from_dict(data)
+
+    def check_context(self, context: int) -> list[str]:
+        """Refuse outside the supported range; warn, never block, inside it."""
+
+        context = int(context)
+        if context < self.min_context:
+            raise ContextRefused(
+                f"llama.cpp needs at least {self.min_context:,} tokens of context; "
+                f"{context:,} was asked. Use {self.min_context:,} or more."
+            )
+        if context > self.max_context:
+            raise ContextRefused(
+                f"llama.cpp supports at most {self.max_context:,} tokens of context; "
+                f"{context:,} was asked. Use {self.max_context:,} or less."
+            )
+        if context > self.warn_above:
+            return [
+                (
+                    f"{context:,} tokens is a long context. The prompt is read slowly and the "
+                    "cache takes more than a gigabyte of video memory. It is allowed; watch the speed."
+                )
+            ]
+        return []
+
+    def _supports(self, flag: str) -> bool:
+        """True when this llama-server build knows the flag (checked once)."""
+
+        try:
+            result = subprocess.run(
+                [str(self.exe), "--help"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except OSError:
+            return False
+        return flag in (result.stdout or "") + (result.stderr or "")
+
+    def command(self, context: int, *, port: int) -> list[str]:
+        """The exact argv this engine runs, with no hidden flag."""
+
+        self.check_context(context)
+        args = [
+            str(self.exe),
+            "-m",
+            str(self.gguf),
+            "--alias",
+            self.alias,
+            "-ngl",
+            str(int(self.n_gpu_layers)),
+            "-c",
+            str(int(context)),
+            "-ctk",
+            self.cache_type_k,
+            "-ctv",
+            self.cache_type_v,
+            "-fa",
+            self.flash_attn,
+            "-np",
+            str(int(self.slots)),
+            "--host",
+            self.host,
+            "--port",
+            str(int(port)),
+            "--seed",
+            str(int(self.seed)),
+        ]
+        if self.cache_idle_slots:
+            args.append("--cache-idle-slots")
+        if self.jinja:
+            args.append("--jinja")
+        if self.chat_template_file is not None:
+            args += ["--chat-template-file", str(self.chat_template_file)]
+        if self.chat_template_kwargs:
+            args += [
+                "--chat-template-kwargs",
+                json.dumps(self.chat_template_kwargs, separators=(",", ":")),
+            ]
+        if self.tool_call_parser:
+            # b13132 parses tool calls from the Jinja template and has no such
+            # flag. A build that has it gets the configured parser; a build that
+            # does not would exit on an unknown argument, so the flag is skipped
+            # and the fact is logged.
+            if self._supports("--tool-call-parser"):
+                args += ["--tool-call-parser", self.tool_call_parser]
+            else:
+                LOG.info(
+                    "this llama-server has no --tool-call-parser; the Jinja template "
+                    "(%s) parses tool calls itself",
+                    self.alias,
+                )
+        args += list(self.extra_args)
+        return args
+
+
+class _FileLock:
+    """One exclusive lock held for the life of the process that took it.
+
+    The operating system drops it when the process dies, so a crash never
+    leaves a lock that blocks the next start.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._handle = None
+
+    def acquire(self) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(self.path, "a+b")  # noqa: SIM115 - the lock lives in this handle
+        if self.path.stat().st_size == 0:
+            handle.write(b"\0")
+            handle.flush()
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:  # pragma: no cover - this project runs on Windows
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            handle.close()
+            return False
+        self._handle = handle
+        return True
+
+    def release(self) -> None:
+        handle, self._handle = self._handle, None
+        if handle is None:
+            return
+        try:
+            handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:  # pragma: no cover
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        finally:
+            handle.close()
+
+
+def _health_alive(host: str, port: object) -> bool:
+    """Whether an earlier llama-server still answers on its recorded port.
+
+    A killed parent releases the lock but leaves the child. The state file is
+    only cleared once nothing answers there, so a crash cannot hide a model.
+    """
+
+    if not isinstance(port, int) or port <= 0:
+        return False
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/health", timeout=1.5) as reply:
+            body = json.loads(reply.read().decode("utf-8"))
+        return str(body.get("status", "")).startswith(("ok", "loading"))
+    except urllib.error.HTTPError as exc:
+        try:
+            body = json.loads(exc.read().decode("utf-8"))
+        except (OSError, ValueError):
+            return False
+        return str(body.get("status", "")).startswith("loading")
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+
+
+class LlamaServer:
+    """One llama-server child, its health gate and its state file."""
+
+    def __init__(self, config: LlamaCppConfig, context: int, *, port: int = 0) -> None:
+        self.config = config
+        self.context = int(context)
+        self.requested_port = int(port)
+        self.port = 0
+        self.command: list[str] = []
+        self.process: subprocess.Popen[bytes] | None = None
+        self.started_at: str | None = None
+        self.load_seconds: float | None = None
+        self._lock: _FileLock | None = None
+        self._log = None
+        self.state_path = RUNTIME / "server.json"
+        self.lock_path = RUNTIME / "server.lock"
+        self.log_path = RUNTIME / "llama-server.log"
+
+    # -- state --------------------------------------------------------------
+
+    @staticmethod
+    def current() -> dict[str, Any] | None:
+        """The state file of a running (or crashed) server, if one exists."""
+
+        path = RUNTIME / "server.json"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def state(self) -> dict[str, Any]:
+        return {
+            "engine": "llamacpp",
+            "pid": None if self.process is None else self.process.pid,
+            "port": self.port,
+            "context": self.context,
+            "gguf": str(self.config.gguf),
+            "alias": self.config.alias,
+            "command": list(self.command),
+            "command_line": " ".join(self.command),
+            "started_at": self.started_at,
+            "load_seconds": self.load_seconds,
+            "slots": self.config.slots,
+            "cache_type_k": self.config.cache_type_k,
+            "cache_type_v": self.config.cache_type_v,
+            "flash_attn": self.config.flash_attn,
+            "log": str(self.log_path),
+        }
+
+    def is_running(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
+    # -- start and stop -----------------------------------------------------
+
+    def _write_state(self) -> None:
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.state_path.with_suffix(".json.tmp")
+        temp.write_text(json.dumps(self.state(), indent=2) + "\n", encoding="utf-8")
+        temp.replace(self.state_path)
+
+    def _tail(self, lines: int = 25) -> str:
+        try:
+            rows = self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return ""
+        return "\n".join(rows[-lines:])
+
+    def start(self) -> dict[str, Any]:
+        """Start the child and wait for /health. Raises on any refusal."""
+
+        if self.is_running():
+            raise AlreadyRunning(
+                f"this backend already started llama-server (pid {self.process.pid}); "
+                "stop it before a second start"
+            )
+        RUNTIME.mkdir(parents=True, exist_ok=True)
+        self._lock = _FileLock(self.lock_path)
+        if not self._lock.acquire():
+            other = self.current() or {}
+            raise AlreadyRunning(
+                "llama-server is already running"
+                f" (pid {other.get('pid')}, port {other.get('port')}). Only one model fits "
+                "the card, so a second start is refused. Stop that server first."
+            )
+        previous = self.current() or {}
+        if previous and _health_alive(self.config.host, previous.get("port")):
+            # The parent died without stopping its child. The lock is free, but
+            # the model is still on the card: refuse instead of starting a second.
+            self._lock.release()
+            self._lock = None
+            raise AlreadyRunning(
+                f"a llama-server from an earlier run is still up (pid {previous.get('pid')}, "
+                f"port {previous.get('port')}). Only one model fits the card; stop it with "
+                f"`taskkill /PID {previous.get('pid')}` and start again."
+            )
+        if previous:
+            try:
+                self.state_path.unlink()
+            except OSError:
+                pass
+        try:
+            self.port = self.requested_port or free_port(self.config.host)
+            self.command = self.config.command(self.context, port=self.port)
+            self.started_at = _now()
+            self._log = open(self.log_path, "ab")  # noqa: SIM115 - the child writes here
+            header = f"\n# {self.started_at} command: {' '.join(self.command)}\n"
+            self._log.write(header.encode("utf-8"))
+            self._log.flush()
+            env = dict(os.environ)
+            temp = RUNTIME / "tmp"
+            temp.mkdir(parents=True, exist_ok=True)
+            # Nothing may land on the C: drive: the child's temp goes to E:.
+            env["TMP"] = str(temp)
+            env["TEMP"] = str(temp)
+            env["TMPDIR"] = str(temp)
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            started = time.perf_counter()
+            self.process = subprocess.Popen(
+                self.command,
+                cwd=str(RUNTIME),
+                stdin=subprocess.DEVNULL,
+                stdout=self._log,
+                stderr=subprocess.STDOUT,
+                env=env,
+                creationflags=flags,
+            )
+            deadline = time.time() + float(self.config.startup_timeout_s)
+            while time.time() < deadline:
+                if self.process.poll() is not None:
+                    raise StartupFailed(
+                        f"llama-server exited with {self.process.returncode} before it was "
+                        f"ready. Log tail:\n{self._tail()}"
+                    )
+                try:
+                    with urllib.request.urlopen(
+                        f"http://{self.config.host}:{self.port}/health", timeout=2.0
+                    ) as reply:
+                        body = json.loads(reply.read().decode("utf-8"))
+                    if body.get("status") == "ok":
+                        self.load_seconds = round(time.perf_counter() - started, 3)
+                        self._write_state()
+                        LOG.info(
+                            "llama-server ready on port %s in %.2fs (context %s): %s",
+                            self.port,
+                            self.load_seconds,
+                            self.context,
+                            " ".join(self.command),
+                        )
+                        return self.state()
+                except (urllib.error.URLError, OSError, ValueError):
+                    pass
+                time.sleep(0.5)
+            raise StartupFailed(
+                f"llama-server did not answer /health within "
+                f"{float(self.config.startup_timeout_s):.0f}s. Log tail:\n{self._tail()}"
+            )
+        except BaseException:
+            self._cleanup()
+            raise
+
+    def _cleanup(self) -> None:
+        process, self.process = self.process, None
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+        log, self._log = self._log, None
+        if log is not None:
+            log.close()
+        lock, self._lock = self._lock, None
+        if lock is not None:
+            lock.release()
+        try:
+            if self.state_path.is_file():
+                self.state_path.unlink()
+        except OSError:
+            pass
+
+    def stop(self) -> None:
+        """Stop the child and drop the lock. Safe to call twice."""
+
+        if self.process is None:
+            return
+        LOG.info("stopping llama-server pid %s", self.process.pid)
+        self._cleanup()
+
+    def health(self) -> dict[str, Any]:
+        """The child's own /health, or a plain refusal when it is down."""
+
+        if self.port == 0:
+            return {"status": "down", "reason": "not started"}
+        try:
+            with urllib.request.urlopen(
+                f"http://{self.config.host}:{self.port}/health", timeout=5.0
+            ) as reply:
+                return json.loads(reply.read().decode("utf-8"))
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            return {"status": "down", "reason": f"{type(exc).__name__}: {exc}"}
+
+
+class LlamaCppProxy(ThreadingHTTPServer):
+    """The site's one URL: our /health, and llama-server for everything else."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address: tuple[str, int], manager: LlamaServer) -> None:
+        self.manager = manager
+        super().__init__(address, _ProxyHandler)
+
+
+class _ProxyHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    @property
+    def app(self) -> LlamaCppProxy:
+        return self.server  # type: ignore[return-value]
+
+    def log_message(self, format: str, *args: Any) -> None:
+        LOG.debug("%s", format % args)
+
+    def do_GET(self) -> None:
+        self._route()
+
+    def do_POST(self) -> None:
+        self._route()
+
+    def do_DELETE(self) -> None:
+        self._route()
+
+    def _route(self) -> None:
+        path = urlparse(self.path).path
+        if path == "/health":
+            self._health()
+            return
+        if path == "/":
+            self._send_json(
+                200,
+                {
+                    "status": "ok",
+                    "engine": "llamacpp",
+                    "chat": f"{self._base()}/v1/chat/completions",
+                },
+            )
+            return
+        self._forward()
+
+    def _base(self) -> str:
+        host = self.app.manager.config.host
+        return f"http://{host}:{self.app.server_address[1]}"
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(body)
+        self.close_connection = True
+
+    def _health(self) -> None:
+        manager = self.app.manager
+        upstream = manager.health()
+        state = manager.state()
+        payload = {
+            "status": "ok" if upstream.get("status") == "ok" else "down",
+            "engine": "llamacpp",
+            "model": manager.config.alias,
+            "model_name": manager.config.model_name,
+            "max_model_len": manager.context,
+            "default_max_len": manager.context,
+            "default_max_tokens": 1024,
+            "chat": True,
+            "memory": False,
+            "training": False,
+            "weights_written": False,
+            "device": "cuda",
+            "command": " ".join(manager.command),
+            "result": state,
+            "upstream": upstream,
+        }
+        self._send_json(200 if payload["status"] == "ok" else 503, payload)
+
+    def _forward(self) -> None:
+        manager = self.app.manager
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        body = self.rfile.read(length) if length else None
+        headers = {
+            key: value
+            for key, value in self.headers.items()
+            if key.lower() not in HOP_HEADERS
+        }
+        headers["Host"] = f"{manager.config.host}:{manager.port}"
+        self.connection.settimeout(float(manager.config.request_timeout_s))
+        upstream = http.client.HTTPConnection(
+            manager.config.host,
+            manager.port,
+            timeout=float(manager.config.request_timeout_s),
+        )
+        try:
+            upstream.request(self.command, self.path, body=body, headers=headers)
+            reply = upstream.getresponse()
+            content_type = reply.getheader("Content-Type") or "application/json"
+            if "text/event-stream" not in content_type:
+                data = reply.read()
+                self.send_response(reply.status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data)
+                self.close_connection = True
+                return
+            self.send_response(reply.status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "no-cache, no-transform")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            while True:
+                chunk = reply.read(64 * 1024)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            LOG.info("the client left before the answer finished")
+        except (OSError, http.client.HTTPException) as exc:
+            LOG.warning("llama-server call failed: %s", exc)
+            try:
+                self._send_json(
+                    503,
+                    {
+                        "error": {
+                            "message": f"llama-server is not answering: {type(exc).__name__}: {exc}",
+                            "type": "backend_error",
+                        }
+                    },
+                )
+            except OSError:
+                pass
+        finally:
+            upstream.close()
+
+
+class LlamaCppApp:
+    """The manager plus its proxy: what ``python -m bubba.serving`` runs."""
+
+    def __init__(self, config: LlamaCppConfig, context: int, *, port: int | None = None) -> None:
+        self.config = config
+        self.context = int(context)
+        self.manager = LlamaServer(config, self.context)
+        self.port = int(config.port if port is None else port)
+        self.proxy: LlamaCppProxy | None = None
+        self._serving = False
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self.config.host}:{self.port}"
+
+    def start(self) -> dict[str, Any]:
+        state = self.manager.start()
+        try:
+            self.proxy = LlamaCppProxy((self.config.host, self.port), self.manager)
+        except OSError as exc:
+            # The model is already on the card. Stop it before the port error
+            # leaves, or a busy proxy port keeps the only card busy.
+            self.manager.stop()
+            raise StartupFailed(
+                f"the proxy port {self.port} is not free ({exc}). The model was stopped; "
+                "pick another --port."
+            ) from exc
+        self.port = int(self.proxy.server_address[1])
+        state["public_port"] = self.port
+        state["base_url"] = self.base_url
+        return state
+
+    def serve_forever(self) -> None:
+        if self.proxy is None:
+            raise LlamaCppError("start the app before serve_forever")
+        self._serving = True
+        try:
+            self.proxy.serve_forever()
+        finally:
+            self._serving = False
+
+    def stop(self) -> None:
+        proxy, self.proxy = self.proxy, None
+        if proxy is not None:
+            # shutdown() waits for a serve loop; with no loop it would wait forever.
+            if self._serving:
+                proxy.shutdown()
+            proxy.server_close()
+        self._serving = False
+        self.manager.stop()
+
+    def __enter__(self) -> Self:
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.stop()
+
+
+def wait_for_proxy(url: str, timeout: float = 30.0) -> dict[str, Any]:
+    """Poll a running app's /health; used by the tests and the measurement."""
+
+    deadline = time.time() + timeout
+    last: Exception | None = None
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"{url}/health", timeout=2.0) as reply:
+                return json.loads(reply.read().decode("utf-8"))
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            last = exc
+            time.sleep(0.2)
+    raise StartupFailed(f"the proxy at {url} did not answer /health: {last}")
