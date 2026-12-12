@@ -6,7 +6,7 @@
       "arm": "rerank-tiny10",
       "when": "2026-12-12T16:16:56",
       "frozen": "data\\eval\\memory\\real_questions_frozen_2026-12-12_100.json",
-      "frozen_sha256": "6f0d352edde080e0c8137e4639df3ca439f4ef1b13ae167063fa7f28ef14d469",
+      "frozen_sha256": "4b964fd5e15d4a66e943a7f621c14a2efbce60869ebfd2d66bc0ef0d6aa3476d",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -3353,7 +3353,7 @@
   "when": "2026-12-12T16:16:56",
   "frozen": {
     "path": "data\\eval\\memory\\real_questions_frozen_2026-12-12_100.json",
-    "sha256": "6f0d352edde080e0c8137e4639df3ca439f4ef1b13ae167063fa7f28ef14d469",
+    "sha256": "4b964fd5e15d4a66e943a7f621c14a2efbce60869ebfd2d66bc0ef0d6aa3476d",
     "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
     "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
     "questions": 100

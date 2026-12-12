@@ -6,7 +6,7 @@
       "arm": "baseline",
       "when": "2026-12-12T15:51:10",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -1872,7 +1872,7 @@
       "arm": "weighted",
       "when": "2026-12-12T15:51:42",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -3156,7 +3156,7 @@
       "arm": "stem",
       "when": "2026-12-12T15:51:54",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -5048,7 +5048,7 @@
       "arm": "prf",
       "when": "2026-12-12T15:52:21",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -7252,7 +7252,7 @@
       "arm": "rerank",
       "when": "2026-12-12T16:01:16",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -8616,7 +8616,7 @@
       "arm": "safe",
       "when": "2026-12-12T15:51:30",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -9900,7 +9900,7 @@
       "arm": "conditional",
       "when": "2026-12-12T15:51:36",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -11806,7 +11806,7 @@
       "arm": "bge-instruction",
       "when": "2026-12-12T15:51:15",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -13706,7 +13706,7 @@
       "arm": "score-fusion",
       "when": "2026-12-12T15:51:48",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -14990,7 +14990,7 @@
       "arm": "bge-union",
       "when": "2026-12-12T15:51:24",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -16274,7 +16274,7 @@
       "arm": "synonym",
       "when": "2026-12-12T15:52:06",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -18219,7 +18219,7 @@
       "arm": "rerank10",
       "when": "2026-12-12T15:52:55",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -19583,7 +19583,7 @@
       "arm": "rerank-tiny",
       "when": "2026-12-12T15:53:13",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -20947,7 +20947,7 @@
       "arm": "rerank-tiny10",
       "when": "2026-12-12T15:53:26",
       "frozen": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-      "frozen_sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+      "frozen_sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
       "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
       "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
       "counts": {
@@ -22314,7 +22314,7 @@
   "when": "2026-12-12T16:01:16",
   "frozen": {
     "path": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_frozen_2026-12-12.json",
-    "sha256": "42caa16cab6ba79bcf932f302b7173d5a884b569abd05fdaabcd11fee225bb0c",
+    "sha256": "916180c5aff3d29c64a51fa87353bff3b4ec129d3afa713e4731d3c1f5f2fb8a",
     "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
     "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
     "questions": 40

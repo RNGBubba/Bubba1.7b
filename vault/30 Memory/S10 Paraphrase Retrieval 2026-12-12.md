@@ -25,7 +25,7 @@ The set was frozen before any arm:
 | Chunk rule | **256 / 32**, heading kept |
 | Store SHA-256 | `b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157` |
 | Frozen file | `data/eval/memory/real_questions_frozen_2026-12-12.json` |
-| Source/store heading | The two “Decisions for mrbubba” questions keep their source heading; the built store has “Decisions for mrbubba”. The frozen record keeps both (`source_heading` and `heading`); the question text, split and gold ids are unchanged |
+| Source/store heading | The two “Decisions for mrbubba” questions keep their public heading; the built store's private heading is redacted to “Decisions for mrbubba” in this tree. The frozen record keeps both (`source_heading` and `heading`); the question text, split and gold ids are unchanged |
 
 Gold is the full record-id set for the named path and full heading. A hit at k is any gold id in the top k. The source questions are the existing 40 real questions, not a new set written after the arms; the two source/store heading variants are metadata, not a changed question. The backup is `real-store/backup-before-s10.sqlite3`.
 

@@ -2,7 +2,7 @@
   "note": "Frozen before the S10/S11 paraphrase arms. Gold is the set of records for the named path and full heading. Same words is the control; different words is the paraphrase set. Length is computed from the question; multi_gold means the heading has more than one record.",
   "frozen_on": "2026-12-12",
   "source": "E:\\BubbaAIv2\\data\\eval\\memory\\real_questions_100.json",
-  "source_sha256": "2c617dabdc9fe45e447b52022ecc8aafb0e667b3c660851aea86fbd6788e0658",
+  "source_sha256": "da9c1dccfda4757b731eee2c555fc0b2f8b94bef2fb46506f9cddeaa76a50dc7",
   "store": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
   "store_sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
   "counts": {
@@ -1675,5 +1675,8 @@
         "rec_real_a89b5fe53fc041c4"
       ]
     }
-  ]
+  ],
+  "repinned_on": "2026-12-12",
+  "repin_reason": "privacy: the public heading now uses mrbubba instead of the private first name; question text and gold ids are unchanged",
+  "heading_redaction": "the store's private heading is not copied; public headings use mrbubba"
 }

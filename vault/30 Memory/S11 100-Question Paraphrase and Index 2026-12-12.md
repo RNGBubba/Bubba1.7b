@@ -28,7 +28,8 @@ Frozen before any S11 arm:
 | Store records | **6,103** |
 | Store / BGE rows | **6,103 / 6,103** |
 | Store hash | `b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157` |
-| Frozen-file hash | `6f0d352edde080e0c8137e4639df3ca439f4ef1b13ae167063fa7f28ef14d469` |
+| Frozen-file hash | `4b964fd5e15d4a66e943a7f621c14a2efbce60869ebfd2d66bc0ef0d6aa3476d` |
+| Privacy re-pin | **2026-12-12**: public headings use `mrbubba`; question text and gold ids unchanged |
 | Frozen source | `real_questions_100.json`, hash `2c617dab…` |
 
 Gold is every active record for the named path and full heading. The source keeps S10's first 40 rows; the 60 new rows cover S5, S7, the memory index, architecture, trainer, data, Chat, Train and Testing. The two-record count is real: a heading with two chunks has two gold ids. The long and short buckets are computed from the question text, not chosen after a result.
