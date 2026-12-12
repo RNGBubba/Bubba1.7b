@@ -27,7 +27,7 @@ from typing import Any
 
 from ...config import ProjectPaths
 from ...util import json_dumps, normalize_text, now_iso, sha256_text, token_estimate
-from .config import MemoryConfig
+from .config import DEFAULT_PROJECT, MemoryConfig, clean_project_id
 from .consolidation import Consolidator
 from .contradictions import (
     add_assertion,
@@ -231,6 +231,7 @@ class MemoryFabric:
         entities: Sequence[dict[str, Any]] | None = None,
         relations: Sequence[dict[str, Any]] | None = None,
         session_id: str | None = None,
+        project_id: str = DEFAULT_PROJECT,
         scope: str = "global",
         confidence: float = 0.5,
         summary: str | None = None,
@@ -249,6 +250,7 @@ class MemoryFabric:
         if source is not None and not str(source).strip():
             raise ValueError("source must not be empty")
         source = str(source).strip() if source is not None else None
+        project_id = clean_project_id(project_id)
         record_meta = {**(meta or {})}
         # A new observation has not been checked against a live source yet.
         # The callers that do check it (file, code or tool) overwrite these
@@ -268,7 +270,7 @@ class MemoryFabric:
                 text, media_type="text/plain", meta=raw_fields
             )
             canonical_hash = sha256_text(normalize_text(text))
-            existing = self.records.find_by_hash(canonical_hash)
+            existing = self.records.find_by_hash(canonical_hash, project_id=project_id)
             if (
                 existing is not None
                 and not existing["tombstoned"]
@@ -286,6 +288,7 @@ class MemoryFabric:
                     relations=relations,
                     confidence=confidence,
                     extract=extract,
+                    project_id=project_id,
                 )
                 return {
                     "record_id": existing["id"],
@@ -303,6 +306,7 @@ class MemoryFabric:
                 record_id = self.records.create(
                     kind,
                     text,
+                    project_id=project_id,
                     scope=scope,
                     session_id=effective_session,
                     raw_id=raw_id,
@@ -327,6 +331,7 @@ class MemoryFabric:
                 relations=relations,
                 confidence=confidence,
                 extract=extract,
+                project_id=project_id,
             )
             vector_text = text if not summary else f"{text}\n{summary}"
             record = self.records.require(record_id)
@@ -381,6 +386,7 @@ class MemoryFabric:
         relations: Sequence[dict[str, Any]] | None,
         confidence: float,
         extract: bool,
+        project_id: str = DEFAULT_PROJECT,
     ) -> tuple[list[str], list[str], list[str]]:
         """Attach facts, entities and relations to a record.
 
@@ -417,6 +423,7 @@ class MemoryFabric:
                     _polarity(fact.get("polarity", 1)),
                     float(fact.get("confidence", confidence)),
                     meta=fact_meta,
+                    project_id=project_id,
                 )
             )
         node_ids: list[str] = []
@@ -431,6 +438,7 @@ class MemoryFabric:
                     attributes=dict(entity.get("attributes", {})),
                     confidence=float(entity.get("confidence", confidence)),
                     source_record=record_id,
+                    project_id=project_id,
                 )
             )
         edge_ids: list[str] = []
@@ -438,10 +446,10 @@ class MemoryFabric:
             if not isinstance(relation, dict) or "src" not in relation or "dst" not in relation:
                 raise ValueError("each relation needs 'src' and 'dst'")
             source_id = self._node_for(
-                relation["src"], relation.get("src_type", "entity"), record_id, confidence
+                relation["src"], relation.get("src_type", "entity"), record_id, confidence, project_id
             )
             target_id = self._node_for(
-                relation["dst"], relation.get("dst_type", "entity"), record_id, confidence
+                relation["dst"], relation.get("dst_type", "entity"), record_id, confidence, project_id
             )
             edge_ids.append(
                 self.graph.add_edge(
@@ -453,19 +461,32 @@ class MemoryFabric:
                     valid_to=relation.get("valid_to"),
                     source_record=record_id,
                     confidence=float(relation.get("confidence", confidence)),
+                    project_id=project_id,
                 )
             )
         return assertion_ids, node_ids, edge_ids
 
-    def _node_for(self, value: str, type_: str, record_id: str, confidence: float) -> str:
+    def _node_for(
+        self,
+        value: str,
+        type_: str,
+        record_id: str,
+        confidence: float,
+        project_id: str = DEFAULT_PROJECT,
+    ) -> str:
         if value.startswith("nod_"):
-            if self.graph.node(value) is None:
-                raise KeyError(f"no graph node {value!r}")
+            node = self.graph.node(value)
+            if node is None or node.get("project_id") != project_id:
+                raise KeyError(f"no graph node {value!r} in project {project_id!r}")
             return value
-        node_id = self.graph.resolve(value, type_)
+        node_id = self.graph.resolve(value, type_, project_id=project_id)
         if node_id is not None:
-            return node_id
-        return self.graph.upsert_node(type_, value, confidence=confidence, source_record=record_id)
+            node = self.graph.node(node_id, project_id=project_id)
+            if node is not None and node.get("project_id") == project_id:
+                return node_id
+        return self.graph.upsert_node(
+            type_, value, confidence=confidence, source_record=record_id, project_id=project_id
+        )
 
     # -- retrieval ----------------------------------------------------------
 
@@ -680,6 +701,7 @@ class MemoryFabric:
         limit: int = 20,
         kinds: Iterable[str] | None = None,
         live_check: bool = True,
+        project_id: str = DEFAULT_PROJECT,
     ) -> list[dict[str, Any]]:
         """Hybrid records, with a matching current procedure first.
 
@@ -688,20 +710,27 @@ class MemoryFabric:
         builder carries the name and ordered steps in the normal block.
         """
 
+        project_id = clean_project_id(project_id)
         kind_filter = None if kinds is None else tuple(kinds)
-        hits = self.retriever.search(query, limit=limit, kinds=kind_filter)
+        hits = self.retriever.search(
+            query, limit=limit, kinds=kind_filter, project_id=project_id
+        )
         allowed_procedures = kind_filter is None or "procedural" in set(kind_filter)
         if not allowed_procedures:
             if live_check:
                 hits = self._check_live_hits(hits)
             return self._with_verification_marks([hit.to_dict() for hit in hits])
-        if self.expire_stale_procedures():
+        if self.expire_stale_procedures(project_id=project_id):
             # Expiry changes the record status, so rerun the record search once
             # rather than returning a stale hit from the old candidate list.
-            hits = self.retriever.search(query, limit=limit, kinds=kind_filter)
+            hits = self.retriever.search(
+                query, limit=limit, kinds=kind_filter, project_id=project_id
+            )
         procedure_hits: list[Hit] = []
-        for procedure in self.records.match_procedures(query):
-            record = self.records.get(str(procedure.get("record_id") or ""))
+        for procedure in self.records.match_procedures(query, project_id=project_id):
+            record = self.records.get(
+                str(procedure.get("record_id") or ""), project_id=project_id
+            )
             if record is None or record["tombstoned"] or record["status"] not in (
                 "active",
                 "disputed",
@@ -750,6 +779,7 @@ class MemoryFabric:
         kinds: Iterable[str] | None = None,
         include_graph: bool = True,
         persist: bool = True,
+        project_id: str = DEFAULT_PROJECT,
     ) -> EvidencePack:
         # GraphRAG owns both retrieval paths so graph expansion and the stored
         # evidence-plan metadata cannot diverge.
@@ -761,6 +791,7 @@ class MemoryFabric:
                 reason=reason,
                 kinds=kinds,
                 persist=persist,
+                project_id=project_id,
             )
         return self.graphrag.vector_only(
             query,
@@ -769,6 +800,7 @@ class MemoryFabric:
             reason=reason,
             kinds=kinds,
             persist=persist,
+            project_id=project_id,
         )
 
     def prune_evidence_packs(self, keep: int | None = None) -> int:
@@ -787,30 +819,39 @@ class MemoryFabric:
         )
         return int(cursor.rowcount)
 
-    def derive_associative(self) -> dict[str, int]:
+    def derive_associative(self, project_id: str | None = None) -> dict[str, int]:
         """Derive rebuildable associative links from the typed graph.
 
         An associative record is a view over an edge, not a second source of
         truth: it names the edge and the source record, and it can be deleted
-        and recreated without touching the graph or raw bytes.
+        and recreated without touching the graph or raw bytes. Each derived
+        record keeps the edge's project; an alpha edge never becomes a default
+        record that every project can read.
         """
 
         created = 0
         skipped = 0
-        edges = self.graph.edges()
+        edges = self.graph.edges(project_id=project_id)
         for edge in edges:
-            src = self.graph.node(edge["src"])
-            dst = self.graph.node(edge["dst"])
+            edge_project = clean_project_id(str(edge.get("project_id") or DEFAULT_PROJECT))
+            src = self.graph.node(edge["src"], project_id=edge_project)
+            dst = self.graph.node(edge["dst"], project_id=edge_project)
             if src is None or dst is None:
                 continue
             content = f"{src['name']} ({src['type']}) --{edge['relation']}--> {dst['name']} ({dst['type']})"
             canonical = normalize_text(content)
-            existing = self.records.find_by_hash(sha256_text(canonical))
+            existing = self.records.find_by_hash(
+                sha256_text(canonical), project_id=edge_project
+            )
             if existing is not None and not existing["tombstoned"]:
                 skipped += 1
                 continue
             source_record = edge.get("source_record")
-            source = self.records.get(source_record) if source_record else None
+            source = (
+                self.records.get(source_record, project_id=edge_project)
+                if source_record
+                else None
+            )
             raw_id = source.get("raw_id") if source else None
             if raw_id is None:
                 skipped += 1
@@ -818,6 +859,7 @@ class MemoryFabric:
             record_id = self.records.create(
                 "associative",
                 content,
+                project_id=edge_project,
                 raw_id=raw_id,
                 confidence=float(edge.get("confidence", 0.5)),
                 importance=0.55,
@@ -840,22 +882,26 @@ class MemoryFabric:
             created += 1
         return {"created": created, "skipped": skipped, "edges": len(edges)}
 
-    def rebuild_associative(self) -> dict[str, int]:
+    def rebuild_associative(self, project_id: str | None = None) -> dict[str, int]:
         """Drop derived associative views and rebuild them from the graph."""
 
         rows = self.con.execute(
-            "SELECT id FROM memory_record WHERE kind = 'associative' AND tombstoned = 0"
+            "SELECT id, project_id FROM memory_record WHERE kind = 'associative' AND tombstoned = 0"
         ).fetchall()
         removed = 0
         for row in rows:
-            record = self.records.get(row["id"])
+            if project_id is not None and str(row["project_id"]) != clean_project_id(project_id):
+                continue
+            record = self.records.get(
+                row["id"], project_id=project_id if project_id is not None else None
+            )
             if record is None or not (record.get("meta") or {}).get("derived"):
                 continue
             self.forget(
                 row["id"], reason="rebuild-associative", purge_raw=False, confirm=True
             )
             removed += 1
-        result = self.derive_associative()
+        result = self.derive_associative(project_id=project_id)
         result["removed"] = removed
         return result
 
@@ -1083,6 +1129,8 @@ class MemoryFabric:
         object_type: str = "concept",
     ) -> dict[str, Any]:
         with self.transaction():
+            record = self.records.require(record_id)
+            project_id = str(record.get("project_id") or DEFAULT_PROJECT)
             assertion_id = add_assertion(
                 self.con,
                 record_id,
@@ -1092,12 +1140,21 @@ class MemoryFabric:
                 _polarity(polarity),
                 confidence,
                 meta={"subject_type": subject_type, "object_type": object_type},
+                project_id=project_id,
             )
             subject_node = self.graph.upsert_node(
-                subject_type, subject, confidence=confidence, source_record=record_id
+                subject_type,
+                subject,
+                confidence=confidence,
+                source_record=record_id,
+                project_id=project_id,
             )
             object_node = self.graph.upsert_node(
-                object_type, object_, confidence=confidence, source_record=record_id
+                object_type,
+                object_,
+                confidence=confidence,
+                source_record=record_id,
+                project_id=project_id,
             )
             relation = predicate if _polarity(polarity) > 0 else f"not_{predicate}"
             edge_id = self.graph.add_edge(
@@ -1106,13 +1163,16 @@ class MemoryFabric:
                 relation,
                 source_record=record_id,
                 confidence=confidence,
+                project_id=project_id,
             )
             return {"assertion_id": assertion_id, "edge_id": edge_id}
 
     # -- contradictions -----------------------------------------------------
 
-    def contradictions(self) -> list[dict[str, Any]]:
-        return list_open(self.con)
+    def contradictions(
+        self, project_id: str = DEFAULT_PROJECT
+    ) -> list[dict[str, Any]]:
+        return list_open(self.con, project_id=project_id)
 
     def _mark_losing_edge(self, assertion_id: str) -> int:
         """Close the graph edge that the rejected assertion created (GK-02).
@@ -1152,8 +1212,13 @@ class MemoryFabric:
                 result["edges_contradicted"] = self._mark_losing_edge(loser)
             return result
 
-    def assertions(self, record_id: str) -> list[dict[str, Any]]:
-        return assertions_for(self.con, record_id)
+    def assertions(
+        self, record_id: str, project_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        if project_id is None:
+            record = self.records.get(record_id)
+            project_id = str(record.get("project_id")) if record else None
+        return assertions_for(self.con, record_id, project_id=project_id)
 
     # -- procedures ---------------------------------------------------------
 
@@ -1163,10 +1228,14 @@ class MemoryFabric:
         steps: Sequence[str],
         trigger: str | None = None,
         preconditions: Sequence[str] = (),
+        *,
+        project_id: str = DEFAULT_PROJECT,
     ) -> str:
         """Compatibility writer for a bare procedure row."""
 
-        return self.records.add_procedure(name, steps, trigger, preconditions)
+        return self.records.add_procedure(
+            name, steps, trigger, preconditions, project_id=project_id
+        )
 
     @staticmethod
     def _procedure_text(
@@ -1200,6 +1269,7 @@ class MemoryFabric:
         source: str,
         source_kind: str,
         confidence: float = 1.0,
+        project_id: str | None = None,
     ) -> dict[str, Any]:
         """Reconcile an evidence record with a trusted live value.
 
@@ -1230,6 +1300,11 @@ class MemoryFabric:
         if not 0.0 <= float(confidence) <= 1.0:
             raise ValueError("confidence must be in [0, 1]")
         old = self.records.require(str(record_id))
+        record_project = clean_project_id(str(old.get("project_id") or DEFAULT_PROJECT))
+        if project_id is not None and clean_project_id(project_id) != record_project:
+            raise ValueError(
+                f"record {record_id} belongs to {record_project!r}, not {project_id!r}"
+            )
         if old["tombstoned"]:
             raise ValueError(f"record {record_id} is tombstoned")
         if old["status"] != "active":
@@ -1275,6 +1350,7 @@ class MemoryFabric:
             observed = self.observe(
                 notice,
                 kind=old["kind"],
+                project_id=record_project,
                 source=clean_source,
                 confidence=float(confidence),
                 meta={
@@ -1361,6 +1437,7 @@ class MemoryFabric:
         trigger: str | None = None,
         preconditions: Sequence[str] = (),
         source: str | None = None,
+        project_id: str = DEFAULT_PROJECT,
     ) -> dict[str, Any]:
         """Save a procedure from a finished task and keep one current version.
 
@@ -1380,6 +1457,7 @@ class MemoryFabric:
             raise ValueError("procedure outcome must not be empty")
         if not 0.0 <= float(confidence) <= 1.0:
             raise ValueError("confidence must be in [0, 1]")
+        project_id = clean_project_id(project_id)
         clean_steps = [str(step).strip() for step in steps if str(step).strip()]
         if not clean_steps:
             raise ValueError("procedure needs at least one non-empty step")
@@ -1391,8 +1469,9 @@ class MemoryFabric:
             current = next(
                 (
                     row
-                    for row in self.records.current_procedures()
+                    for row in self.records.current_procedures(project_id=project_id)
                     if self.records.procedure_key(str(row["name"])) == key
+                    and str(row.get("project_id")) == project_id
                 ),
                 None,
             )
@@ -1413,7 +1492,9 @@ class MemoryFabric:
                         "version": int(current["version"]),
                         "superseded": None,
                     }
-            version = self.records.next_procedure_version(clean_name)
+            version = self.records.next_procedure_version(
+                clean_name, project_id=project_id
+            )
             content = self._procedure_text(
                 clean_name,
                 clean_steps,
@@ -1444,6 +1525,7 @@ class MemoryFabric:
                     "check_reason": None if source else "procedure has no live source",
                 },
                 source=source,
+                project_id=project_id,
                 extract=False,
                 check_near=False,
             )
@@ -1457,6 +1539,7 @@ class MemoryFabric:
                 outcome=str(outcome).strip(),
                 confidence=float(confidence),
                 record_id=observed["record_id"],
+                project_id=project_id,
             )
             superseded: dict[str, Any] | None = None
             if current is not None:
@@ -1486,16 +1569,24 @@ class MemoryFabric:
     def record_procedure_outcome(self, procedure_id: str, success: bool) -> None:
         self.records.record_procedure_outcome(procedure_id, success)
 
-    def procedures(self) -> list[dict[str, Any]]:
-        return self.records.procedures()
+    def procedures(self, project_id: str | None = DEFAULT_PROJECT) -> list[dict[str, Any]]:
+        return self.records.procedures(project_id=project_id)
 
-    def current_procedures(self) -> list[dict[str, Any]]:
-        return self.records.current_procedures()
+    def current_procedures(
+        self, project_id: str | None = DEFAULT_PROJECT
+    ) -> list[dict[str, Any]]:
+        return self.records.current_procedures(project_id=project_id)
 
-    def mark_procedure_stale(self, name_or_id: str, reason: str = "manual") -> dict[str, Any]:
+    def mark_procedure_stale(
+        self,
+        name_or_id: str,
+        reason: str = "manual",
+        *,
+        project_id: str = DEFAULT_PROJECT,
+    ) -> dict[str, Any]:
         rows = [
             row
-            for row in self.records.procedures()
+            for row in self.records.procedures(project_id=project_id)
             if row["id"] == str(name_or_id)
             or self.records.procedure_key(str(row["name"]))
             == self.records.procedure_key(str(name_or_id))
@@ -1507,7 +1598,9 @@ class MemoryFabric:
             self.records.mark_procedure_stale(str(row["id"]), reason)
         return {"stale": len(current), "reason": reason}
 
-    def expire_stale_procedures(self, stale_after_days: int | None = None) -> int:
+    def expire_stale_procedures(
+        self, stale_after_days: int | None = None, *, project_id: str | None = None
+    ) -> int:
         """Mark current procedures not used within the configured time stale."""
 
         days = self.config.procedure_stale_days if stale_after_days is None else int(stale_after_days)
@@ -1515,7 +1608,10 @@ class MemoryFabric:
             return 0
         cutoff = datetime.now(timezone.utc) - timedelta(days=days)
         expired = 0
-        for procedure in self.records.current_procedures():
+        exact = clean_project_id(project_id) if project_id is not None else None
+        for procedure in self.records.current_procedures(project_id=project_id):
+            if exact is not None and str(procedure.get("project_id")) != exact:
+                continue
             stamp = procedure.get("last_used_at") or procedure.get("created_at") or procedure.get("updated_at")
             if not stamp:
                 continue
@@ -1532,7 +1628,13 @@ class MemoryFabric:
                 expired += 1
         return expired
 
-    def erase_procedure(self, name_or_id: str, *, confirm: bool = False) -> dict[str, Any]:
+    def erase_procedure(
+        self,
+        name_or_id: str,
+        *,
+        confirm: bool = False,
+        project_id: str = DEFAULT_PROJECT,
+    ) -> dict[str, Any]:
         """Erase every version by name, or one version by id, and every arm."""
 
         if confirm is not True:
@@ -1540,7 +1642,7 @@ class MemoryFabric:
                 "erase_procedure requires explicit confirmation (confirm=True); "
                 "nothing was deleted"
             )
-        all_rows = self.records.procedures()
+        all_rows = self.records.procedures(project_id=project_id)
         target = next(
             (row for row in all_rows if row["id"] == str(name_or_id)),
             None,

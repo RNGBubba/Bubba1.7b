@@ -11,8 +11,8 @@ The graph is built from facts only: typed nodes, typed edges and a closed list o
 ## The shape
 
 - **Nine node types** and **fourteen relations**, a closed list. Source: the project plan. The code enforces its own closed lists in `graph.py`; the exact names are in that file.
-- A node has a type, a name, a confidence and a source record.
-- An edge has a relation, a source, a target, a status, a confidence and a validity window.
+- A node has a type, a name, a confidence, a source record and a `project_id`.
+- An edge has a relation, a source, a target, a status, a confidence, a validity window and the same `project_id`.
 
 ## How a fact becomes an edge
 
@@ -33,12 +33,14 @@ The graph is built from facts only: typed nodes, typed edges and a closed list o
 - A model's guess never walks.
 - An expired edge is kept and shown faded; it is not deleted.
 - A typed lookup never crosses types: a node named "Bubba" of type `model` is a different node from one of type `person`.
+- A node identity includes the project: `UNIQUE(project_id, name_key, type)`. The same name and type in two projects are two nodes.
+- A graph walk from project A reads A plus `shared`; it never reaches a B node or a B edge. `graph.node(id)` and `graph.edges()` stay low-level admin calls; the reader always passes the project.
 
 ## What is not built
 
-- A per-project graph. The graph is shared, and `GET /api/chat/graph` says so in one line.
 - A graph view for the new site. The old Internals page draws it; the rebuild comes later.
+- The vault mirror still exports the whole graph; it is a maintenance view, not a project reader.
 
 ## Counts
 
-Measured 2026-12-12: the v2 store was copied from the old working store and has **41 nodes and 36 edges**, the same counts as the old tree. S0 read the old graph but did not use the graph channel; the new path has it. [[S0 Baseline 2026-12-12]] has the baseline; [[S4 Live Writable Store 2026-12-12]] has the move.
+Measured 2026-12-12: the v2 store was copied from the old working store and has **41 nodes and 36 edges**, the same counts as the old tree. The S9 migration put every node and edge in `default`; the project proof added two same-name nodes in A and B and a two-hop walk from A reached only `Alpha Beacon`, then the live snapshot was restored. See [[S9 Project Memory 2026-12-12]]. S0 read the old graph but did not use the graph channel; the new path has it. [[S0 Baseline 2026-12-12]] has the baseline; [[S4 Live Writable Store 2026-12-12]] has the move.

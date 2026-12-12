@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ...util import atomic_write_text, json_dumps, now_iso
+from .config import DEFAULT_PROJECT
 from .contradictions import detect
 from .dedupe import DuplicateDetector
 from .embeddings import VectorIndex, embed_documents
@@ -141,10 +142,29 @@ class Consolidator:
                 self.fabric.records.end_session(row["id"])
                 stats["sessions_closed"] += 1
 
+    def _session_project(self, session_id: str) -> str | None:
+        """The one project a session's records belong to, or None when mixed."""
+
+        rows = self.fabric.con.execute(
+            "SELECT DISTINCT project_id FROM memory_record "
+            "WHERE session_id = ? AND tombstoned = 0",
+            (session_id,),
+        ).fetchall()
+        projects = {str(row["project_id"]) for row in rows}
+        if not projects:
+            return DEFAULT_PROJECT
+        return next(iter(projects)) if len(projects) == 1 else None
+
     def _promote_working(self, stats: dict[str, Any]) -> None:
         for session in self.fabric.records.sessions(status="ended"):
             slots = self.fabric.records.working(session["id"])
             if not slots:
+                continue
+            project_id = self._session_project(session["id"])
+            if project_id is None:
+                stats["errors"].append(
+                    {"session": session["id"], "error": "working slots span projects; not promoted"}
+                )
                 continue
             text = json_dumps(slots)
             raw_id = self.fabric.raw.put_text(
@@ -158,6 +178,7 @@ class Consolidator:
             self.fabric.records.create(
                 "episodic",
                 content,
+                project_id=project_id,
                 session_id=session["id"],
                 raw_id=raw_id,
                 confidence=0.6,
@@ -185,6 +206,16 @@ class Consolidator:
             records = [dict(row) for row in rows if row["id"] not in already]
             if not records:
                 continue
+            projects = {str(record["project_id"]) for record in records}
+            if len(projects) != 1:
+                stats["errors"].append(
+                    {
+                        "session": session["id"],
+                        "error": "session records span projects; summary skipped",
+                    }
+                )
+                continue
+            project_id = next(iter(projects))
             contents = [record["content"][:240] for record in records[:10]]
             raw_ids: list[str] = []
             for record in records:
@@ -213,6 +244,7 @@ class Consolidator:
             summary_id = self.fabric.records.create(
                 "episodic",
                 content,
+                project_id=project_id,
                 session_id=session["id"],
                 raw_id=raw_id,
                 confidence=0.55,
@@ -283,8 +315,8 @@ class Consolidator:
 
     def _sync_graph(self, stats: dict[str, Any]) -> None:
         rows = self.fabric.con.execute(
-            "SELECT a.*, r.meta AS record_meta FROM assertion a "
-            "JOIN memory_record r ON r.id = a.record_id "
+            "SELECT a.*, r.meta AS record_meta, r.project_id AS record_project_id "
+            "FROM assertion a JOIN memory_record r ON r.id = a.record_id "
             "WHERE r.tombstoned = 0 AND a.status != 'rejected'"
         ).fetchall()
         for row in rows:
@@ -292,17 +324,20 @@ class Consolidator:
             record_meta = json.loads(row["record_meta"] or "{}")
             subject_type = meta.get("subject_type") or record_meta.get("subject_type", "concept")
             object_type = meta.get("object_type") or record_meta.get("object_type", "concept")
+            project_id = str(row["record_project_id"] or row["project_id"])
             subject = self.fabric.graph.upsert_node(
                 subject_type,
                 row["subject"],
                 confidence=float(row["confidence"]),
                 source_record=row["record_id"],
+                project_id=project_id,
             )
             object_node = self.fabric.graph.upsert_node(
                 object_type,
                 row["object"],
                 confidence=float(row["confidence"]),
                 source_record=row["record_id"],
+                project_id=project_id,
             )
             relation = row["predicate"]
             if int(row["polarity"]) < 0:
@@ -313,6 +348,7 @@ class Consolidator:
                 relation,
                 source_record=row["record_id"],
                 confidence=float(row["confidence"]),
+                project_id=project_id,
             )
             stats["assertions_synced"] += 1
 

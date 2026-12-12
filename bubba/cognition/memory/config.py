@@ -7,11 +7,48 @@ memory service starts on a machine with no CUDA installation.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ...budgets import BUDGET_TOKENS
 from ...config import ProjectPaths
+
+# The named project that owns every row migrated from the old single store.
+# ``shared`` is the one explicit cross-project scope; no other project id is
+# broadcast to another project.
+DEFAULT_PROJECT = "default"
+SHARED_PROJECT = "shared"
+_PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
+
+
+def clean_project_id(value: object | None) -> str:
+    """Return a safe project id, or raise with the accepted shape.
+
+    A project id is a label, not a path. It is case-folded so ``Alpha`` and
+    ``alpha`` cannot split one project into two stores.
+    """
+
+    text = str(value if value is not None else DEFAULT_PROJECT).strip().casefold()
+    if not _PROJECT_RE.fullmatch(text):
+        raise ValueError(
+            "project_id must start with a letter or digit and use only "
+            "lowercase letters, digits, dot, dash or underscore"
+        )
+    return text
+
+
+def visible_projects(project_id: object | None = DEFAULT_PROJECT) -> tuple[str, str]:
+    """The requested project and the one shared scope.
+
+    If the caller asks for the shared scope itself, only shared rows are
+    visible. No other project is ever added.
+    """
+
+    project = clean_project_id(project_id)
+    if project == SHARED_PROJECT:
+        return (SHARED_PROJECT, SHARED_PROJECT)
+    return (project, SHARED_PROJECT)
 
 
 @dataclass(frozen=True)

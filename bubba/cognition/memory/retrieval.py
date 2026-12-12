@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ...util import json_dumps, new_id, now_iso, token_estimate
-from ..memory.config import MemoryConfig
+from ..memory.config import DEFAULT_PROJECT, MemoryConfig
 from .embeddings import Embedder, VectorIndex, embed_query
 from .lexical import LexicalIndex
 from .records import RecordStore
@@ -275,8 +275,39 @@ class Retriever:
             config.store, self.con, embedder.name, embedder.dim
         )
 
+    @staticmethod
+    def _get_many_with_project(records, ids, project_id: str = DEFAULT_PROJECT):
+        """Bulk fetch with a project filter, or a legacy fake without one."""
+
+        try:
+            return records.get_many(ids, project_id=project_id)
+        except TypeError as exc:
+            if "project_id" not in str(exc):
+                raise
+            return records.get_many(ids)
+
+    @staticmethod
+    def _search_with_project(channel, *args, project_id: str = DEFAULT_PROJECT, **kwargs):
+        """Call a channel with its project filter, or a legacy fake without it.
+
+        Production stores all accept ``project_id``. A few evaluation fakes
+        predate the project column; they are test-only channels and cannot
+        cross a real project. A real TypeError from inside the channel is not
+        hidden.
+        """
+
+        try:
+            return channel(*args, project_id=project_id, **kwargs)
+        except TypeError as exc:
+            if "project_id" not in str(exc):
+                raise
+            return channel(*args, **kwargs)
+
     def conditional_confidence(
-        self, query: str, lexical_hits: Sequence[tuple[str, float]] | None = None
+        self,
+        query: str,
+        lexical_hits: Sequence[tuple[str, float]] | None = None,
+        project_id: str = DEFAULT_PROJECT,
     ) -> dict[str, Any]:
         """Is the keyword list strong enough to lead the conditional merge?
 
@@ -287,11 +318,19 @@ class Retriever:
         zero and is called weak.
         """
 
-        hits = list(lexical_hits) if lexical_hits is not None else self.lexical.search(query, limit=20)
+        hits = (
+            list(lexical_hits)
+            if lexical_hits is not None
+            else self._search_with_project(
+                self.lexical.search, query, limit=20, project_id=project_id
+            )
+        )
         if not hits:
             return {"confident": False, "coverage": 0.0, "top_score": 0.0, "top_id": None}
         top_id, top_score = hits[0]
-        record = self.records.get_many([top_id]).get(top_id)
+        record = self._get_many_with_project(
+            self.records, [top_id], project_id=project_id
+        ).get(top_id)
         query_terms = _content_terms(query)
         hit_terms = _content_terms(record.get("content") if record else "")
         coverage = len(query_terms & hit_terms) / len(query_terms) if query_terms else 0.0
@@ -311,6 +350,7 @@ class Retriever:
         kinds: Iterable[str] | None = None,
         channels: Iterable[str] | None = None,
         fusion: str | None = None,
+        project_id: str = DEFAULT_PROJECT,
     ) -> list[Hit]:
         """Rank the channels and never let one channel hide the other's best hits.
 
@@ -349,10 +389,23 @@ class Retriever:
                 "fusion must be 'safe', 'legacy', 'conditional' or 'vector_first'"
             )
         limit = max(1, int(limit))
-        lexical_hits = self.lexical.search(query, limit=limit * 3, kinds=kinds)
-        vector_hits = self.vector_index.search(embed_query(self.embedder, query), limit=limit * 3)
+        lexical_hits = self._search_with_project(
+            self.lexical.search,
+            query,
+            limit=limit * 3,
+            kinds=kinds,
+            project_id=project_id,
+        )
+        vector_hits = self._search_with_project(
+            self.vector_index.search,
+            embed_query(self.embedder, query),
+            limit=limit * 3,
+            project_id=project_id,
+        )
         conditional = (
-            self.conditional_confidence(query, lexical_hits) if fusion == "conditional" else None
+            self.conditional_confidence(query, lexical_hits, project_id=project_id)
+            if fusion == "conditional"
+            else None
         )
         # ``vector_only`` must really be vector-only (GR-02): a channel that is
         # not allowed contributes no RRF term, not just no label.
@@ -380,7 +433,9 @@ class Retriever:
         hits: list[Hit] = []
         # One bulk fetch for the candidates, not three queries per candidate
         # (ML-26).
-        fetched = self.records.get_many(fused.keys())
+        fetched = self._get_many_with_project(
+            self.records, fused.keys(), project_id=project_id
+        )
         for record_id, item in fused.items():
             record = fetched.get(record_id)
             if record is None or record["tombstoned"]:
@@ -512,6 +567,7 @@ class Retriever:
         persist: bool = True,
         hits: Sequence[Hit] | None = None,
         channels: Iterable[str] | None = None,
+        project_id: str = DEFAULT_PROJECT,
     ) -> EvidencePack:
         limit_tokens = self.config.budget(budget)
         if budget == "deep" and not _real_reason(reason):
@@ -526,7 +582,9 @@ class Retriever:
         # A caller that already searched passes its hits in, so one query runs
         # the hybrid search once instead of twice (GR-01).
         if hits is None:
-            hits = self.search(query, limit=limit, kinds=kinds, channels=channels)
+            hits = self.search(
+                query, limit=limit, kinds=kinds, channels=channels, project_id=project_id
+            )
         else:
             hits = list(hits)
         selected: list[EvidenceItem] = []

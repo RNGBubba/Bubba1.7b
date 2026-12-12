@@ -21,14 +21,14 @@ Per-project memory is live. Every project-owned row carries a `project_id`; the 
 
 The project columns are in `bubba/cognition/memory/schema.sql`; the helpers are `DEFAULT_PROJECT`, `SHARED_PROJECT`, `clean_project_id` and `visible_projects` in `bubba/cognition/memory/config.py`.
 
-## 2. Schema 3 and the live migration
+## 2. Schema 4 and the live migration
 
-`SCHEMA_VERSION` is **3**. Migration 3 adds `project_id` to `memory_record`, `assertion`, `contradiction`, `graph_node`, `graph_edge` and `procedure`, rebuilds `graph_node` from `UNIQUE(name_key, type)` to `UNIQUE(project_id, name_key, type)`, and creates the project indexes. It uses individual statements, not `executescript`, so the migration stays in one transaction.
+`SCHEMA_VERSION` is **4**. Migration 3 adds `project_id` to `memory_record`, `assertion`, `contradiction`, `graph_node`, `graph_edge` and `procedure`, rebuilds `graph_node` from `UNIQUE(name_key, type)` to `UNIQUE(project_id, name_key, type)`, and creates the project indexes. Migration 4 makes the live open-edge unique key `(project_id, src, dst, relation)`, matching `schema.sql`. Both use individual statements, not `executescript`, so a migration stays in one transaction.
 
-The backup was made first with the SQLite backup API and verified: `E:/BubbaAIv2/backups/20261212-140125`, integrity `ok`, no stray WAL. The migration command was:
+The backup was made first with the SQLite backup API and verified: `E:/BubbaAIv2/backups/20261212-143854`, integrity `ok`, no stray WAL. The migration command was:
 
 ```bat
-E:\BubbaAIv2-s1-venv\Scripts\python.exe scripts\migrate_projects.py --store E:/BubbaAIv2/store --backup E:/BubbaAIv2/backups/20261212-140125
+E:\BubbaAIv2-s1-venv\Scripts\python.exe scripts\migrate_projects.py --store E:/BubbaAIv2/store --backup E:/BubbaAIv2/backups/20261212-143854
 ```
 
 Counts before and after are identical:
@@ -45,11 +45,11 @@ Counts before and after are identical:
 | `record_revision` | 233 | 233 | — |
 | `vector_entry` | 449 | 449 | — |
 
-The result is `data/eval/memory/project_migration.json`; `changed_counts` is empty and the schema version is 3. The live store remains **224 active records, 228 total, 227 BGE rows and one current procedure**. The old `E:/BubbaAI/store` fallback was not read, written or deleted.
+The result is `data/eval/memory/project_migration.json`; `changed_counts` is empty and the schema version is 4. The live store remains **224 active records, 228 total, 227 BGE rows and one current procedure**, now schema **4**. The old `E:/BubbaAI/store` fallback was not read, written or deleted.
 
 ## 3. Tests
 
-`tests/test_memory_projects.py` was written before the implementation. The first run failed at import with `ImportError: cannot import name 'DEFAULT_PROJECT'`; the run is the fail-first record. The audit then added correction, dedupe, consolidation and shared-alias regression cases. The file now has **16 passed in 11.10 s**. It covers:
+`tests/test_memory_projects.py` was written before the implementation. The first run failed at import with `ImportError: cannot import name 'DEFAULT_PROJECT'`; the run is the fail-first record. The audit then added correction, dedupe, consolidation and shared-alias regression cases. The file now has **16 passed in 11.16 s**. It covers:
 
 - A and B with near-identical text: A's search never returns B's record, and B's never returns A's.
 - The graph walk from A reaches A's node and not B's node when both use the same name and relation.
@@ -64,7 +64,7 @@ The result is `data/eval/memory/project_migration.json`; `changed_counts` is emp
 - A derived associative record keeps the edge's project and does not fall into `default`.
 - The migration test builds an old v1-like store, migrates it, keeps table counts, and finds every row in `default`.
 
-The wider scoped memory group without the stale S2 pins is **168 passed in 156.23 s**. That group is `test_memory`, projects, durability, eval, fusion, honesty, index, integrity, lows, procedures, readiness, real-store, S1, S3, writable and graph-temporal.
+The wider scoped memory group without the stale S2 pins is **168 passed in 149.31 s**. That group is `test_memory`, projects, durability, eval, fusion, honesty, index, integrity, lows, procedures, readiness, real-store, S1, S3, writable and graph-temporal.
 
 ## 4. The live proof
 
@@ -72,16 +72,16 @@ The proof ran on the migrated live store and then restored it from a verified wh
 
 | Result | Value |
 |---|---|
-| Alpha record | `rec_d5c236e7fdf04ef4` (`ALPHA-731`) |
-| Beta record | `rec_aa2f16e6f10d66a3` (`BETA-942`) |
-| Shared record | `rec_4e6a06e0f4a9d8f9` |
+| Alpha record | `rec_e2823bd51bf6e5ee` (`ALPHA-731`) |
+| Beta record | `rec_37f8d3eecbe68ea4` (`BETA-942`) |
+| Shared record | `rec_33dff52b3dcf5d5b` |
 | A search sees A and shared, not B | pass |
 | B search sees B and shared, not A | pass |
 | A graph walk names `Alpha Beacon`, not `Beta Beacon` | pass |
 | A procedure sees shared, not B's procedure | pass |
 | A prompt has `ALPHA-731`, not `BETA-942` | pass |
-| CPU answer | **ALPHA-731**, record `rec_d5c236e7fdf04ef4`, no beta code |
-| CPU answer time | **8.512 s** |
+| CPU answer | **ALPHA-731**, record `rec_e2823bd51bf6e5ee`, no beta code |
+| CPU answer time | **16.022 s** |
 | Snapshot restored | pass; proof rows 0 |
 
 The answer was produced by LFM3-1.7B-Q4_K_M on the CPU with `-ngl 0` and `--reasoning off`. No model was put on the card. The result is `data/eval/memory/project_turn_proof.json`. The wrapper is `scripts/run_project_proof.py`; it starts the proof in a child, waits for the child to exit, and only then restores, so Windows has no open database handle.
@@ -90,7 +90,9 @@ The earlier S8 turn check added **33.0 ms median** to a warm search and **0.903 
 
 ## 5. What remains open
 
-- The S2 tests that pin the old 222-record baseline fail against the current 228-row live store (`old_only` is 54, not 49). That is a stale benchmark pin, not a project-isolation failure; the S2 tests are not part of the 16 project tests or the 168 passing scoped group.
+- The S2 tests that pin the old 222-record baseline fail against the current 228-row live store (`old_only` is 54, not 49; **5 failed / 3 passed**). That is a stale benchmark pin, not a project-isolation failure; the S2 tests are not part of the 16 project tests or the 168 passing scoped group.
+- The original five scenarios were written before the implementation and failed first at import with the missing `DEFAULT_PROJECT` name. The later correction, dedupe, consolidation and shared-alias cases were added after the Review agent found the gaps; they are regression tests, not demonstrated fail-first cases.
+- Low-level admin reads (`records.list_records`, `graph.node`, `graph.edges`) still accept no project and return the whole store. The normal reader, serving path and `MemoryFabric` procedure reads pass the project; these are maintenance calls.
 - The site Memory page is the site owner's and was not edited. The site still reports the old count until that owner updates it.
 - Vault mirror export is still a whole-store maintenance view; it does not filter by project. The normal reader and serving path do.
 - No push was done. The project work is a local commit.

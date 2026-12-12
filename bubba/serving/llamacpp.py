@@ -132,6 +132,7 @@ class LlamaCppConfig:
     memory_root: Path | None = None
     memory_limit: int = 5
     memory_chars: int = 3000
+    memory_project: str = "default"
 
     def __post_init__(self) -> None:
         if self.host not in LOOPBACK:
@@ -198,6 +199,7 @@ class LlamaCppConfig:
             memory_root=path("memory_root"),
             memory_limit=int(data.get("memory_limit") or 5),
             memory_chars=int(data.get("memory_chars") or 3000),
+            memory_project=str(data.get("memory_project") or "default"),
         )
 
     @classmethod
@@ -913,6 +915,7 @@ class LlamaCppApp:
                 config.memory_root,
                 limit=config.memory_limit,
                 max_chars=config.memory_chars,
+                project_id=config.memory_project,
             )
             if config.memory_root is not None
             else None

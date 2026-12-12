@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from ..cognition.memory.api import open_memory
+from ..cognition.memory.config import DEFAULT_PROJECT, clean_project_id
 from ..cognition.memory.retrieval import defuse
 
 MEMORY_RULES = """MEMORY RULES:
@@ -156,8 +157,16 @@ class MemoryReader:
     file/code-backed record; the health probe opts out.
     """
 
-    def __init__(self, root: str | Path, *, limit: int = 5, max_chars: int = 3000) -> None:
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        limit: int = 5,
+        max_chars: int = 3000,
+        project_id: str = DEFAULT_PROJECT,
+    ) -> None:
         self.root = Path(root).expanduser().resolve()
+        self.project_id = clean_project_id(project_id)
         if limit < 1:
             raise ValueError("memory limit must be at least 1")
         if max_chars < 500:
@@ -199,7 +208,12 @@ class MemoryReader:
             try:
                 if self._fabric is None:
                     self._fabric = open_memory(self.root)
-                self._fabric.search("__bubba_health__", limit=1, live_check=False)
+                self._fabric.search(
+                    "__bubba_health__",
+                    limit=1,
+                    live_check=False,
+                    project_id=self.project_id,
+                )
             except Exception as exc:  # noqa: BLE001 - the reason is the product here
                 self._error = f"memory search failed: {type(exc).__name__}: {exc}"
                 return False
@@ -207,7 +221,12 @@ class MemoryReader:
             return True
 
     def search(
-        self, query: str, *, limit: int | None = None, live_check: bool = True
+        self,
+        query: str,
+        *,
+        limit: int | None = None,
+        live_check: bool = True,
+        project_id: str | None = None,
     ) -> list[MemoryRecord]:
         """The store's top hits for ``query``; the turn checks live sources."""
 
@@ -223,7 +242,12 @@ class MemoryReader:
             try:
                 if self._fabric is None:
                     self._fabric = open_memory(self.root)
-                hits = self._fabric.search(text, limit=wanted, live_check=live_check)
+                hits = self._fabric.search(
+                    text,
+                    limit=wanted,
+                    live_check=live_check,
+                    project_id=project_id or self.project_id,
+                )
                 self._error = ""
             except Exception as exc:
                 self._error = f"memory search failed: {type(exc).__name__}: {exc}"
@@ -346,7 +370,9 @@ def prepare_chat(reader: MemoryReader | None, payload: dict[str, Any]) -> Prepar
         error = "no user question to search"
     else:
         try:
-            records = reader.search(question)
+            records = reader.search(
+                question, project_id=payload.get("project_id") or reader.project_id
+            )
         except MemoryUnavailable as exc:
             error = str(exc)
     excluded = 0

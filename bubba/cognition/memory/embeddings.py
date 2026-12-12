@@ -34,6 +34,7 @@ from typing import Any, Protocol, runtime_checkable
 import numpy as np
 
 from ...log import get_logger
+from .config import visible_projects
 from ...util import (
     atomic_write_bytes,
     json_dumps,
@@ -617,6 +618,7 @@ class VectorIndex:
         query_vector: np.ndarray,
         limit: int = 50,
         allowed_ids: Iterable[str] | None = None,
+        project_id: str | None = None,
     ) -> list[tuple[str, float]]:
         query = np.asarray(query_vector, dtype=np.float32).reshape(-1)
         if query.shape[0] != self.dim:
@@ -625,10 +627,19 @@ class VectorIndex:
         if norm == 0:
             return []
         query = query / norm
-        rows = self.con.execute(
-            "SELECT record_id, row FROM vector_entry WHERE model = ? ORDER BY row",
-            (self.model,),
-        ).fetchall()
+        if project_id is None:
+            rows = self.con.execute(
+                "SELECT record_id, row FROM vector_entry WHERE model = ? ORDER BY row",
+                (self.model,),
+            ).fetchall()
+        else:
+            first, second = visible_projects(project_id)
+            rows = self.con.execute(
+                "SELECT v.record_id, v.row FROM vector_entry v "
+                "JOIN memory_record r ON r.id = v.record_id "
+                "WHERE v.model = ? AND r.project_id IN (?, ?) ORDER BY v.row",
+                (self.model, first, second),
+            ).fetchall()
         if not rows:
             return []
         allowed = set(allowed_ids) if allowed_ids is not None else None

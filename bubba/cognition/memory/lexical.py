@@ -14,6 +14,8 @@ import re
 import sqlite3
 from collections.abc import Iterable
 
+from .config import DEFAULT_PROJECT, visible_projects
+
 _TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 MIN_TOKEN = 2
 
@@ -40,6 +42,7 @@ class LexicalIndex:
         query: str,
         limit: int = 50,
         kinds: Iterable[str] | None = None,
+        project_id: str = DEFAULT_PROJECT,
     ) -> list[tuple[str, float]]:
         match = build_match_query(query)
         if not match:
@@ -49,9 +52,10 @@ class LexicalIndex:
             "FROM lexical JOIN doc d ON d.rowid = lexical.rowid "
             "JOIN memory_record r ON r.id = d.record_id "
             "WHERE lexical MATCH ? AND r.status IN ('active','disputed') "
-            "AND r.tombstoned = 0"
+            "AND r.tombstoned = 0 AND r.project_id IN (?, ?)"
         )
-        parameters: list[object] = [match]
+        first, second = visible_projects(project_id)
+        parameters: list[object] = [match, first, second]
         if kinds:
             kinds = tuple(kinds)
             sql += " AND r.kind IN ({})".format(",".join("?" * len(kinds)))

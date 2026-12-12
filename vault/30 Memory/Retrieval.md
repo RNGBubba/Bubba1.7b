@@ -11,7 +11,7 @@ Retrieval turns a question into a small, sourced pack of evidence under a hard t
 ## The turn loop
 
 1. **Rewrite.** Clean the question, expand aliases and add the topic of the last two turns.
-2. **Search three ways.** Keyword search, meaning search and graph expansion.
+2. **Search three ways.** Keyword search, meaning search and graph expansion. Every channel reads the turn's project plus `shared`, never another project.
 3. **Fuse.** Merge the three lists into one ranking. The fusion is reciprocal-rank style: the code returns one fused score, not three raw ranks.
 4. **Re-rank.** Take the top 40 and keep 12.
 5. **Pack.** Fit the 12 under a token budget, best item last, so the model reads the strongest evidence closest to the question.
@@ -19,7 +19,7 @@ Retrieval turns a question into a small, sourced pack of evidence under a hard t
 
 ## Procedures in the turn path
 
-Before the three channels, `MemoryFabric.search` checks the current procedures for a normalized trigger or name match. On a match it prepends the procedure's `procedural` record, so the serving prompt carries `PROCEDURE: <name>` and the ordered `1.`…`n.` steps as the first record. The reader then updates `last_used_at` and `use_count`. Stale or superseded rows are never prepended. This is a name/trigger match, not a meaning match; see [[S6 Procedural Memory 2026-12-12]].
+Before the three channels, `MemoryFabric.search` checks the current procedures for a normalized trigger or name match in the turn's project plus `shared`. On a match it prepends the procedure's `procedural` record, so the serving prompt carries `PROCEDURE: <name>` and the ordered `1.`…`n.` steps as the first record. The reader then updates `last_used_at` and `use_count`. Stale or superseded rows are never prepended. This is a name/trigger match, not a meaning match; see [[S6 Procedural Memory 2026-12-12]].
 
 ## The budgets
 
@@ -43,7 +43,11 @@ Every item carries its source ids and its channels. A pack with no source is a b
 
 ## The graph channel
 
-Up to 12 records seed a two-hop walk. The walk reads at most 60 nodes and 100 edges and emits at most 6 graph items. An edge item names the relation and both ends, so a reader can see why it was included.
+Up to 12 records seed a two-hop walk. The walk reads at most 60 nodes and 100 edges and emits at most 6 graph items. It stays in the turn's project plus `shared`; a node or edge from another project is never a seed, an intermediate node or an item. An edge item names the relation and both ends, so a reader can see why it was included.
+
+## Project scope
+
+`MemoryFabric.search`, `pack`, `graphrag`, the lexical and vector indexes, assertions and procedures all take a `project_id`. The default is `default`; `shared` is the explicit standing-rule scope and reaches every project. `MemoryReader(project_id=...)` sets the turn project, and the serving payload can override it. The real proof put A, B and shared in the live store; A returned its own record and shared, B returned its own record and shared, and neither returned the other's code. See [[S9 Project Memory 2026-12-12]].
 
 ## Measured targets
 
@@ -63,7 +67,7 @@ The old store has 49 rows under `hashing-1024`, the retired name, and 173 rows u
 
 S0 measured what that does to the fused list. Lexical alone finds **99.29%** of the retrieval questions at 20. The fused list found **31.21%**. The vector channel pushed 96 lexical hits out of the top 20, because the old RRF **added** a weak dual rank to a strong single rank: a 60/60 dual hit beat a lexical rank 1. S1 changed the fusion to the best rank from either channel, not the sum, and protects every keyword-only record from the lexical top 20. The safe fusion finds **99.29%**. One question still misses lexically: "storage engine and search feature" against a record that says "SQLite with WAL and FTS5". Its gold is one of the 49 records without an active vector, so the BGE index cannot see it. The 3 multi-hop strict misses are graph joins for S5.
 
-The v2 store now holds **222 live BGE rows**; the old hash arm still has 222 rows. S1 installed `bge-small-en-v1.5` for the evaluation arm: 173 records, the same coverage as the old active shard, with the 49 old records still keyword-only. S2 embedded all 222 on a snapshot; the 49 add the semantic records and change the vector-only arm from 17/141 to 141/141 at 20 on the store-word set. S3 wrote all 222 BGE vectors into the working store; S4 copied that store into v2 and made BGE the live embedder. The live BGE path has meaning search for the 49; the hash path does not, and the live app no longer defaults to hash.
+The v2 store now holds **227 live BGE rows**; the old hash arm still has 222 rows, and the 222 number in the S0-S3 paragraphs is that historical baseline. S1 installed `bge-small-en-v1.5` for the evaluation arm: 173 records, the same coverage as the old active shard, with the 49 old records still keyword-only. S2 embedded all 222 on a snapshot; the 49 add the semantic records and change the vector-only arm from 17/141 to 141/141 at 20 on the store-word set. S3 wrote all 222 BGE vectors into the working store; S4 copied that store into v2 and made BGE the live embedder. The live BGE path has meaning search for the 49; the hash path does not, and the live app no longer defaults to hash.
 
 S2's 40 no-shared-word paraphrases are the honest test of meaning search. The lexical channel finds 6/40 at 20; the BGE vector channel finds 31/40; the keyword-first fused path finds 14/40. S3's conditional rule finds **28/40 at 20 (70%)** and **15/40 at 5 (37.5%)** with BGE, against 14/40 and 11/40 safe. S4 ran the vector-first union on the same 222-record index: **31/40 at 20 (77.5%)** and **17/40 at 5 (42.5%)**, with store R@20 tied at 100%. Vector-first is the live rule; its cost is 2.13 store R@5 points and 0.0122 store MRR. Conditional remains the fallback if R@5 becomes the gate. The hash conditional is worse (1/40 at 20, 2.5%), so it was never adopted. The reranker over the fused top 20 is rejected: about 1 s mean at batch 1 against the 170 ms budget, and it lowers paraphrase recall@5 and MRR; do not rerun. [[S4 Live Writable Store 2026-12-12]] has the current table; [[S2 Paraphrase and Reranker 2026-12-12]] and [[S3 Conditional Fusion, Live 49 and Expansion 2026-12-12]] have the history.
 

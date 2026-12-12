@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS memory_record(
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN
     ('working','episodic','semantic','procedural','associative','raw')),
+  project_id TEXT NOT NULL DEFAULT 'default',
   scope TEXT NOT NULL DEFAULT 'global',
   session_id TEXT,
   created_at TEXT NOT NULL,
@@ -96,6 +97,7 @@ CREATE TABLE IF NOT EXISTS working_slot(
 CREATE TABLE IF NOT EXISTS assertion(
   id TEXT PRIMARY KEY,
   record_id TEXT NOT NULL,
+  project_id TEXT NOT NULL DEFAULT 'default',
   subject TEXT NOT NULL,
   predicate TEXT NOT NULL,
   object TEXT NOT NULL,
@@ -110,6 +112,7 @@ CREATE INDEX IF NOT EXISTS idx_assertion_record ON assertion(record_id);
 
 CREATE TABLE IF NOT EXISTS contradiction(
   id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL DEFAULT 'default',
   subject TEXT NOT NULL,
   predicate TEXT NOT NULL,
   assertion_a TEXT NOT NULL,
@@ -122,6 +125,7 @@ CREATE TABLE IF NOT EXISTS contradiction(
 
 CREATE TABLE IF NOT EXISTS graph_node(
   id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL DEFAULT 'default',
   type TEXT NOT NULL,
   name TEXT NOT NULL,
   name_key TEXT NOT NULL,
@@ -131,7 +135,7 @@ CREATE TABLE IF NOT EXISTS graph_node(
   source_record TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  UNIQUE(name_key, type)
+  UNIQUE(project_id, name_key, type)
 );
 
 CREATE TABLE IF NOT EXISTS graph_alias(
@@ -143,6 +147,7 @@ CREATE INDEX IF NOT EXISTS idx_alias_key ON graph_alias(alias_key);
 
 CREATE TABLE IF NOT EXISTS graph_edge(
   id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL DEFAULT 'default',
   src TEXT NOT NULL,
   dst TEXT NOT NULL,
   relation TEXT NOT NULL,
@@ -162,7 +167,7 @@ CREATE INDEX IF NOT EXISTS idx_edge_fact ON graph_edge(src, dst, relation);
 -- ``scripts/dedupe_edges.py`` first on a store that may already hold duplicate
 -- open facts, or this index creation fails on the duplicate.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_edge_open_fact
-  ON graph_edge(src, dst, relation) WHERE valid_to IS NULL;
+  ON graph_edge(project_id, src, dst, relation) WHERE valid_to IS NULL;
 
 -- One edge can be asserted by several records; removing one source must not
 -- delete the fact (GK-10). graph_edge.source_record stays as the primary source
@@ -176,6 +181,7 @@ CREATE INDEX IF NOT EXISTS idx_edge_source_record ON graph_edge_source(source_re
 
 CREATE TABLE IF NOT EXISTS procedure(
   id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL,
   version INTEGER NOT NULL DEFAULT 1,
   trigger TEXT,
@@ -196,9 +202,8 @@ CREATE TABLE IF NOT EXISTS procedure(
   created_at TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
--- The index is created by migration 2 after an older store gets the new
--- columns. Keeping it in this script would run before the migration and fail
--- on a v1 store, which has a procedure table but no `stale` column.
+-- The current index is created by migration 3 after every old store has
+-- `project_id`; migration 2 still adds the older columns first.
 
 CREATE TABLE IF NOT EXISTS evidence_pack(
   id TEXT PRIMARY KEY,

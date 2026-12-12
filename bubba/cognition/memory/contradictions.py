@@ -14,6 +14,7 @@ import unicodedata
 from typing import Any
 
 from ...util import now_iso, sha256_text
+from .config import DEFAULT_PROJECT, clean_project_id, visible_projects
 from .normalize import normalize_name
 
 
@@ -85,6 +86,7 @@ def add_assertion(
     polarity: int = 1,
     confidence: float = 0.5,
     meta: dict[str, Any] | None = None,
+    project_id: str | None = None,
 ) -> str:
     if polarity not in (1, -1, True, False):
         raise ValueError("polarity must be 1/True or -1/False")
@@ -96,6 +98,12 @@ def add_assertion(
     if not subject_key or not predicate_key or not object_key:
         raise ValueError("subject, predicate and object must not be empty")
     polarity_value = 1 if int(polarity) == 1 else -1
+    if project_id is None:
+        row = connection.execute(
+            "SELECT project_id FROM memory_record WHERE id = ?", (record_id,)
+        ).fetchone()
+        project_id = row["project_id"] if row is not None else DEFAULT_PROJECT
+    project = clean_project_id(project_id)
     assertion_id = (
         "ast_"
         + sha256_text(f"{record_id}|{subject_key}|{predicate_key}|{object_key}|{polarity_value}")[
@@ -103,11 +111,12 @@ def add_assertion(
         ]
     )
     connection.execute(
-        "INSERT OR IGNORE INTO assertion(id, record_id, subject, predicate, object, "
-        "polarity, confidence, created_at, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO assertion(id, record_id, project_id, subject, predicate, object, "
+        "polarity, confidence, created_at, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             assertion_id,
             record_id,
+            project,
             subject_key,
             predicate_key,
             object_key,
@@ -120,24 +129,41 @@ def add_assertion(
     return assertion_id
 
 
-def assertions_for(connection: sqlite3.Connection, record_id: str) -> list[dict[str, Any]]:
-    rows = connection.execute(
-        "SELECT * FROM assertion WHERE record_id = ? ORDER BY created_at", (record_id,)
-    ).fetchall()
+def assertions_for(
+    connection: sqlite3.Connection, record_id: str, project_id: str | None = None
+) -> list[dict[str, Any]]:
+    if project_id is None:
+        rows = connection.execute(
+            "SELECT * FROM assertion WHERE record_id = ? ORDER BY created_at", (record_id,)
+        ).fetchall()
+    else:
+        first, second = visible_projects(project_id)
+        rows = connection.execute(
+            "SELECT * FROM assertion WHERE record_id = ? AND project_id IN (?, ?) "
+            "ORDER BY created_at",
+            (record_id, first, second),
+        ).fetchall()
     return [dict(row) for row in rows]
 
 
 def detect(connection: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Create contradiction rows for opposite-polarity assertions on the same triple."""
+    """Create contradiction rows for opposite-polarity assertions on the same triple.
+
+    Project id is part of the group key: a fact in project A and its opposite in
+    project B are two facts, not one contradiction.
+    """
 
     rows = connection.execute(
-        "SELECT * FROM assertion WHERE status = 'asserted' ORDER BY subject, predicate, object"
+        "SELECT * FROM assertion WHERE status = 'asserted' "
+        "ORDER BY project_id, subject, predicate, object"
     ).fetchall()
-    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
     for row in rows:
-        grouped.setdefault((row["subject"], row["predicate"], row["object"]), []).append(dict(row))
+        grouped.setdefault(
+            (row["project_id"], row["subject"], row["predicate"], row["object"]), []
+        ).append(dict(row))
     created: list[dict[str, Any]] = []
-    for (subject, predicate, object_), group in grouped.items():
+    for (project_id, subject, predicate, object_), group in grouped.items():
         positive = [item for item in group if int(item["polarity"]) == 1]
         negative = [item for item in group if int(item["polarity"]) == -1]
         if not positive or not negative:
@@ -147,10 +173,11 @@ def detect(connection: sqlite3.Connection) -> list[dict[str, Any]]:
         contradiction_id = "con_" + sha256_text(f"{left['id']}|{right['id']}")[:20]
         before = connection.total_changes
         connection.execute(
-            "INSERT OR IGNORE INTO contradiction(id, subject, predicate, assertion_a, "
-            "assertion_b, created_at, status) VALUES (?, ?, ?, ?, ?, ?, 'disputed')",
+            "INSERT OR IGNORE INTO contradiction(id, project_id, subject, predicate, assertion_a, "
+            "assertion_b, created_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'disputed')",
             (
                 contradiction_id,
+                project_id,
                 subject,
                 predicate,
                 left["id"],
@@ -180,13 +207,18 @@ def detect(connection: sqlite3.Connection) -> list[dict[str, Any]]:
     return created
 
 
-def list_open(connection: sqlite3.Connection) -> list[dict[str, Any]]:
+def list_open(
+    connection: sqlite3.Connection, project_id: str = DEFAULT_PROJECT
+) -> list[dict[str, Any]]:
+    first, second = visible_projects(project_id)
     rows = connection.execute(
         "SELECT c.*, a1.record_id AS record_a, a2.record_id AS record_b "
         "FROM contradiction c "
         "JOIN assertion a1 ON a1.id = c.assertion_a "
         "JOIN assertion a2 ON a2.id = c.assertion_b "
-        "WHERE c.status = 'disputed' ORDER BY c.created_at DESC"
+        "WHERE c.status = 'disputed' AND c.project_id IN (?, ?) "
+        "ORDER BY c.created_at DESC",
+        (first, second),
     ).fetchall()
     return [dict(row) for row in rows]
 

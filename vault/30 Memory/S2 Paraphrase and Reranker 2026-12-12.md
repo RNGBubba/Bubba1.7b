@@ -135,7 +135,7 @@ The Review agent read the pass before the Doc Audit:
 ## Tests
 
 - `tests/test_memory_eval.py` + `tests/test_memory_fusion.py`: **23 passed** after S3 (15 S0/eval, 5 fusion, 2 conditional, 1 MRR); 19 at the S2 close; 1.28 s, S0 venv.
-- `tests/test_memory_s2.py`: **8 passed** after S3 (7 at the S2 close; S3 added the conditional split); 59.00 s, S1 venv. It builds the real 222-record index, pins the 40-question split and loads the real reranker.
+- `tests/test_memory_s2.py`: **8 passed** after S3 (7 at the S2 close; S3 added the conditional split); 59.00 s, S1 venv. It builds the real 222-record index, pins the 40-question split and loads the real reranker. **Current state: 5 failed / 3 passed** against the 228-row live store; the 222 pin is stale, not a project-isolation failure.
 - `tests/test_memory_s1.py`: **4 passed** in 43.22 s, S1 venv.
 - The S2-close mixed session was **30 passed** in 103.71 s (19 eval/fusion + 4 S1 + 7 S2). With S3 the pieces are 23 + 4 + 8 = 35; the mixed session was not rerun.
 - At S2 close the scoped memory suite (6 files, no S1/S2/S3/rows) was **71 passed** in 38.98 s. S4 later made it **80 passed** (7 files); this S2 line is historical.

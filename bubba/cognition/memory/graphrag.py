@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from .config import DEFAULT_PROJECT
 from .graph import GraphStore, graph_evidence_items
 from .retrieval import EvidencePack, Retriever
 
@@ -48,7 +49,13 @@ class GraphRAG:
         self.max_graph_items = int(max_graph_items)
         self.raw_store = raw_store
 
-    def _graph_items(self, query: str, hits, as_of: str | None = None):
+    def _graph_items(
+        self,
+        query: str,
+        hits,
+        as_of: str | None = None,
+        project_id: str = DEFAULT_PROJECT,
+    ):
         if not hits:
             return []
         return graph_evidence_items(
@@ -59,6 +66,7 @@ class GraphRAG:
             max_items=self.max_graph_items,
             raw_store=self.raw_store,
             as_of=as_of,
+            project_id=project_id,
         )
 
     @staticmethod
@@ -88,14 +96,15 @@ class GraphRAG:
         limit: int | None = None,
         persist: bool = True,
         as_of: str | None = None,
+        project_id: str = DEFAULT_PROJECT,
     ) -> EvidencePack:
         if not str(query).strip():
             raise ValueError("query must not be empty")
         limit = self._hit_limit(budget, limit)
         # Search once and pass the hits in: build_evidence must not search
         # again (GR-01).
-        hits = self.retriever.search(query, limit=limit, kinds=kinds)
-        graph_items = self._graph_items(query, hits, as_of=as_of)
+        hits = self.retriever.search(query, limit=limit, kinds=kinds, project_id=project_id)
+        graph_items = self._graph_items(query, hits, as_of=as_of, project_id=project_id)
         return self.retriever.build_evidence(
             query,
             budget=budget,
@@ -105,6 +114,7 @@ class GraphRAG:
             limit=limit,
             extra_items=graph_items,
             hits=hits,
+            project_id=project_id,
             plan_extra={
                 "retriever": "graphrag",
                 "graph_hops": self.max_hops,
@@ -124,11 +134,12 @@ class GraphRAG:
         kinds: Iterable[str] | None = None,
         limit: int | None = None,
         persist: bool = True,
+        project_id: str = DEFAULT_PROJECT,
     ) -> EvidencePack:
         """Lexical plus vector fusion with no graph expansion: the baseline."""
 
         limit = self._hit_limit(budget, limit)
-        hits = self.retriever.search(query, limit=limit, kinds=kinds)
+        hits = self.retriever.search(query, limit=limit, kinds=kinds, project_id=project_id)
         return self.retriever.build_evidence(
             query,
             budget=budget,
@@ -137,6 +148,7 @@ class GraphRAG:
             kinds=kinds,
             limit=limit,
             hits=hits,
+            project_id=project_id,
             plan_extra={
                 "retriever": "hybrid-rrf",
                 "graph_hops": 0,
@@ -156,11 +168,14 @@ class GraphRAG:
         kinds: Iterable[str] | None = None,
         limit: int | None = None,
         persist: bool = True,
+        project_id: str = DEFAULT_PROJECT,
     ) -> EvidencePack:
         """The vector channel alone, with no lexical hits and no graph (GR-02)."""
 
         limit = self._hit_limit(budget, limit)
-        hits = self.retriever.search(query, limit=limit, kinds=kinds, channels=("vector",))
+        hits = self.retriever.search(
+            query, limit=limit, kinds=kinds, channels=("vector",), project_id=project_id
+        )
         return self.retriever.build_evidence(
             query,
             budget=budget,
@@ -169,6 +184,7 @@ class GraphRAG:
             kinds=kinds,
             limit=limit,
             hits=hits,
+            project_id=project_id,
             plan_extra={
                 "retriever": "vector-only",
                 "graph_hops": 0,
@@ -185,6 +201,7 @@ class GraphRAG:
         budget: str = "standard",
         max_tokens: int | None = None,
         reason: str | None = None,
+        project_id: str = DEFAULT_PROJECT,
     ) -> dict[str, Any]:
         """Return the graph arm, the hybrid baseline and the vector arm.
 
@@ -193,8 +210,10 @@ class GraphRAG:
         """
 
         # A comparison is not an answer: no arm writes an audit row.
-        hits = self.retriever.search(query, limit=DEFAULT_HIT_LIMIT)
-        graph_items = self._graph_items(query, hits)
+        hits = self.retriever.search(
+            query, limit=DEFAULT_HIT_LIMIT, project_id=project_id
+        )
+        graph_items = self._graph_items(query, hits, project_id=project_id)
         graph = self.retriever.build_evidence(
             query,
             budget=budget,
@@ -203,6 +222,7 @@ class GraphRAG:
             limit=DEFAULT_HIT_LIMIT,
             extra_items=graph_items,
             hits=hits,
+            project_id=project_id,
             plan_extra={"retriever": "graphrag", "graph_hops": self.max_hops},
             persist=False,
         )
@@ -213,10 +233,13 @@ class GraphRAG:
             reason=reason,
             limit=DEFAULT_HIT_LIMIT,
             hits=hits,
+            project_id=project_id,
             plan_extra={"retriever": "hybrid-rrf", "graph_hops": 0},
             persist=False,
         )
-        vector_hits = self.retriever.search(query, limit=DEFAULT_HIT_LIMIT, channels=("vector",))
+        vector_hits = self.retriever.search(
+            query, limit=DEFAULT_HIT_LIMIT, channels=("vector",), project_id=project_id
+        )
         vector = self.retriever.build_evidence(
             query,
             budget=budget,
@@ -224,6 +247,7 @@ class GraphRAG:
             reason=reason,
             limit=DEFAULT_HIT_LIMIT,
             hits=vector_hits,
+            project_id=project_id,
             plan_extra={"retriever": "vector-only", "graph_hops": 0},
             persist=False,
         )

@@ -15,6 +15,7 @@ from typing import Any
 
 from ...minhash import MinHash
 from ...util import json_dumps, new_id, normalize_text, now_iso, sha256_text
+from .config import DEFAULT_PROJECT, clean_project_id, visible_projects
 
 KINDS = ("working", "episodic", "semantic", "procedural", "associative", "raw")
 STATUSES = ("active", "superseded", "disputed", "tombstoned")
@@ -44,6 +45,7 @@ class RecordStore:
         kind: str,
         content: str,
         *,
+        project_id: str = DEFAULT_PROJECT,
         scope: str = "global",
         session_id: str | None = None,
         raw_id: str | None = None,
@@ -68,6 +70,7 @@ class RecordStore:
             raise ValueError("confidence must be in [0, 1]")
         if not 0.0 <= float(importance) <= 1.0:
             raise ValueError("importance must be in [0, 1]")
+        project_id = clean_project_id(project_id)
         content = _clean_content(content)
         canonical = normalize_text(content)
         if not canonical:
@@ -84,7 +87,7 @@ class RecordStore:
         content_hash = sha256_text(canonical)
         # Use the stored MinHash signatures before writing a new record: a
         # near-copy is marked so a caller can merge or review it (ML-18).
-        near = self.near_duplicate(canonical) if check_near else None
+        near = self.near_duplicate(canonical, project_id=project_id) if check_near else None
         if near is not None:
             meta = {
                 **(meta or {}),
@@ -93,14 +96,15 @@ class RecordStore:
             }
         self.con.execute(
             "INSERT INTO memory_record("
-            "id, kind, scope, session_id, created_at, updated_at, valid_from, valid_to,"
+            "id, kind, project_id, scope, session_id, created_at, updated_at, valid_from, valid_to,"
             "revision, status, raw_id, content, content_hash, summary, confidence,"
             "importance, extractor_version, supersedes, tags, meta, access_count,"
             "last_access_at, tombstoned) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0)",
             (
                 record_id,
                 kind,
+                project_id,
                 scope,
                 session_id,
                 timestamp,
@@ -135,8 +139,15 @@ class RecordStore:
             self.add_source(record_id, raw_id)
         return record_id
 
-    def get(self, record_id: str) -> dict[str, Any] | None:
-        row = self.con.execute("SELECT * FROM memory_record WHERE id = ?", (record_id,)).fetchone()
+    def get(self, record_id: str, project_id: str | None = None) -> dict[str, Any] | None:
+        if project_id is None:
+            row = self.con.execute("SELECT * FROM memory_record WHERE id = ?", (record_id,)).fetchone()
+        else:
+            first, second = visible_projects(project_id)
+            row = self.con.execute(
+                "SELECT * FROM memory_record WHERE id = ? AND project_id IN (?, ?)",
+                (record_id, first, second),
+            ).fetchone()
         if row is None:
             return None
         record = dict(row)
@@ -145,16 +156,26 @@ class RecordStore:
         record["sources"] = self.sources(record_id)
         return record
 
-    def get_many(self, record_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+    def get_many(
+        self, record_ids: Iterable[str], project_id: str | None = None
+    ) -> dict[str, dict[str, Any]]:
         """Fetch many records in two queries instead of three per record (ML-26)."""
 
         ids = [str(record_id) for record_id in record_ids]
         if not ids:
             return {}
         placeholders = ",".join("?" for _ in ids)
-        rows = self.con.execute(
-            f"SELECT * FROM memory_record WHERE id IN ({placeholders})", ids
-        ).fetchall()
+        if project_id is None:
+            rows = self.con.execute(
+                f"SELECT * FROM memory_record WHERE id IN ({placeholders})", ids
+            ).fetchall()
+        else:
+            first, second = visible_projects(project_id)
+            rows = self.con.execute(
+                f"SELECT * FROM memory_record WHERE id IN ({placeholders}) "
+                "AND project_id IN (?, ?)",
+                [*ids, first, second],
+            ).fetchall()
         records: dict[str, dict[str, Any]] = {}
         for row in rows:
             record = dict(row)
@@ -175,8 +196,8 @@ class RecordStore:
                 target["sources"].append(dict(row))
         return records
 
-    def require(self, record_id: str) -> dict[str, Any]:
-        record = self.get(record_id)
+    def require(self, record_id: str, project_id: str | None = None) -> dict[str, Any]:
+        record = self.get(record_id, project_id=project_id)
         if record is None:
             raise KeyError(f"no memory record {record_id!r}")
         return record
@@ -188,6 +209,7 @@ class RecordStore:
         statuses: Iterable[str] = VISIBLE_STATUSES,
         limit: int | None = 1000,
         session_id: str | None = None,
+        project_id: str | None = None,
     ) -> list[dict[str, Any]]:
         statuses = tuple(statuses)
         if not statuses:
@@ -201,6 +223,10 @@ class RecordStore:
         if session_id is not None:
             clauses.append("session_id = ?")
             parameters.append(session_id)
+        if project_id is not None:
+            first, second = visible_projects(project_id)
+            clauses.append("project_id IN (?, ?)")
+            parameters.extend((first, second))
         sql = (
             f"SELECT * FROM memory_record WHERE {' AND '.join(clauses)} "
             "ORDER BY importance DESC, updated_at DESC"
@@ -218,11 +244,14 @@ class RecordStore:
             records.append(record)
         return records
 
-    def find_by_hash(self, content_hash: str) -> dict[str, Any] | None:
+    def find_by_hash(
+        self, content_hash: str, project_id: str = DEFAULT_PROJECT
+    ) -> dict[str, Any] | None:
+        project = clean_project_id(project_id)
         row = self.con.execute(
-            "SELECT * FROM memory_record WHERE content_hash = ? AND tombstoned = 0 "
-            "ORDER BY created_at LIMIT 1",
-            (content_hash,),
+            "SELECT * FROM memory_record WHERE content_hash = ? AND project_id = ? "
+            "AND tombstoned = 0 ORDER BY created_at LIMIT 1",
+            (content_hash, project),
         ).fetchone()
         return dict(row) if row is not None else None
 
@@ -244,7 +273,9 @@ class RecordStore:
             (raw_id, record_id),
         )
 
-    def near_duplicate(self, canonical: str, threshold: float = 0.9) -> dict[str, Any] | None:
+    def near_duplicate(
+        self, canonical: str, threshold: float = 0.9, *, project_id: str = DEFAULT_PROJECT
+    ) -> dict[str, Any] | None:
         """Find a near-identical record from the stored signatures (ML-18).
 
         The signatures were computed on every write and never read; this is the
@@ -255,7 +286,7 @@ class RecordStore:
         bands = set(_SIGNATURE.band_keys(candidate, BANDS))
         best_id: str | None = None
         best_score = 0.0
-        for row in self.signatures():
+        for row in self.signatures(project_id=project_id):
             if not bands.intersection(row["bands"]):
                 continue
             score = _SIGNATURE.estimate_jaccard(candidate, row["signature"])
@@ -466,12 +497,22 @@ class RecordStore:
             ),
         )
 
-    def signatures(self) -> list[dict[str, Any]]:
-        rows = self.con.execute(
-            "SELECT s.record_id, s.signature, s.bands, r.kind, r.content, r.confidence "
-            "FROM record_signature s JOIN memory_record r ON r.id = s.record_id "
-            "WHERE r.tombstoned = 0 AND r.status IN ('active','disputed')"
-        ).fetchall()
+    def signatures(self, project_id: str | None = None) -> list[dict[str, Any]]:
+        if project_id is None:
+            rows = self.con.execute(
+                "SELECT s.record_id, s.signature, s.bands, r.kind, r.content, r.confidence, "
+                "r.project_id FROM record_signature s JOIN memory_record r ON r.id = s.record_id "
+                "WHERE r.tombstoned = 0 AND r.status IN ('active','disputed')"
+            ).fetchall()
+        else:
+            project = clean_project_id(project_id)
+            rows = self.con.execute(
+                "SELECT s.record_id, s.signature, s.bands, r.kind, r.content, r.confidence, "
+                "r.project_id FROM record_signature s JOIN memory_record r ON r.id = s.record_id "
+                "WHERE r.tombstoned = 0 AND r.status IN ('active','disputed') "
+                "AND r.project_id = ?",
+                (project,),
+            ).fetchall()
         return [
             {
                 "record_id": row["record_id"],
@@ -480,6 +521,7 @@ class RecordStore:
                 "kind": row["kind"],
                 "content": row["content"],
                 "confidence": float(row["confidence"]),
+                "project_id": row["project_id"],
             }
             for row in rows
         ]
@@ -592,10 +634,19 @@ class RecordStore:
         procedure["confidence"] = float(procedure.get("confidence") or 0.0)
         return procedure
 
-    def procedure(self, procedure_id: str) -> dict[str, Any] | None:
-        row = self.con.execute(
-            "SELECT * FROM procedure WHERE id = ?", (str(procedure_id),)
-        ).fetchone()
+    def procedure(
+        self, procedure_id: str, project_id: str | None = None
+    ) -> dict[str, Any] | None:
+        if project_id is None:
+            row = self.con.execute(
+                "SELECT * FROM procedure WHERE id = ?", (str(procedure_id),)
+            ).fetchone()
+        else:
+            first, second = visible_projects(project_id)
+            row = self.con.execute(
+                "SELECT * FROM procedure WHERE id = ? AND project_id IN (?, ?)",
+                (str(procedure_id), first, second),
+            ).fetchone()
         return self._decode_procedure(row) if row is not None else None
 
     def add_procedure(
@@ -604,12 +655,15 @@ class RecordStore:
         steps: Sequence[str],
         trigger: str | None = None,
         preconditions: Sequence[str] = (),
+        *,
+        project_id: str = DEFAULT_PROJECT,
     ) -> str:
         """Compatibility writer for a bare table row; the rich path is API.save_procedure."""
 
+        project = clean_project_id(project_id)
         return self.insert_procedure(
             name=name,
-            version=self.next_procedure_version(name),
+            version=self.next_procedure_version(name, project_id=project),
             trigger=trigger,
             steps=steps,
             preconditions=preconditions,
@@ -617,11 +671,17 @@ class RecordStore:
             outcome="unknown",
             confidence=0.5,
             record_id=None,
+            project_id=project,
         )
 
-    def next_procedure_version(self, name: str) -> int:
+    def next_procedure_version(
+        self, name: str, project_id: str = DEFAULT_PROJECT
+    ) -> int:
         key = self.procedure_key(name)
-        rows = self.con.execute("SELECT name, version FROM procedure").fetchall()
+        project = clean_project_id(project_id)
+        rows = self.con.execute(
+            "SELECT name, version FROM procedure WHERE project_id = ?", (project,)
+        ).fetchall()
         versions = [
             int(row["version"])
             for row in rows
@@ -641,17 +701,19 @@ class RecordStore:
         outcome: str,
         confidence: float,
         record_id: str | None,
+        project_id: str = DEFAULT_PROJECT,
     ) -> str:
         if not self.procedure_key(name):
             raise ValueError("procedure name must not be empty")
         procedure_id = new_id("prc")
         timestamp = now_iso()
         self.con.execute(
-            "INSERT INTO procedure(id, name, version, trigger, steps, preconditions, task, "
+            "INSERT INTO procedure(id, project_id, name, version, trigger, steps, preconditions, task, "
             "outcome, confidence, record_id, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 procedure_id,
+                clean_project_id(project_id),
                 str(name).strip(),
                 int(version),
                 trigger,
@@ -740,20 +802,40 @@ class RecordStore:
         )
         self._set_record_superseded(old.get("record_id"), stale=stale, reason=reason)
 
-    def procedures(self) -> list[dict[str, Any]]:
-        rows = self.con.execute(
-            "SELECT * FROM procedure ORDER BY name, version DESC"
-        ).fetchall()
+    def procedures(self, project_id: str | None = None) -> list[dict[str, Any]]:
+        if project_id is None:
+            rows = self.con.execute(
+                "SELECT * FROM procedure ORDER BY name, version DESC"
+            ).fetchall()
+        else:
+            first, second = visible_projects(project_id)
+            rows = self.con.execute(
+                "SELECT * FROM procedure WHERE project_id IN (?, ?) "
+                "ORDER BY name, version DESC",
+                (first, second),
+            ).fetchall()
         return [self._decode_procedure(row) for row in rows]
 
-    def current_procedures(self) -> list[dict[str, Any]]:
-        rows = self.con.execute(
-            "SELECT * FROM procedure WHERE stale = 0 AND superseded_by IS NULL "
-            "ORDER BY confidence DESC, updated_at DESC"
-        ).fetchall()
+    def current_procedures(
+        self, project_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        if project_id is None:
+            rows = self.con.execute(
+                "SELECT * FROM procedure WHERE stale = 0 AND superseded_by IS NULL "
+                "ORDER BY confidence DESC, updated_at DESC"
+            ).fetchall()
+        else:
+            first, second = visible_projects(project_id)
+            rows = self.con.execute(
+                "SELECT * FROM procedure WHERE stale = 0 AND superseded_by IS NULL "
+                "AND project_id IN (?, ?) ORDER BY confidence DESC, updated_at DESC",
+                (first, second),
+            ).fetchall()
         return [self._decode_procedure(row) for row in rows]
 
-    def match_procedures(self, query: str) -> list[dict[str, Any]]:
+    def match_procedures(
+        self, query: str, project_id: str = DEFAULT_PROJECT
+    ) -> list[dict[str, Any]]:
         """A strong name or trigger match, never a fuzzy near-duplicate."""
 
         text = normalize_text(str(query or "")).casefold()
@@ -761,7 +843,7 @@ class RecordStore:
             return []
         terms = {word for word in text.replace("_", " ").split() if len(word) > 2}
         matches: list[dict[str, Any]] = []
-        for procedure in self.current_procedures():
+        for procedure in self.current_procedures(project_id=project_id):
             if not procedure.get("record_id"):
                 continue
             name = normalize_text(str(procedure.get("name") or "")).casefold()

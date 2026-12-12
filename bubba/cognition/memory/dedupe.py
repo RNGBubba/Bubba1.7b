@@ -23,10 +23,12 @@ class DuplicateDetector:
     def __init__(self, records: RecordStore) -> None:
         self.records = records
 
-    def find_duplicates(self, threshold: float = DEFAULT_THRESHOLD) -> list[dict[str, Any]]:
+    def find_duplicates(
+        self, threshold: float = DEFAULT_THRESHOLD, project_id: str | None = None
+    ) -> list[dict[str, Any]]:
         if not 0.0 < threshold <= 1.0:
             raise ValueError("threshold must be in (0, 1]")
-        rows = self.records.signatures()
+        rows = self.records.signatures(project_id=project_id)
         buckets: dict[int, list[int]] = {}
         for index, row in enumerate(rows):
             for band_key in row["bands"]:
@@ -51,6 +53,8 @@ class DuplicateDetector:
                     right = rows[indexes[right_offset]]
                     if left["record_id"] == right["record_id"]:
                         continue
+                    if left["project_id"] != right["project_id"]:
+                        continue
                     # LSH produced the candidate; exact shingle Jaccard decides.
                     # MinHash estimates have variance and must not merge on their own.
                     similarity = jaccard(shingle_set(left), shingle_set(right))
@@ -66,6 +70,7 @@ class DuplicateDetector:
                             "right": right["record_id"],
                             "similarity": round(similarity, 6),
                             "kind": left["kind"],
+                            "project_id": left["project_id"],
                         }
                     )
         groups.sort(key=lambda item: item["similarity"], reverse=True)
@@ -84,6 +89,11 @@ class DuplicateDetector:
         duplicate = self.records.require(duplicate_id)
         if keep["tombstoned"] or duplicate["tombstoned"]:
             raise ValueError("cannot merge a tombstoned record")
+        if keep["project_id"] != duplicate["project_id"]:
+            raise ValueError(
+                f"cannot merge records from different projects: "
+                f"{keep['project_id']!r} and {duplicate['project_id']!r}"
+            )
         combined_confidence = 1.0 - (1.0 - float(keep["confidence"])) * (
             1.0 - float(duplicate["confidence"])
         )
@@ -116,17 +126,21 @@ class DuplicateDetector:
         }
 
     def consolidate(
-        self, threshold: float = DEFAULT_THRESHOLD, max_merges: int = 100
+        self,
+        threshold: float = DEFAULT_THRESHOLD,
+        max_merges: int = 100,
+        project_id: str | None = None,
     ) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         superseded: set[str] = set()
-        for group in self.find_duplicates(threshold=threshold):
+        for group in self.find_duplicates(threshold=threshold, project_id=project_id):
             if len(results) >= max_merges:
                 break
             if group["left"] in superseded or group["right"] in superseded:
                 continue
-            left = self.records.get(group["left"])
-            right = self.records.get(group["right"])
+            group_project = str(group.get("project_id") or "")
+            left = self.records.get(group["left"], project_id=group_project or None)
+            right = self.records.get(group["right"], project_id=group_project or None)
             if left is None or right is None:
                 continue
             if right["confidence"] > left["confidence"]:

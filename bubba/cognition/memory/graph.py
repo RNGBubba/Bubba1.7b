@@ -20,6 +20,7 @@ from typing import Any
 
 from ...log import get_logger
 from ...util import new_id, now_iso
+from .config import DEFAULT_PROJECT, clean_project_id, visible_projects
 from .normalize import normalize_name, normalize_relation
 from .retrieval import EvidenceItem
 
@@ -58,7 +59,9 @@ class GraphStore:
         attributes: dict[str, Any] | None = None,
         confidence: float = 0.5,
         source_record: str | None = None,
+        project_id: str = DEFAULT_PROJECT,
     ) -> str:
+        project = clean_project_id(project_id)
         if not type_ or not name:
             raise ValueError("node type and name must not be empty")
         if not 0.0 <= float(confidence) <= 1.0:
@@ -67,21 +70,25 @@ class GraphStore:
         if not name_key:
             raise ValueError("node name normalises to nothing")
         existing = self.con.execute(
-            "SELECT * FROM graph_node WHERE name_key = ? AND type = ?", (name_key, type_)
+            "SELECT * FROM graph_node WHERE name_key = ? AND type = ? AND project_id = ?",
+            (name_key, type_, project),
         ).fetchone()
         if existing is None:
-            alias_hit = self._find_by_alias(name_key, type_)
+            alias_hit = self._find_by_alias(
+                name_key, type_, project, include_shared=False
+            )
             if alias_hit is not None:
-                self.add_alias(alias_hit["id"], name)
+                self.add_alias(alias_hit["id"], name, project_id=project)
                 return alias_hit["id"]
             node_id = new_id("nod")
             timestamp = now_iso()
             self.con.execute(
-                "INSERT INTO graph_node(id, type, name, name_key, aliases, attributes, "
+                "INSERT INTO graph_node(id, project_id, type, name, name_key, aliases, attributes, "
                 "confidence, source_record, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     node_id,
+                    project,
                     type_,
                     name.strip(),
                     name_key,
@@ -132,18 +139,24 @@ class GraphStore:
                 )
         return node["id"]
 
-    def add_alias(self, node_id: str, alias: str) -> None:
+    def add_alias(
+        self, node_id: str, alias: str, *, project_id: str | None = None
+    ) -> None:
         node = self.node(node_id)
         if node is None:
             raise KeyError(f"no node {node_id!r}")
+        project = clean_project_id(project_id or node.get("project_id"))
+        if str(node.get("project_id")) != project:
+            raise ValueError("alias project must match the node project")
         key = normalize_name(alias)
         if not key:
             raise ValueError("alias normalises to nothing")
-        # An alias key belongs to one node (GK-08): move it off any other node so
-        # a lookup cannot resolve to two entities.
+        # An alias key belongs to one node in one project (GK-08): move it off
+        # any other node in the same project so a lookup cannot resolve twice.
         others = self.con.execute(
-            "SELECT node_id FROM graph_alias WHERE alias_key = ? AND node_id != ?",
-            (key, node_id),
+            "SELECT a.node_id FROM graph_alias a JOIN graph_node n ON n.id = a.node_id "
+            "WHERE a.alias_key = ? AND a.node_id != ? AND n.project_id = ?",
+            (key, node_id, project),
         ).fetchall()
         for other in others:
             self.con.execute(
@@ -172,7 +185,14 @@ class GraphStore:
                 (json.dumps(kept), now_iso(), node_id),
             )
 
-    def _find_by_alias(self, alias_key: str, type_: str | None = None) -> dict[str, Any] | None:
+    def _find_by_alias(
+        self,
+        alias_key: str,
+        type_: str | None = None,
+        project_id: str | None = None,
+        *,
+        include_shared: bool = True,
+    ) -> dict[str, Any] | None:
         sql = (
             "SELECT n.* FROM graph_alias a JOIN graph_node n ON n.id = a.node_id "
             "WHERE a.alias_key = ?"
@@ -181,6 +201,14 @@ class GraphStore:
         if type_ is not None:
             sql += " AND n.type = ?"
             parameters.append(type_)
+        if project_id is not None:
+            if include_shared:
+                first, second = visible_projects(project_id)
+                sql += " AND n.project_id IN (?, ?)"
+                parameters.extend((first, second))
+            else:
+                sql += " AND n.project_id = ?"
+                parameters.append(clean_project_id(project_id))
         sql += " ORDER BY n.confidence DESC LIMIT 1"
         row = self.con.execute(sql, parameters).fetchone()
         return dict(row) if row is not None else None
@@ -194,6 +222,8 @@ class GraphStore:
         target = self.node(target_id)
         if source is None or target is None:
             raise KeyError("both nodes must exist")
+        if source.get("project_id") != target.get("project_id"):
+            raise ValueError("nodes from different projects cannot be merged")
         moved = int(
             self.con.execute(
                 "UPDATE graph_edge SET src = ? WHERE src = ?", (target_id, source_id)
@@ -245,8 +275,19 @@ class GraphStore:
         )
         return {"edges_moved": moved, "aliases_moved": len(alias_rows)}
 
-    def node(self, node_id: str) -> dict[str, Any] | None:
-        row = self.con.execute("SELECT * FROM graph_node WHERE id = ?", (node_id,)).fetchone()
+    def node(
+        self, node_id: str, project_id: str | None = None
+    ) -> dict[str, Any] | None:
+        if project_id is None:
+            row = self.con.execute(
+                "SELECT * FROM graph_node WHERE id = ?", (node_id,)
+            ).fetchone()
+        else:
+            first, second = visible_projects(project_id)
+            row = self.con.execute(
+                "SELECT * FROM graph_node WHERE id = ? AND project_id IN (?, ?)",
+                (node_id, first, second),
+            ).fetchone()
         if row is None:
             return None
         node = dict(row)
@@ -254,26 +295,46 @@ class GraphStore:
         node["attributes"] = json.loads(node["attributes"])
         return node
 
-    def _existing_ids(self, node_ids: Sequence[str]) -> set[str]:
+    def _existing_ids(
+        self, node_ids: Sequence[str], project_id: str | None = None
+    ) -> set[str]:
         ids = [node_id for node_id in node_ids if node_id]
         if not ids:
             return set()
         placeholders = ",".join("?" * len(ids))
-        rows = self.con.execute(
-            f"SELECT id FROM graph_node WHERE id IN ({placeholders})", tuple(ids)
-        ).fetchall()
+        if project_id is None:
+            rows = self.con.execute(
+                f"SELECT id FROM graph_node WHERE id IN ({placeholders})", tuple(ids)
+            ).fetchall()
+        else:
+            first, second = visible_projects(project_id)
+            rows = self.con.execute(
+                f"SELECT id FROM graph_node WHERE id IN ({placeholders}) "
+                "AND project_id IN (?, ?)",
+                (*ids, first, second),
+            ).fetchall()
         return {row["id"] for row in rows}
 
-    def _nodes_by_ids(self, node_ids: Sequence[str]) -> list[dict[str, Any]]:
+    def _nodes_by_ids(
+        self, node_ids: Sequence[str], project_id: str | None = None
+    ) -> list[dict[str, Any]]:
         """Fetch many nodes in one query, in the order given (GK-18)."""
 
         ids = list(dict.fromkeys(node_ids))
         if not ids:
             return []
         placeholders = ",".join("?" * len(ids))
-        rows = self.con.execute(
-            f"SELECT * FROM graph_node WHERE id IN ({placeholders})", tuple(ids)
-        ).fetchall()
+        if project_id is None:
+            rows = self.con.execute(
+                f"SELECT * FROM graph_node WHERE id IN ({placeholders})", tuple(ids)
+            ).fetchall()
+        else:
+            first, second = visible_projects(project_id)
+            rows = self.con.execute(
+                f"SELECT * FROM graph_node WHERE id IN ({placeholders}) "
+                "AND project_id IN (?, ?)",
+                (*ids, first, second),
+            ).fetchall()
         by_id: dict[str, dict[str, Any]] = {}
         for row in rows:
             node = dict(row)
@@ -282,33 +343,49 @@ class GraphStore:
             by_id[node["id"]] = node
         return [by_id[node_id] for node_id in ids if node_id in by_id]
 
-    def resolve(self, name: str, type_: str | None = None) -> str | None:
+    def resolve(
+        self, name: str, type_: str | None = None, *, project_id: str = DEFAULT_PROJECT
+    ) -> str | None:
         key = normalize_name(name)
         if not key:
             return None
+        first, second = visible_projects(project_id)
         if type_ is not None:
             # A typed lookup never falls back to another type (GK-06): two
             # entities that share a name must stay two nodes.
             row = self.con.execute(
-                "SELECT id FROM graph_node WHERE name_key = ? AND type = ?", (key, type_)
+                "SELECT id FROM graph_node WHERE name_key = ? AND type = ? "
+                "AND project_id IN (?, ?) ORDER BY confidence DESC LIMIT 1",
+                (key, type_, first, second),
             ).fetchone()
             if row is not None:
                 return row["id"]
-            alias = self._find_by_alias(key, type_)
+            alias = self._find_by_alias(key, type_, project_id)
             return alias["id"] if alias is not None else None
         row = self.con.execute(
-            "SELECT id FROM graph_node WHERE name_key = ? ORDER BY confidence DESC LIMIT 1",
-            (key,),
+            "SELECT id FROM graph_node WHERE name_key = ? AND project_id IN (?, ?) "
+            "ORDER BY confidence DESC LIMIT 1",
+            (key, first, second),
         ).fetchone()
         if row is not None:
             return row["id"]
-        alias = self._find_by_alias(key)
+        alias = self._find_by_alias(key, project_id=project_id)
         return alias["id"] if alias is not None else None
 
-    def nodes(self, limit: int = 500) -> list[dict[str, Any]]:
-        rows = self.con.execute(
-            "SELECT * FROM graph_node ORDER BY updated_at DESC LIMIT ?", (limit,)
-        ).fetchall()
+    def nodes(
+        self, limit: int = 500, project_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        if project_id is None:
+            rows = self.con.execute(
+                "SELECT * FROM graph_node ORDER BY updated_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        else:
+            first, second = visible_projects(project_id)
+            rows = self.con.execute(
+                "SELECT * FROM graph_node WHERE project_id IN (?, ?) "
+                "ORDER BY updated_at DESC LIMIT ?",
+                (first, second, limit),
+            ).fetchall()
         result = []
         for row in rows:
             node = dict(row)
@@ -331,9 +408,23 @@ class GraphStore:
         source_record: str | None = None,
         confidence: float = 0.5,
         status: str = "asserted",
+        project_id: str = DEFAULT_PROJECT,
     ) -> str:
-        if self.node(src) is None or self.node(dst) is None:
+        src_node = self.node(src)
+        dst_node = self.node(dst)
+        if src_node is None or dst_node is None:
             raise KeyError("both edge endpoints must exist")
+        if src_node.get("project_id") != dst_node.get("project_id"):
+            raise ValueError("edge endpoints must be in the same project")
+        project = clean_project_id(project_id or src_node.get("project_id"))
+        if source_record:
+            source = self.con.execute(
+                "SELECT project_id FROM memory_record WHERE id = ?", (source_record,)
+            ).fetchone()
+            if source is not None and str(source["project_id"]) != project:
+                raise ValueError("edge source record must be in the edge project")
+        if str(src_node.get("project_id")) != project:
+            raise ValueError("edge project must match its endpoints")
         relation_key = normalize_relation(relation)
         if not relation_key:
             raise ValueError("relation must not be empty")
@@ -342,8 +433,8 @@ class GraphStore:
         # applied to the existing edge instead of being dropped (GK-04).
         existing = self.con.execute(
             "SELECT * FROM graph_edge WHERE src = ? AND dst = ? AND relation = ? "
-            "AND COALESCE(valid_from, '') = COALESCE(?, '') LIMIT 1",
-            (src, dst, relation_key, valid_from),
+            "AND project_id = ? AND COALESCE(valid_from, '') = COALESCE(?, '') LIMIT 1",
+            (src, dst, relation_key, project, valid_from),
         ).fetchone()
         if existing is not None:
             row = dict(existing)
@@ -375,14 +466,15 @@ class GraphStore:
         # INSERT ... WHERE NOT EXISTS keeps two writers in one transaction from
         # creating the same fact twice (GK-14).
         self.con.execute(
-            "INSERT OR IGNORE INTO graph_edge(id, src, dst, relation, qualifiers, valid_from, valid_to, "
+            "INSERT OR IGNORE INTO graph_edge(id, project_id, src, dst, relation, qualifiers, valid_from, valid_to, "
             "source_record, confidence, status, created_at) "
-            "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
+            "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
             "WHERE NOT EXISTS (SELECT 1 FROM graph_edge WHERE src = ? AND dst = ? "
-            "AND relation = ? AND COALESCE(valid_from, '') = COALESCE(?, '') "
+            "AND relation = ? AND project_id = ? AND COALESCE(valid_from, '') = COALESCE(?, '') "
             "AND COALESCE(valid_to, '') = COALESCE(?, ''))",
             (
                 edge_id,
+                project,
                 src,
                 dst,
                 relation_key,
@@ -396,23 +488,24 @@ class GraphStore:
                 src,
                 dst,
                 relation_key,
+                project,
                 valid_from,
                 valid_to,
             ),
         )
         row = self.con.execute(
             "SELECT id FROM graph_edge WHERE src = ? AND dst = ? AND relation = ? "
-            "AND COALESCE(valid_from, '') = COALESCE(?, '') "
+            "AND project_id = ? AND COALESCE(valid_from, '') = COALESCE(?, '') "
             "AND COALESCE(valid_to, '') = COALESCE(?, '') LIMIT 1",
-            (src, dst, relation_key, valid_from, valid_to),
+            (src, dst, relation_key, project, valid_from, valid_to),
         ).fetchone()
         if row is None and valid_to is None:
             # The open-fact key already exists under another valid_from; the
             # unique index kept the older row, so merge into it (GK-14).
             row = self.con.execute(
                 "SELECT id FROM graph_edge WHERE src = ? AND dst = ? AND relation = ? "
-                "AND valid_to IS NULL LIMIT 1",
-                (src, dst, relation_key),
+                "AND project_id = ? AND valid_to IS NULL LIMIT 1",
+                (src, dst, relation_key, project),
             ).fetchone()
         if row is not None:
             edge_id = row["id"]
@@ -423,6 +516,14 @@ class GraphStore:
     def _link_source(self, edge_id: str, source_record: str) -> None:
         """Record one more record asserting an edge (GK-10)."""
 
+        edge = self.con.execute(
+            "SELECT project_id FROM graph_edge WHERE id = ?", (edge_id,)
+        ).fetchone()
+        source = self.con.execute(
+            "SELECT project_id FROM memory_record WHERE id = ?", (source_record,)
+        ).fetchone()
+        if edge is not None and source is not None and edge["project_id"] != source["project_id"]:
+            raise ValueError("edge source record must be in the edge project")
         self.con.execute(
             "INSERT OR IGNORE INTO graph_edge_source(edge_id, source_record) VALUES (?, ?)",
             (edge_id, source_record),
@@ -446,15 +547,21 @@ class GraphStore:
                 sources = [row["source_record"]]
         return sources
 
-    def _edge_where(self, as_of: str | None) -> tuple[str, list[Any]]:
-        # Filter on validity in SQL, before LIMIT (GK-09).
-        if as_of is None:
-            return "", []
-        return (
-            " WHERE (valid_from IS NULL OR valid_from <= ?)"
-            " AND (valid_to IS NULL OR valid_to >= ?)",
-            [as_of, as_of],
-        )
+    def _edge_where(
+        self, as_of: str | None, project_id: str | None = None
+    ) -> tuple[str, list[Any]]:
+        # Filter on validity and project in SQL, before LIMIT (GK-09).
+        clauses: list[str] = []
+        parameters: list[Any] = []
+        if as_of is not None:
+            clauses.append("(valid_from IS NULL OR valid_from <= ?)")
+            clauses.append("(valid_to IS NULL OR valid_to >= ?)")
+            parameters.extend((as_of, as_of))
+        if project_id is not None:
+            first, second = visible_projects(project_id)
+            clauses.append("project_id IN (?, ?)")
+            parameters.extend((first, second))
+        return (" WHERE " + " AND ".join(clauses) if clauses else ""), parameters
 
     def _edge_dict(self, row: sqlite3.Row) -> dict[str, Any]:
         edge = dict(row)
@@ -462,13 +569,18 @@ class GraphStore:
         edge["sources"] = self.edge_sources(edge["id"])
         return edge
 
-    def edges_page(self, as_of: str | None = None, limit: int = 2000) -> dict[str, Any]:
+    def edges_page(
+        self,
+        as_of: str | None = None,
+        limit: int = 2000,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
         """Edges plus an explicit ``truncated`` flag (ML-15)."""
 
         limit = int(limit)
         if limit < 1:
             raise ValueError("limit must be at least 1")
-        where, parameters = self._edge_where(as_of)
+        where, parameters = self._edge_where(as_of, project_id)
         total = int(
             self.con.execute(f"SELECT COUNT(*) AS n FROM graph_edge{where}", parameters).fetchone()[
                 "n"
@@ -486,10 +598,15 @@ class GraphStore:
             "total": total,
         }
 
-    def edges(self, as_of: str | None = None, limit: int = 2000) -> list[dict[str, Any]]:
+    def edges(
+        self,
+        as_of: str | None = None,
+        limit: int = 2000,
+        project_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         """The newest ``limit`` edges. A cut is logged, never silent (ML-15)."""
 
-        page = self.edges_page(as_of, limit)
+        page = self.edges_page(as_of, limit, project_id=project_id)
         if page["truncated"]:
             LOG.warning(
                 "graph edges truncated at %d of %d; use edges_all() for the full set",
@@ -498,19 +615,25 @@ class GraphStore:
             )
         return page["edges"]
 
-    def edges_all(self, as_of: str | None = None) -> list[dict[str, Any]]:
+    def edges_all(
+        self, as_of: str | None = None, project_id: str | None = None
+    ) -> list[dict[str, Any]]:
         """Every edge, for the canvas and the full associative view (ML-15)."""
 
-        where, parameters = self._edge_where(as_of)
+        where, parameters = self._edge_where(as_of, project_id)
         total = int(
             self.con.execute(f"SELECT COUNT(*) AS n FROM graph_edge{where}", parameters).fetchone()[
                 "n"
             ]
         )
-        return self.edges_page(as_of, limit=max(1, total))["edges"]
+        return self.edges_page(as_of, limit=max(1, total), project_id=project_id)["edges"]
 
     def neighbors(
-        self, node_id: str, relation: str | None = None, as_of: str | None = None
+        self,
+        node_id: str,
+        relation: str | None = None,
+        as_of: str | None = None,
+        project_id: str | None = None,
     ) -> list[dict[str, Any]]:
         parameters: list[Any] = [node_id, node_id]
         # A resolved contradiction must stop asserting the losing side (GK-02).
@@ -521,6 +644,10 @@ class GraphStore:
         if relation:
             sql += " AND relation = ?"
             parameters.append(relation)
+        if project_id is not None:
+            first, second = visible_projects(project_id)
+            sql += " AND project_id IN (?, ?)"
+            parameters.extend((first, second))
         rows = self.con.execute(sql, parameters).fetchall()
         result = []
         for row in rows:
@@ -530,11 +657,19 @@ class GraphStore:
                 result.append(edge)
         return result
 
-    def degree(self, node_id: str) -> int:
-        row = self.con.execute(
-            "SELECT COUNT(*) AS n FROM graph_edge WHERE src = ? OR dst = ?",
-            (node_id, node_id),
-        ).fetchone()
+    def degree(self, node_id: str, project_id: str | None = None) -> int:
+        if project_id is None:
+            row = self.con.execute(
+                "SELECT COUNT(*) AS n FROM graph_edge WHERE src = ? OR dst = ?",
+                (node_id, node_id),
+            ).fetchone()
+        else:
+            first, second = visible_projects(project_id)
+            row = self.con.execute(
+                "SELECT COUNT(*) AS n FROM graph_edge WHERE (src = ? OR dst = ?) "
+                "AND project_id IN (?, ?)",
+                (node_id, node_id, first, second),
+            ).fetchone()
         return int(row["n"])
 
     def traverse(
@@ -544,11 +679,12 @@ class GraphStore:
         max_nodes: int = 200,
         max_edges: int = 400,
         as_of: str | None = None,
+        project_id: str | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
         if max_hops < 0:
             raise ValueError("max_hops must be >= 0")
         seed_list = list(dict.fromkeys(seed_ids))
-        existing = self._existing_ids(seed_list)
+        existing = self._existing_ids(seed_list, project_id=project_id)
         seeds = [seed for seed in seed_list if seed in existing]
         visited: list[str] = []
         seen: set[str] = set()
@@ -563,7 +699,7 @@ class GraphStore:
             visited.append(node_id)
             if depth >= max_hops:
                 continue
-            for edge in self.neighbors(node_id, as_of=as_of):
+            for edge in self.neighbors(node_id, as_of=as_of, project_id=project_id):
                 if len(collected_edges) >= max_edges:
                     break
                 if edge["id"] not in edge_seen:
@@ -573,7 +709,7 @@ class GraphStore:
                 if other not in seen and len(visited) + len(queue) < max_nodes:
                     queue.append((other, depth + 1))
         # One query for the whole neighbourhood instead of one per node (GK-18).
-        nodes = self._nodes_by_ids(visited)
+        nodes = self._nodes_by_ids(visited, project_id=project_id)
         return {"nodes": nodes, "edges": collected_edges}
 
     def remove_record_mentions(self, record_id: str) -> dict[str, int]:
@@ -609,12 +745,23 @@ class GraphStore:
                 removed_nodes += 1
         return {"edges": removed_edges, "nodes": removed_nodes}
 
-    def top_nodes(self, limit: int = 50) -> list[dict[str, Any]]:
-        rows = self.con.execute(
-            "SELECT n.*, (SELECT COUNT(*) FROM graph_edge e WHERE e.src = n.id OR e.dst = n.id) "
-            "AS degree FROM graph_node n ORDER BY degree DESC, n.confidence DESC LIMIT ?",
-            (int(limit),),
-        ).fetchall()
+    def top_nodes(
+        self, limit: int = 50, project_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        if project_id is None:
+            rows = self.con.execute(
+                "SELECT n.*, (SELECT COUNT(*) FROM graph_edge e WHERE e.src = n.id OR e.dst = n.id) "
+                "AS degree FROM graph_node n ORDER BY degree DESC, n.confidence DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        else:
+            first, second = visible_projects(project_id)
+            rows = self.con.execute(
+                "SELECT n.*, (SELECT COUNT(*) FROM graph_edge e WHERE e.src = n.id OR e.dst = n.id) "
+                "AS degree FROM graph_node n WHERE n.project_id IN (?, ?) "
+                "ORDER BY degree DESC, n.confidence DESC LIMIT ?",
+                (first, second, int(limit)),
+            ).fetchall()
         result = []
         for row in rows:
             node = dict(row)
@@ -630,7 +777,11 @@ class GraphStore:
 
 
 def seed_nodes(
-    graph: GraphStore, query: str, record_ids: Sequence[str], limit: int = 12
+    graph: GraphStore,
+    query: str,
+    record_ids: Sequence[str],
+    limit: int = 12,
+    project_id: str = DEFAULT_PROJECT,
 ) -> list[str]:
     """Resolve the entities a query names, then the ones its records mention.
 
@@ -648,11 +799,12 @@ def seed_nodes(
 
     if record_ids:
         placeholders = ",".join("?" * len(record_ids))
+        first, second = visible_projects(project_id)
         rows = graph.con.execute(
-            f"SELECT DISTINCT src, dst FROM graph_edge WHERE source_record IN ({placeholders}) "
-            f"OR id IN (SELECT edge_id FROM graph_edge_source "
-            f"WHERE source_record IN ({placeholders}))",
-            tuple(record_ids) + tuple(record_ids),
+            f"SELECT DISTINCT src, dst FROM graph_edge WHERE project_id IN (?, ?) AND "
+            f"(source_record IN ({placeholders}) OR id IN "
+            f"(SELECT edge_id FROM graph_edge_source WHERE source_record IN ({placeholders})))",
+            (first, second, *record_ids, *record_ids),
         ).fetchall()
         for row in rows:
             for node_id in (row["src"], row["dst"]):
@@ -666,7 +818,7 @@ def seed_nodes(
             candidates.append(" ".join(words[start : start + size]))
     candidates.extend(words)
     for candidate in candidates:
-        if add(graph.resolve(candidate)):
+        if add(graph.resolve(candidate, project_id=project_id)):
             return seeds
     return seeds
 
@@ -711,13 +863,21 @@ def graph_evidence_items(
     raw_store=None,
     as_of: str | None = None,
     existing_source_ids: set[str] | None = None,
+    project_id: str = DEFAULT_PROJECT,
 ) -> list[EvidenceItem]:
     if raw_store is None:
         raise ValueError("graph evidence requires a raw store to verify every citation")
-    seeds = seed_nodes(graph, query, record_ids)
+    seeds = seed_nodes(graph, query, record_ids, project_id=project_id)
     if not seeds:
         return []
-    subgraph = graph.traverse(seeds, max_hops=max_hops, max_nodes=60, max_edges=100, as_of=as_of)
+    subgraph = graph.traverse(
+        seeds,
+        max_hops=max_hops,
+        max_nodes=60,
+        max_edges=100,
+        as_of=as_of,
+        project_id=project_id,
+    )
     nodes = {node["id"]: node for node in subgraph["nodes"]}
     candidates: list[EvidenceItem] = []
     for edge in subgraph["edges"]:

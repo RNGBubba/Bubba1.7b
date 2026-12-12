@@ -1,0 +1,55 @@
+{
+  "ok": true,
+  "default_project": "default",
+  "schema_version": 4,
+  "expected_schema_version": 4,
+  "backup": "E:\\BubbaAIv2\\backups\\20261212-143854\\memory.sqlite3",
+  "backup_verified": true,
+  "before": {
+    "raw_blob": 220,
+    "memory_record": 228,
+    "record_revision": 233,
+    "session": 1,
+    "assertion": 39,
+    "contradiction": 0,
+    "graph_node": 41,
+    "graph_edge": 36,
+    "procedure": 1,
+    "evidence_pack": 86,
+    "pass_run": 10,
+    "vector_entry": 449
+  },
+  "after": {
+    "raw_blob": 220,
+    "memory_record": 228,
+    "record_revision": 233,
+    "session": 1,
+    "assertion": 39,
+    "contradiction": 0,
+    "graph_node": 41,
+    "graph_edge": 36,
+    "procedure": 1,
+    "evidence_pack": 86,
+    "pass_run": 10,
+    "vector_entry": 449
+  },
+  "changed_counts": {},
+  "project_rows": {
+    "memory_record": {
+      "default": 228
+    },
+    "assertion": {
+      "default": 39
+    },
+    "contradiction": {},
+    "graph_node": {
+      "default": 41
+    },
+    "graph_edge": {
+      "default": 36
+    },
+    "procedure": {
+      "default": 1
+    }
+  }
+}
