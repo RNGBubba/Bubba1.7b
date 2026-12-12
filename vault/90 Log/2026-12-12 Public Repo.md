@@ -45,3 +45,7 @@ I did not push, merge or rewrite history. The plan says a private path in a comm
 3. Then the push and the merge of the remote initial commit.
 
 Until choice 1 is made, the branch is not published.
+
+## What is still open for the public page
+
+The README and 54 tracked notes name local drives, the old folder and the card's memory. That is the measured runbook, and it is useful to mrbubba. If the plan's "anything about his machine" covers prose too, the public front page needs a separate short README and the runbook moves into the vault. That is a separate pass, not a history change.
