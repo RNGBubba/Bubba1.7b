@@ -385,6 +385,108 @@ def _health_alive(host: str, port: object) -> bool:
         return False
 
 
+class _KillOnCloseJob:
+    """A Windows job that kills the child when this process dies.
+
+    ``Popen.terminate`` on Windows calls TerminateProcess on the Python parent.
+    No ``finally`` runs, so a plain child becomes an orphan. A job with
+    KILL_ON_JOB_CLOSE has the kernel kill the child when the parent's handle
+    closes, including a hard kill. On other systems this is a no-op.
+    """
+
+    KILL_ON_JOB_CLOSE = 0x2000
+
+    def __init__(self) -> None:
+        self._handle: Any = None
+
+    def assign(self, pid: int) -> None:
+        if os.name != "nt":
+            return
+        import ctypes
+        from ctypes import wintypes
+
+        class Basic(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_longlong),
+                ("PerJobUserTimeLimit", ctypes.c_longlong),
+                ("LimitFlags", wintypes.DWORD),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD),
+            ]
+
+        class Io(ctypes.Structure):
+            _fields_ = [
+                ("ReadOperationCount", ctypes.c_ulonglong),
+                ("WriteOperationCount", ctypes.c_ulonglong),
+                ("OtherOperationCount", ctypes.c_ulonglong),
+                ("ReadTransferCount", ctypes.c_ulonglong),
+                ("WriteTransferCount", ctypes.c_ulonglong),
+                ("OtherTransferCount", ctypes.c_ulonglong),
+            ]
+
+        class Extended(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", Basic),
+                ("IoInfo", Io),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        kernel32.SetInformationJobObject.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel32.CreateJobObjectW(None, None)
+        if not handle:
+            LOG.warning("could not create the kill-on-close job: %s", ctypes.get_last_error())
+            return
+        info = Extended()
+        info.BasicLimitInformation.LimitFlags = self.KILL_ON_JOB_CLOSE
+        if not kernel32.SetInformationJobObject(
+            handle, 9, ctypes.byref(info), ctypes.sizeof(info)
+        ):
+            LOG.warning("could not set the kill-on-close job: %s", ctypes.get_last_error())
+            kernel32.CloseHandle(handle)
+            return
+        process_handle = kernel32.OpenProcess(0x0101, False, int(pid))
+        if not process_handle:
+            LOG.warning("could not open the child for the job: %s", ctypes.get_last_error())
+            kernel32.CloseHandle(handle)
+            return
+        try:
+            if not kernel32.AssignProcessToJobObject(handle, process_handle):
+                LOG.warning("could not put the child in the job: %s", ctypes.get_last_error())
+                kernel32.CloseHandle(handle)
+                return
+        finally:
+            kernel32.CloseHandle(process_handle)
+        self._handle = handle
+
+    def close(self) -> None:
+        if self._handle is None:
+            return
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle(self._handle)
+        self._handle = None
+
+
 class LlamaServer:
     """One llama-server child, its health gate and its state file."""
 
@@ -395,6 +497,7 @@ class LlamaServer:
         self.port = 0
         self.command: list[str] = []
         self.process: subprocess.Popen[bytes] | None = None
+        self._job = _KillOnCloseJob()
         self.started_at: str | None = None
         self.load_seconds: float | None = None
         self._lock: _FileLock | None = None
@@ -512,6 +615,9 @@ class LlamaServer:
                 env=env,
                 creationflags=flags,
             )
+            # A hard-killed parent must not leave this child on the card. The
+            # job handle lives in this process; Windows closes it on exit.
+            self._job.assign(self.process.pid)
             deadline = time.time() + float(self.config.startup_timeout_s)
             while time.time() < deadline:
                 if self.process.poll() is not None:
@@ -558,6 +664,7 @@ class LlamaServer:
                     process.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     pass
+        self._job.close()
         log, self._log = self._log, None
         if log is not None:
             log.close()
@@ -675,7 +782,13 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             "chat": True,
             "memory": memory is not None,
             "memory_root": str(memory.root) if memory is not None else None,
-            "memory_available": memory.available if memory is not None else False,
+            "memory_db": str(memory.db_path) if memory is not None else None,
+            "memory_available": memory.check() if memory is not None else False,
+            "memory_reason": (
+                memory.reason
+                if memory is not None
+                else "no memory root is configured"
+            ),
             "training": False,
             "weights_written": False,
             "device": "cuda",

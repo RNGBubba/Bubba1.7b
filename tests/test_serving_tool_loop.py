@@ -12,10 +12,11 @@ import threading
 from pathlib import Path
 
 import pytest
-from serving_helpers import engine_present, fake_server, stop_server
+from serving_helpers import engine_present, fake_server, require_free_card, stop_server
 
 from bubba.serving.llamacpp import (
     DEFAULT_CONFIG,
+    AlreadyRunning,
     LlamaCppApp,
     LlamaCppConfig,
     LlamaServer,
@@ -46,9 +47,13 @@ QUESTION_OUTSIDE = (
 def tool_app():
     if not engine_present():
         pytest.skip("no llama-server, GGUF or CUDA")
+    require_free_card()
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     app = LlamaCppApp(config, 32768, port=0)
-    app.start()
+    try:
+        app.start()
+    except AlreadyRunning as exc:
+        pytest.skip(f"another llama-server holds the card: {exc}")
     thread = threading.Thread(target=app.serve_forever, daemon=True)
     thread.start()
     try:

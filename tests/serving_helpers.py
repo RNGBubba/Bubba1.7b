@@ -7,13 +7,18 @@ OpenAI-shaped fake, so a test does not need its own HTTP handler.
 
 from __future__ import annotations
 
+import http.client
 import http.server
 import json
 import shutil
+import socket
+import subprocess
 import threading
 from typing import Any
 
-from bubba.serving.llamacpp import DEFAULT_CONFIG, LlamaCppConfig
+import pytest
+
+from bubba.serving.llamacpp import DEFAULT_CONFIG, LlamaCppConfig, LlamaServer
 
 
 def engine_present() -> bool:
@@ -24,6 +29,93 @@ def engine_present() -> bool:
     except (OSError, ValueError):
         return False
     return bool(config.exe.is_file() and config.gguf.is_file() and shutil.which("nvidia-smi"))
+
+
+def chat(
+    base_url: str, question: str, *, max_tokens: int = 160, timeout: float = 300.0
+) -> tuple[int, dict]:
+    """One non-stream chat turn; the tests share this HTTP shape."""
+
+    host, port = base_url.rsplit(":", 1)[0].split("//")[-1], int(base_url.rsplit(":", 1)[1])
+    body = json.dumps(
+        {
+            "messages": [{"role": "user", "content": question}],
+            "max_tokens": max_tokens,
+            "temperature": 0,
+            "stream": False,
+        }
+    ).encode("utf-8")
+    connection = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        connection.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body,
+            headers={"Content-Type": "application/json"},
+        )
+        reply = connection.getresponse()
+        return reply.status, json.loads(reply.read())
+    finally:
+        connection.close()
+
+
+def get_json(base_url: str, path: str, *, timeout: float = 30.0) -> tuple[int, dict]:
+    """One GET; the health and state tests share it."""
+
+    host, port = base_url.rsplit(":", 1)[0].split("//")[-1], int(base_url.rsplit(":", 1)[1])
+    connection = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        connection.request("GET", path)
+        reply = connection.getresponse()
+        return reply.status, json.loads(reply.read())
+    finally:
+        connection.close()
+
+
+def pid_alive(pid: int) -> bool:
+    result = subprocess.run(
+        ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    return str(pid) in result.stdout and "No tasks" not in result.stdout
+
+
+def port_free(host: str, port: int) -> bool:
+    with socket.socket() as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex((host, port)) != 0
+
+
+def serving_busy() -> bool:
+    """True when any llama-server is on the card, ours or another owner's.
+
+    The tests must not kill another owner's process and must not start a second
+    model. A stale state file alone is not busy: the next start clears it.
+    """
+
+    state = LlamaServer.current() or {}
+    try:
+        pid = int(state.get("pid") or 0)
+    except (TypeError, ValueError):
+        pid = 0
+    if pid and pid_alive(pid):
+        return True
+    result = subprocess.run(
+        ["tasklist", "/FI", "IMAGENAME eq llama-server.exe", "/FO", "CSV", "/NH"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    return "llama-server.exe" in result.stdout
+
+
+def require_free_card() -> None:
+    if serving_busy():
+        pytest.skip("another llama-server is on the card; wait or use the fake server")
 
 
 def fake_server(

@@ -14,9 +14,9 @@ The release path is a GGUF file read by `llama-server`, not the Python model. `b
 - One server at a time. A file lock at `.cache/llamacpp/server.lock` refuses a second start with the running pid and port. If a parent dies without stopping its child, the next start reads `server.json`, sees the old server still answering `/health`, and refuses with that pid instead of starting a second model on the card.
 - The health gate polls the child's `/health` until it says `ok`, and records the load time.
 - The exact argv goes into the log header, into the state file, into `result` of `/health`, and into the banner the CLI prints before it serves.
-- `Ctrl+C` and `Ctrl+Break` stop the child and remove the state file. Exit codes: `2` config or context, `3` already running, `1` startup failure.
+- `Ctrl+C` and `Ctrl+Break` stop the child and remove the state file. On Windows the child is also in a kill-on-close Job Object, so a hard parent kill takes it down; POSIX gets a SIGTERM handler. Exit codes: `2` config or context, `3` already running, `1` startup failure.
 - `--memory-store` and `--jspace` are refused with a plain message: the child has no hidden states. Memory reaches the prompt from `memory_root` in the config, not from a CLI store path.
-- `/health` adds `memory`, `memory_root` and `memory_available`. The proxy opens the one configured store read-only; a request never supplies a store path.
+- `/health` adds `memory`, `memory_root`, `memory_db`, `memory_available` and `memory_reason`. The proxy probes the one configured store through the memory package's public API; serving never writes it, and a request never supplies a store path. A missing store and a present but unreadable store are both `memory_available:false` with the plain reason in `memory_reason`, never an empty memory.
 
 ## The exact command
 
@@ -224,7 +224,7 @@ Memory is no longer the site's alone. The shipped GGUF path reads it on every ch
 
 `bubba/serving/memory.py::MemoryReader` opens one root with the memory package's own `open_memory` and calls the public `fabric.search(query, limit=...)`; it does not copy the retriever and does not write. The root and the top-record count come from `configs/serving-llamacpp.json` (`memory_root`, `memory_limit`), never from a request. The store is `<root>/store/memory.sqlite3`. A missing DB raises `MemoryUnavailable`; the proxy does not inject a block for that case: it answers normally and marks `bubba_memory.available:false`, `sourced:false`. A `search_memory` call on the same path returns the error text.
 
-The shipped config points at `E:/BubbaAIv2`. The store in this tree is absent (`store/memory.sqlite3` does not exist), so the live `/health` is `memory:true`, `memory_available:false` until Chat 4's store exists. The real tests below use a temp store under `E:/BubbaAIv2-tmp`; they do not write the live store.
+The shipped config points at `E:/BubbaAIv2`. The live store exists (`store/memory.sqlite3`, 3.0 MB). The live test now **copies** `store/` to a temp root and starts the shipped CLI with a temp config that points at the copy; the owner's store is not opened read-write by pytest, and no `BUBBA_ALLOW_LIVE_STORE` flag is used. The copy still exercises the same one-config-value path, the real BGE embedder and the real CLI stop. A missing or unreadable store is `memory_available:false` with `memory_reason` carrying the path or the open/search error, never an empty memory. The temp-store tests below use `E:/BubbaAIv2-tmp`; they never touch the live store.
 
 ### The block and its fixed order
 
@@ -238,11 +238,11 @@ The rules say the records are data, to use them, to name the record id and sourc
 
 ### The budget and the left-out count
 
-`memory_chars` (default 3000) bounds the whole block. The rules, header and fence are written first; the left-out line's worst length is reserved before a record is accepted, so the final line cannot push the block past the budget. Records are added whole, best first. When the next record would pass the budget, assembly stops and every remaining record is counted as left out; it is never cut in half. The block's last line says `left out: N record(s): over the <N>-character memory budget`. `memory_limit` (default 5) bounds how many hits the reader asks for. The unit test above uses three records and 1,300 characters: one record fits, `left_out` is 2, the other two ids are absent, the reason says `over the 1300-character memory budget`, and the whole block is at most 1,300 characters. `test_a_tight_memory_budget_bounds_the_whole_block` uses 500 characters and asserts the same bound.
+`memory_chars` (default 3000, minimum 500) bounds the whole block. `MemoryReader` refuses a smaller value with `memory_chars must be at least 500`; no product path can ask for a budget that cannot hold the fixed rules and fence. The rules, header, opening and closing fence, and the left-out line's worst length are all reserved before a record is accepted, so the final line cannot push the block past the budget. Records are added whole, best first. When the next record would pass the budget, assembly stops and every remaining record is counted as left out; it is never cut in half. The block's last line says `left out: N record(s): over the <N>-character memory budget`. `memory_limit` (default 5) bounds how many hits the reader asks for, and the reader now returns `hits[:wanted]`, so a store that ignores the limit cannot exceed it. The unit test above uses three records and 1,300 characters: one record fits, `left_out` is 2, the other two ids are absent, the reason says `over the 1300-character memory budget`, and the whole block is at most 1,300 characters. `test_a_tight_memory_budget_bounds_the_whole_block` uses 500 characters, `test_the_closing_fence_stays_inside_a_tight_budget` sweeps 500-599 with three records, and both assert the whole block stays inside the budget.
 
 ### The two real answers
 
-The test fixture builds a real store with the memory package's own `observe`, starts `LlamaCppApp` with that temp `memory_root`, and asks through `/v1/chat/completions`. The record is `rec_34572e65f0bde110`, source `92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c`, kind `semantic`, score `0.016493`, text:
+The test fixture builds a real store with the memory package's own `observe`, starts `LlamaCppApp` with that temp `memory_root`, and asks through `/v1/chat/completions`. The record is `rec_7c093e14c7ab3ff0`, source `92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c`, kind `semantic`, score `0.016493`, text:
 
 > The lighthouse access code is ZX-41. The keeper wrote it in the log.
 
@@ -250,18 +250,18 @@ Question and answer, whole:
 
 > What is the lighthouse access code? Name the record id and its source in your answer.
 
-> The lighthouse access code is **ZX-41**. This information comes from memory record `rec_34572e65f0bde110` with source `92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c`.
+> The lighthouse access code is **ZX-41**. This information comes from memory record `rec_7c093e14c7ab3ff0` with source `92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c`.
 >
-> **Record ID:** rec_34572e65f0bde110
+> **Record ID:** rec_7c093e14c7ab3ff0
 > **Source:** 92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c
 
-The reply's `bubba_memory` has `used[0].id = rec_34572e65f0bde110`, `left_out: 0`, `sourced: true`. The test asserts the id and `ZX-41` in the answer, the used id, and `sourced`. The same fixture checks `/health` (`memory:true`, the temp `memory_root`, `memory_available:true`) and a streamed reply's `X-Bubba-Memory` (`used` names the record, `sourced:null` because the stream has no result object).
+The reply's `bubba_memory` has `used[0].id = rec_7c093e14c7ab3ff0`, `left_out: 0`, `sourced: true`. The test asserts the id and `ZX-41` in the answer, the used id, and `sourced`. The same fixture checks `/health` (`memory:true`, the temp `memory_root`, `memory_available:true`) and a streamed reply's `X-Bubba-Memory` (`used` names the record, `sourced:null` because the stream has no result object).
 
 The not-in-memory question, same store:
 
 > What is the submarine access code? Name the record id and its source in your answer.
 
-> The memory record **rec_34572e65f0bde110** (source: `92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c`) states:
+> The memory record **rec_7c093e14c7ab3ff0** (source: `92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c`) states:
 >
 > > "The lighthouse access code is ZX-41. The keeper wrote it in the log."
 >
@@ -279,17 +279,75 @@ The search returned the lighthouse record; the model named that real, retrieved 
 
 ### `search_memory`
 
-`ToolBox(root, memory=MemoryReader(...))` adds `search_memory` to `list_files` and `read_file`. The schema is `query` (required string) and `limit` (integer 1 to 10, default 5). `ToolLoop` checks it with the same `validate_arguments` before the tool; the tool is confined to the same configured store. A hit is returned inside the same `<evidence>` fence, as `[id] source=... kind=... score=...` plus the defused record text; no hit is `no memory records found`; no reader is `error: no memory store is configured`; an unavailable store is `error: ...`. The fast tests check the schema refusals, the record text and the hostile fence; `test_the_loop_runs_search_memory_and_returns_the_record` uses the scripted fake server and checks the loop sends the tool, gets the result, and appends it as a `role: tool` message with the call id.
+`ToolBox(root, memory=MemoryReader(...))` adds `search_memory` to `list_files` and `read_file`. Without a reader the tool is **not advertised** in the schema list and a call is refused as `error: no tool named 'search_memory'`; the model is never offered a tool that cannot work. The schema is `query` (required string) and `limit` (integer 1 to 10, default 5), and the description can be overridden for an experiment. `ToolLoop` checks it with the same `validate_arguments` before the tool; the tool is confined to the same configured store. A hit is returned inside the same `<evidence>` fence, as `[id] source=... kind=... score=...` plus the defused record text; no hit is `no memory records found`; a reader whose store is missing or unreadable returns `error: ...`. The fast tests check the schema refusals, the record text and the hostile fence; `test_the_loop_runs_search_memory_and_returns_the_record` uses the scripted fake server and checks the loop sends the tool, gets the result, and appends it as a `role: tool` message with the call id.
+
+### The model chooses `search_memory`
+
+`tests/test_serving_tool_choice.py` starts the GGUF path with `memory_root=None`, so the automatic block is off; the `ToolBox` has the fixed store at `E:/BubbaAIv2-tmp/tool_choice_store`. The system line is only "You may search memory when you need something you do not know." The tool is `auto`; nothing forces it. The five fixed questions and their only-in-store facts:
+
+| Question | Fact |
+|---|---|
+| What is the lighthouse access code? | `ZX-41` |
+| What time does the harbor gate open? | `06:15` |
+| What color is the north buoy? | red |
+| Who is the ferry captain? | Mara Voss |
+| Where is the tide table kept? | the blue logbook |
+
+Attempt 1: **5/5** called `search_memory`; **5/5** answers named a real id from the tool result; **0** invented. The full group ran the same defaults again and the evidence calls it `final`: **5/5, 5/5, 0**. No description or system change was made; the default description and the one line are enough. The test fails unless all five choose the tool and name a real id, so a later weaker run cannot pass silently. Evidence: `E:/BubbaAIv2-tmp/tool_choice_attempts.json`.
+
+The automatic block remains the shipped default. `search_memory` is optional; a question with memory on never needs the tool. The live-store answer below uses the automatic block, not a tool.
+
+### The 32,768 memory run
+
+`test_a_long_context_with_memory_and_tools` starts the 32,768 context with the temp store, tools on (the `ToolBox` has `search_memory`), a 120,074-character prompt, and the memory record. The block is 542 characters inside the 1,600 budget. The answer:
+
+> From memory record **rec_7c093e14c7ab3ff0** (source: 92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c), the lighthouse access code is **ZX-41**.
+
+Prompt tokens **26,092**, wall **5.796 s**, prompt **6,835.7 tok/s**, generation **67.55 tok/s**, peak card **3,953 MB**, finish `stop`, no crash. The model did not call a tool (`tools: []`), so this proves the long prompt and the automatic block, not a tool at length. The tools were available. The 3,953 MB figure is whole-card use on a quiet card, not a buffer figure. Evidence: `E:/BubbaAIv2-tmp/long_context_evidence.json`.
+
+### The combined path
+
+`test_memory_and_a_file_tool_in_one_answer` forces `read_file` on the first round and leaves `auto` after. The file `docs/q7-notes.txt` returns `Project code: 31-F.`; the model then called `search_memory` (even though the system line said not to, because the automatic block was already in the prompt), got `rec_7c093e14c7ab3ff0` / `ZX-41`, and answered:
+
+> From `docs/q7-notes.txt`, the project code is **31-F**. From memory record `rec_7c093e14c7ab3ff0` (source: 92aba4fa62f35a666debac91b8fb4bd032243784bae0b8a4e729650b9dab947c), the lighthouse access code is **ZX-41**.
+
+Finish reasons `tool_calls`, `tool_calls`, `stop`; one answer uses both sources. This is the shape the Code page needs. The test allows the extra memory call because the requirement is a file call plus a memory record; it asserts the first step is `read_file`, both facts, and the record id. Evidence: `E:/BubbaAIv2-tmp/combined_evidence.json`.
+
+### The live store, no code change
+
+`E:/BubbaAIv2/store/memory.sqlite3` appeared during the pass. `tests/test_serving_live_store.py` now copies that `store/` to a temp root and starts the shipped CLI with a temp config whose `memory_root` is the copy; pytest never opens the owner's live store, and the test uses no `BUBBA_ALLOW_LIVE_STORE` flag. The live default embedder is BGE, so the test runs under `E:/BubbaAIv2-s1-venv` (Python 3.12) with `fastembed`; the 3.15 venv skips it because ONNX Runtime has no 3.15 wheel.
+
+The earlier S1 live run, measured before the copy rewrite, read the owner's store with the maintenance flag: `/health` `memory:true`, `memory_db:"E:\\BubbaAIv2\\store\\memory.sqlite3"`, `memory_available:true`, `memory_reason:""`. The chat "What is my project code name? Name the record id and its source." used **six** records and left **one** out over the 3,000-character budget; block **2,634/3,000**; `sourced:true`. The first 160 answer tokens named `rec_5094f082b7d52a80` (source `467ad1ae3a05ea0418b13226faaade8911259f1006b18b026eff3de12c1e74ee`) and **Blue Heron 42**; the answer was cut by the 160-token cap, which does not change the `sourced` decision. The CLI's child was **9224** on port **56286**; after `proc.terminate` the child was dead and the port free. Test: **1 passed in 8.83 s**. Evidence: `E:/BubbaAIv2-tmp/live_store_evidence.json`. That run predates the `memory_limit` cap, which is why it used six records; the copy test asks for five and does not claim a new live number. The copy test has not been rerun since the rewrite: another owner's `llama-server` (PID 14220) held the card on the final check, and the test skipped. It remains the S1 proof to rerun on a quiet card.
+
+The one config value is `memory_root`; the store path is derived, not copied. The missing-store case still has its own test: a fake manager/proxy with no DB returns `memory_available:false` and `memory_reason:"no memory store at ..."`; a missing store never looks like empty memory (no block, and the answer is unsourced). When the file appeared, no code changed.
+
+### The stop proof
+
+The Windows child is in a kill-on-close Job Object; `Popen.terminate` uses TerminateProcess and does not run the CLI's handler, so the job is what closes the child on any parent death. POSIX gets a SIGTERM handler that calls the same cleanup.
+
+- Normal `app.stop`: child dead, child port free, state file gone (`test_stop_without_a_serve_loop_does_not_hang`).
+- Hard CLI parent kill: the test starts the CLI, records the child pid/port, calls `proc.terminate`, and asserts both are gone (`test_a_hard_parent_kill_leaves_no_llama_server`).
+- Live CLI: child **12824** on port **54264** at 96 tokens, then child **9224** on port **56286** at 160 tokens; both dead, both ports free.
+
+The two stop tests are **2 passed**. After the group the card was 188 MiB, `tasklist` had no `llama-server`, and `.cache/llamacpp/server.json` was empty.
+
+### The cleanups
+
+- Live store: **closed**. The path is one config value; the copy test uses the real BGE store without touching the owner's file; the missing and unreadable store cases keep their own tests. The earlier S1 run measured the live store; the copy test is the no-write proof and skipped on the final check because another owner's server held the card.
+- `/eval` page: **not ours**. The site owner wires the page; `run_eval.py --gguf` is the ready entry point (10/10 smoke on the committed set, 18.0 s, 1.80 s/item).
+- Real model choosing `search_memory`: **closed**. 5/5 tool, 5/5 real ids, 0 invented, with the default description and one line.
+- `_chat` duplication: **open, site owner's**. The site's `site_tools.py` and Chat page are its owner's; `bubba/serving/server.py::_chat` is the Python engine's request path, not the GGUF proxy's `_complete`/`_stream`. Merging them would put an engine branch in the proxy. The serving note's one loop stays the only serving loop.
+- Meta helper duplication: **not a duplicate**. `PreparedChat.meta` and `header_meta` are one block's two views; a stream cannot carry a result object, so it cannot carry `sourced`. The proxy calls each once.
+- Local serving rules: **open, memory owner's**. `MEMORY_RULES` is the serving prompt; the memory package owns `defuse()` and the fence and has no public plain-word rules to import. A single rules owner needs a memory-package API; until then the serving copy is named here.
 
 ### What is not proven
 
-- The live store. `E:/BubbaAIv2/store/memory.sqlite3` does not exist in this tree; the shipped `/health` says `memory_available:false`. The real answers above are from a temp store with the same public API, not from the live DB.
-- The real BGE embedder. The serving venv has no torch; the test store uses the memory package's default `HashingEmbedder`. The vector channel is the hash vector, not BGE. A live BGE index is untested here.
-- The site's display. The result object is ready; the Chat page has not been shown rendering `bubba_memory` (the site is another owner's).
-- A real model choosing `search_memory` on its own. The schema, the run and the result are proven with a fake server; the real answers above used the injected block, not a tool call.
-- One evidence-rule owner. `defuse()` and the fence are the memory package's; the short serving rules are still a local copy of the evidence contract, so a later change to the memory wording does not reach serving automatically.
+- The site's display. The result object is ready; the Chat page has not been shown rendering `bubba_memory` (the site is another owner's). The Code page's combined file-plus-memory shape is proven here; the page itself is the site owner's.
+- One evidence-rule owner. `defuse()` and the fence are the memory package's; the short serving rules are still a local copy of the evidence contract, so a later change to the memory wording does not reach serving automatically. The memory package exposes no public plain-word rules to import; changing that is the memory owner's call.
 - A stream's full result object. A stream cannot carry the JSON result; it gets `X-Bubba-Memory` with the used ids, sources, left-out count and `sourced:null`. The unsourced decision for a stream is the caller's text check; the non-stream path is the recorded one.
-- The 300-item GGUF score. It is mrbubba's to run on `/eval`, not this note's number.
+- The 300-item GGUF score. It is mrbubba's to run on `/eval`, not this note's number. The `/eval` page still does not start `run_eval.py`; the script and its 10-item smoke are ready, and wiring it is the site owner's.
+- The live store test is S1-only. The project's 3.15 venv cannot install ONNX Runtime (no 3.15 wheel); `E:/BubbaAIv2-s1-venv` (3.12) runs it. The 3.15 venv skips it with a plain reason.
+- The live store copy test was not rerun after its rewrite. The earlier S1 run is the live measurement; the copy test skipped on the final check because another owner's `llama-server` (PID 14220) held the card. The no-write design is unit-reviewed and the CLI path is the same, but it is not claimed as a measured final run.
 
 ## Scoring the GGUF
 
@@ -340,7 +398,7 @@ The report has `score`, `total`, `passes` (one per seed), `failures`, `collapsed
 - The base alone can answer with reasoning text. That is the model, not the serving path; this path asks for thinking off, so the chat answer lands in `content`.
 - The CLI's `--host`, `--default-max-len` and `--default-max-tokens` are not read on this path: the config's loopback host and `--max-model-len` decide.
 - The model file is F16 on `F:`. No conversion was needed; the GGUF exists and the build's converter was not run.
-- Memory defaults are 5 records and 3,000 characters. The live store is missing in this tree, so the shipped path reports the memory unavailable and injects no block; the real answers use a temp store. The serving venv has no torch, so its default store embedder is the hash, not BGE.
+- Memory defaults are 5 records and 3,000 characters. The live store now exists; the earlier S1 run read it with the maintenance flag, and the current live test copies it instead. The 3.15 venv has no ONNX Runtime and skips the live test. The temp-store tests use the hash embedder.
 - The `/eval` page does not yet start `run_eval.py`; the fixed-eval suite has no GGUF transport button. The script is ready; the page owner must wire it before mrbubba's 300-item run.
 
 ## What the site does
@@ -368,11 +426,26 @@ E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_run_eval_proxy.py tes
 # memory: the reader, block order, left-out count, sourced rule, search_memory
 E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_memory.py -q -m "not cuda and not slow"
 
-# the two real answers through the GGUF path; one server, then stopped
+# the memory, 32,768 and combined real runs; one server, then stopped
 E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_memory.py -q -m "cuda and slow"
+
+# the five store-only questions, memory off; the model must choose the tool
+E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_tool_choice.py -q -m "cuda and slow"
+
+# the live store through the shipped CLI; needs the S1 venv
+E:\BubbaAIv2-s1-venv\Scripts\python.exe -m pytest tests\test_serving_live_store.py -q -m "cuda and slow"
+
+# the two stop tests: normal app.stop and a hard parent kill
+E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_llamacpp.py -q -m "cuda and slow" -k "stop or hard_parent"
 ```
 
-On 2026-12-12 the full serving group (`test_serving_llamacpp.py`, `test_serving_tool_loop.py`, `test_serving_memory.py`, `test_run_eval_proxy.py`, `test_run_eval_collapse.py`) was **40 passed in 55.37 s** on the final code. The three real memory tests and the six real tool-loop tests are inside that number. The card was free and no `llama-server` was left running.
+Before the review fixes, the full serving group (`test_serving_llamacpp.py`, `test_serving_memory.py`, `test_serving_tool_choice.py`, `test_serving_tool_loop.py`, `test_serving_live_store.py`, `test_run_eval_proxy.py`, `test_run_eval_collapse.py`) was **45 passed, 1 skipped in 91.57 s** under the 3.15 venv; the skip was the live-store test because ONNX Runtime has no 3.15 wheel. The same live test was **1 passed in 8.83 s** under `E:/BubbaAIv2-s1-venv`, and the two stop tests are **2 passed**.
+
+After the fixes, the fast serving checks are **24 passed**, and the full group is **31 passed, 18 skipped**. The 18 skips are the real-card tests (another owner's `llama-server`, PID 14220, held the card and the serving lock; every fixture now skips on `AlreadyRunning` instead of failing) and the live test under the 3.15 venv. The unit tests for the new budget reserve, the `memory_limit` cap, the corrupt-store health check, the conditional `ToolBox`, the `ToolRun.memory` result and the copied-store live fixture pass in the fast group. Ruff passes. The card was at 7.2 GB of another owner's use after the group; no state file and no child of these tests were left. To repeat the real measurements, run the group on a quiet card; the group command:
+
+```powershell
+E:\BubbaAIv2\.venv\Scripts\python.exe -m pytest tests\test_serving_llamacpp.py tests\test_serving_memory.py tests\test_serving_tool_choice.py tests\test_serving_tool_loop.py tests\test_serving_live_store.py tests\test_run_eval_proxy.py tests\test_run_eval_collapse.py -q
+```
 
 ```powershell
 

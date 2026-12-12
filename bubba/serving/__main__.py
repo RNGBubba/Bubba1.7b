@@ -67,6 +67,9 @@ def _serve_llamacpp(args: argparse.Namespace, requested_len: int | None) -> int:
         # Windows sends Ctrl+Break as SIGBREAK. Treat it as Ctrl+C so the child
         # is stopped on either key instead of dying with the parent.
         signal.signal(signal.SIGBREAK, signal.default_int_handler)
+    if hasattr(signal, "SIGTERM"):
+        # A POSIX stop sends SIGTERM; run the same finally that Ctrl+C runs.
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
     if args.memory_store:
         print(
             "llama.cpp: --memory-store is not read on this path; memory comes from "

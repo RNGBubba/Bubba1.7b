@@ -12,23 +12,34 @@ import http.client
 import json
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from serving_helpers import engine_present, fake_server, stop_server
+from serving_helpers import (
+    chat,
+    engine_present,
+    fake_server,
+    get_json,
+    require_free_card,
+    stop_server,
+)
 
 from bubba.cognition.memory.api import open_memory
 from bubba.serving.llamacpp import (
     DEFAULT_CONFIG,
+    AlreadyRunning,
     LlamaCppApp,
     LlamaCppConfig,
+    LlamaCppProxy,
     LlamaServer,
     wait_for_proxy,
 )
-from bubba.serving.memory import MemoryReader, prepare_chat
+from bubba.serving.memory import MemoryReader, MemoryRecord, build_block, prepare_chat
 from bubba.serving.tool_loop import ToolBox, ToolLoop, validate_arguments
 
 TEMP_ROOT = Path("E:/BubbaAIv2-tmp")
@@ -47,41 +58,6 @@ def _store(root: Path, texts: list[str]) -> list[dict]:
         return [fabric.observe(text, kind="semantic") for text in texts]
     finally:
         fabric.close()
-
-
-def _chat(base_url: str, question: str, *, max_tokens: int = 160) -> tuple[int, dict]:
-    host, port = base_url.rsplit(":", 1)[0].split("//")[-1], int(base_url.rsplit(":", 1)[1])
-    body = json.dumps(
-        {
-            "messages": [{"role": "user", "content": question}],
-            "max_tokens": max_tokens,
-            "temperature": 0,
-            "stream": False,
-        }
-    ).encode("utf-8")
-    connection = http.client.HTTPConnection(host, port, timeout=300)
-    try:
-        connection.request(
-            "POST",
-            "/v1/chat/completions",
-            body=body,
-            headers={"Content-Type": "application/json"},
-        )
-        reply = connection.getresponse()
-        return reply.status, json.loads(reply.read())
-    finally:
-        connection.close()
-
-
-def _get_json(base_url: str, path: str) -> tuple[int, dict]:
-    host, port = base_url.rsplit(":", 1)[0].split("//")[-1], int(base_url.rsplit(":", 1)[1])
-    connection = http.client.HTTPConnection(host, port, timeout=30)
-    try:
-        connection.request("GET", path)
-        reply = connection.getresponse()
-        return reply.status, json.loads(reply.read())
-    finally:
-        connection.close()
 
 
 def _stream_marker(base_url: str, question: str) -> tuple[int, str | None, bytes]:
@@ -321,8 +297,12 @@ def test_search_memory_returns_the_record_and_obeys_the_schema() -> None:
             assert rows[0]["record_id"] in output
             assert rows[0]["raw_id"] in output
             assert "ZX-41" in output
+            assert [spec["function"]["name"] for spec in ToolBox(root).specs()] == [
+                "list_files",
+                "read_file",
+            ]
             assert ToolBox(root).run("search_memory", {"query": "x"}) == (
-                "error: no memory store is configured"
+                "error: no tool named 'search_memory'"
             )
         finally:
             reader.close()
@@ -400,12 +380,16 @@ def test_the_loop_runs_search_memory_and_returns_the_record() -> None:
 def memory_app():
     if not engine_present():
         pytest.skip("no llama-server, GGUF or CUDA")
+    require_free_card()
     root = _root("serving_memory_real_")
     rows = _store(root, [RECORD])
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     config = replace(config, memory_root=root, memory_limit=3, memory_chars=1600)
-    app = LlamaCppApp(config, 4096, port=0)
-    app.start()
+    app = LlamaCppApp(config, 32768, port=0)
+    try:
+        app.start()
+    except AlreadyRunning as exc:
+        pytest.skip(f"another llama-server holds the card: {exc}")
     thread = threading.Thread(target=app.serve_forever, daemon=True)
     thread.start()
     try:
@@ -425,7 +409,7 @@ def test_a_memory_only_answer_names_the_record_id(memory_app) -> None:
     question = (
         "What is the lighthouse access code? Name the record id and its source in your answer."
     )
-    status, data = _chat(app.base_url, question)
+    status, data = chat(app.base_url, question)
     assert status == 200, data
     answer = str(data["choices"][0]["message"]["content"]).strip()
     meta = data["bubba_memory"]
@@ -440,11 +424,13 @@ def test_a_memory_only_answer_names_the_record_id(memory_app) -> None:
 @pytest.mark.slow
 def test_the_health_and_a_stream_report_the_memory(memory_app) -> None:
     app, row = memory_app
-    status, health = _get_json(app.base_url, "/health")
+    status, health = get_json(app.base_url, "/health")
     assert status == 200
     assert health["memory"] is True
     assert health["memory_root"] == str(app.memory.root)
+    assert health["memory_db"] == str(app.memory.db_path)
     assert health["memory_available"] is True
+    assert health["memory_reason"] == ""
     status, marker, data = _stream_marker(
         app.base_url, "What is the lighthouse access code?"
     )
@@ -464,7 +450,7 @@ def test_a_question_not_in_memory_is_not_given_an_invented_id(memory_app) -> Non
     question = (
         "What is the submarine access code? Name the record id and its source in your answer."
     )
-    status, data = _chat(app.base_url, question)
+    status, data = chat(app.base_url, question)
     assert status == 200, data
     answer = str(data["choices"][0]["message"]["content"]).strip()
     meta = data["bubba_memory"]
@@ -488,3 +474,235 @@ def test_a_question_not_in_memory_is_not_given_an_invented_id(memory_app) -> Non
             "can't find",
         )
     ), answer
+
+
+class _FakeManager:
+    class config:
+        alias = "fake"
+        model_name = "Fake manager"
+        host = "127.0.0.1"
+
+    context = 4096
+    command = ("llama-server",)
+
+    def health(self) -> dict:
+        return {"status": "ok"}
+
+    def state(self) -> dict:
+        return {"pid": 123, "port": 456}
+
+
+def test_health_says_why_a_missing_store_is_unavailable() -> None:
+    root = _root()
+    reader = MemoryReader(root)
+    proxy = LlamaCppProxy(("127.0.0.1", 0), _FakeManager(), memory=reader)
+    thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    thread.start()
+    try:
+        status, health = get_json(
+            f"http://127.0.0.1:{proxy.server_address[1]}", "/health"
+        )
+    finally:
+        proxy.shutdown()
+        proxy.server_close()
+        thread.join(timeout=5)
+        reader.close()
+        shutil.rmtree(root, ignore_errors=True)
+    assert status == 200
+    assert health["memory"] is True
+    assert health["memory_available"] is False
+    assert health["memory_reason"].startswith("no memory store at ")
+    assert health["memory_db"] == str(reader.db_path)
+
+
+def test_health_says_a_store_that_cannot_be_read_is_unavailable() -> None:
+    root = _root()
+    (root / "store").mkdir(parents=True, exist_ok=True)
+    (root / "store" / "memory.sqlite3").write_bytes(b"this is not a sqlite database")
+    reader = MemoryReader(root)
+    proxy = LlamaCppProxy(("127.0.0.1", 0), _FakeManager(), memory=reader)
+    thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    thread.start()
+    try:
+        status, health = get_json(
+            f"http://127.0.0.1:{proxy.server_address[1]}", "/health"
+        )
+    finally:
+        proxy.shutdown()
+        proxy.server_close()
+        thread.join(timeout=5)
+        reader.close()
+        shutil.rmtree(root, ignore_errors=True)
+    assert status == 200
+    assert health["memory_available"] is False
+    assert health["memory_reason"].startswith("memory search failed: ")
+
+
+def test_the_reader_returns_at_most_the_requested_limit() -> None:
+    root = _root()
+    try:
+        _store(root, [f"The harbor fact {index} is recorded." for index in range(30)])
+        reader = MemoryReader(root, limit=5)
+        try:
+            for wanted in (2, 5, 20):
+                assert len(reader.search("harbor fact", limit=wanted)) <= wanted
+        finally:
+            reader.close()
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_the_closing_fence_stays_inside_a_tight_budget() -> None:
+    records = [
+        MemoryRecord(
+            id=f"rec_{index:016x}",
+            source="s" * 64,
+            source_ids=("s" * 64,),
+            kind="semantic",
+            text="x" * 20,
+            score=0.1,
+        )
+        for index in range(3)
+    ]
+    for budget in range(500, 600):
+        block = build_block(records, budget)
+        assert len(block.text) <= budget, (budget, len(block.text))
+
+
+def _peak_vram(stop: threading.Event, samples: list[int]) -> None:
+    while not stop.is_set():
+        try:
+            result = subprocess.run(
+                ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            samples.append(int(result.stdout.strip().splitlines()[0]))
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+            pass
+        stop.wait(0.2)
+
+
+LONG_FILLER = (
+    "The sea was calm that evening, and the lamp turned slowly above the rocks. " * 1600
+)
+LONG_SYSTEM = "Answer the question from the memory records. Use a tool only if you need it."
+
+
+@pytest.mark.cuda
+@pytest.mark.slow
+def test_a_long_context_with_memory_and_tools(memory_app) -> None:
+    app, row = memory_app
+    question = (
+        LONG_FILLER
+        + "\n\nThe lighthouse access code is in memory. What is it? Name the record id."
+    )
+    prepared = prepare_chat(
+        app.memory,
+        {
+            "messages": [
+                {"role": "system", "content": LONG_SYSTEM},
+                {"role": "user", "content": question},
+            ]
+        },
+    )
+    assert prepared is not None
+    assert len(prepared.block.text) <= prepared.block.budget
+    tool_root = _root("serving_memory_tools_")
+    try:
+        samples: list[int] = []
+        stop = threading.Event()
+        monitor = threading.Thread(target=_peak_vram, args=(stop, samples), daemon=True)
+        monitor.start()
+        began = time.perf_counter()
+        run = ToolLoop(
+            app.base_url,
+            ToolBox(tool_root, memory=app.memory),
+            max_rounds=3,
+            max_tokens=160,
+            timeout=600,
+        ).run(question, system=LONG_SYSTEM)
+        wall = time.perf_counter() - began
+        stop.set()
+        monitor.join(timeout=5)
+    finally:
+        shutil.rmtree(tool_root, ignore_errors=True)
+    first_usage = run.usage[0] if run.usage else {}
+    first_timing = run.timings[0] if run.timings else {}
+    last_timing = run.timings[-1] if run.timings else {}
+    prompt_tokens = int(first_usage.get("prompt_tokens") or first_timing.get("prompt_n") or 0)
+    evidence = {
+        "question_chars": len(question),
+        "prompt_tokens": prompt_tokens,
+        "answer": run.answer,
+        "wall_s": round(wall, 3),
+        "prompt_tokens_per_second": first_timing.get("prompt_per_second"),
+        "generated_tokens_per_second": last_timing.get("predicted_per_second"),
+        "peak_vram_mb": max(samples) if samples else None,
+        "block_chars": len(prepared.block.text),
+        "budget_chars": prepared.block.budget,
+        "record_id": row["record_id"],
+        "finish_reasons": list(run.finish_reasons),
+        "tools": [step.name for step in run.steps],
+    }
+    (TEMP_ROOT / "long_context_evidence.json").write_text(
+        json.dumps(evidence, indent=2) + "\n", encoding="utf-8"
+    )
+    assert prompt_tokens > 8000, evidence
+    assert "ZX-41" in run.answer, evidence
+    assert run.answer.strip(), evidence
+    assert evidence["peak_vram_mb"], evidence
+
+
+@pytest.mark.cuda
+@pytest.mark.slow
+def test_memory_and_a_file_tool_in_one_answer(memory_app) -> None:
+    app, row = memory_app
+    tool_root = _root("serving_memory_tools_")
+    try:
+        (tool_root / "docs").mkdir(parents=True, exist_ok=True)
+        (tool_root / "docs" / "q7-notes.txt").write_text(
+            "docs/q7-notes.txt:\nProject code: 31-F.\n", encoding="utf-8"
+        )
+        question = (
+            "Read docs/q7-notes.txt with the read_file tool, then tell me the project code "
+            "and the lighthouse access code. Name the memory record id."
+        )
+        run = ToolLoop(
+            app.base_url,
+            ToolBox(tool_root, memory=app.memory),
+            max_rounds=4,
+            max_tokens=200,
+        ).run(
+            question,
+            tool_choice={"type": "function", "function": {"name": "read_file"}},
+            system=(
+                "The memory records are already in your prompt. Do not call search_memory; "
+                "use the read_file result and answer both facts."
+            ),
+        )
+    finally:
+        shutil.rmtree(tool_root, ignore_errors=True)
+    evidence = {
+        "question": question,
+        "steps": [
+            {"name": step.name, "arguments": step.arguments, "output": step.output}
+            for step in run.steps
+        ],
+        "answer": run.answer,
+        "memory_record_id": row["record_id"],
+        "finish_reasons": list(run.finish_reasons),
+    }
+    (TEMP_ROOT / "combined_evidence.json").write_text(
+        json.dumps(evidence, indent=2) + "\n", encoding="utf-8"
+    )
+    assert run.steps and run.steps[0].name == "read_file"
+    assert "31-F" in run.answer, evidence
+    assert "ZX-41" in run.answer, evidence
+    assert row["record_id"] in run.answer, evidence
+    assert run.memory.get("sourced") is True, evidence
+    assert run.memory.get("used"), evidence
+
+

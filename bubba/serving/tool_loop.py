@@ -11,16 +11,18 @@ The loop is small on purpose: one model, one card, a few rounds. It stops after
 
 from __future__ import annotations
 
+import copy
 import http.client
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .memory import MemoryReader, MemoryUnavailable, safe_text
 
 DEFAULT_MAX_ROUNDS = 4
+MEMORY_TOOL_SYSTEM = "You may search memory when you need something you do not know."
 MAX_ENTRIES = 200
 MAX_FILE_BYTES = 64 * 1024
 MAX_TOOL_OUTPUT = 16 * 1024
@@ -180,6 +182,9 @@ class ToolRun:
     answer: str
     finish_reasons: tuple[str, ...]
     streamed: bool
+    timings: tuple[dict[str, Any], ...] = ()
+    usage: tuple[dict[str, Any], ...] = ()
+    memory: dict[str, Any] = field(default_factory=dict)
 
 
 class ToolBox:
@@ -190,13 +195,18 @@ class ToolBox:
         root: Path,
         extra: Mapping[str, tuple[dict[str, Any], Callable[[dict[str, Any]], str]]] | None = None,
         memory: MemoryReader | None = None,
+        search_memory_description: str | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self._extra = dict(extra or {})
         self.memory = memory
-        self._specs = [LIST_SPEC, READ_SPEC, SEARCH_MEMORY_SPEC] + [
-            schema for schema, _ in self._extra.values()
-        ]
+        specs = [LIST_SPEC, READ_SPEC]
+        if memory is not None:
+            search_spec = copy.deepcopy(SEARCH_MEMORY_SPEC)
+            if search_memory_description is not None:
+                search_spec["function"]["description"] = str(search_memory_description)
+            specs.append(search_spec)
+        self._specs = specs + [schema for schema, _ in self._extra.values()]
 
     def specs(self) -> list[dict[str, Any]]:
         return list(self._specs)
@@ -216,7 +226,7 @@ class ToolBox:
                 output = self._list_files(arguments)
             elif name == "read_file":
                 output = self._read_file(arguments)
-            elif name == "search_memory":
+            elif name == "search_memory" and self.memory is not None:
                 output = self._search_memory(arguments)
             elif name in self._extra:
                 output = str(self._extra[name][1](arguments))
@@ -321,17 +331,34 @@ class ToolLoop:
         self.temperature = float(temperature)
         self.timeout = float(timeout)
 
-    def run(self, question: str, *, stream: bool = False, tool_choice: Any = "auto") -> ToolRun:
+    def run(
+        self,
+        question: str,
+        *,
+        stream: bool = False,
+        tool_choice: Any = "auto",
+        system: str | None = None,
+    ) -> ToolRun:
         """Run the loop. ``tool_choice`` forces the first round only."""
 
-        messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
+        messages: list[dict[str, Any]] = []
+        if system:
+            messages.append({"role": "system", "content": str(system)})
+        messages.append({"role": "user", "content": question})
         steps: list[ToolStep] = []
         finish_reasons: list[str] = []
+        timings: list[dict[str, Any]] = []
+        usages: list[dict[str, Any]] = []
+        memory: dict[str, Any] = {}
         choice = tool_choice
         for round_index in range(1, self.max_rounds + 1):
             result = self._ask(messages, stream=stream, tool_choice=choice)
             choice = "auto"
             finish_reasons.append(str(result["finish_reason"]))
+            timings.append(dict(result.get("timings") or {}))
+            usages.append(dict(result.get("usage") or {}))
+            if result.get("memory"):
+                memory = dict(result["memory"])
             calls = result["tool_calls"]
             if not calls:
                 if result["finish_reason"] == "length":
@@ -349,6 +376,9 @@ class ToolLoop:
                     answer=answer,
                     finish_reasons=tuple(finish_reasons),
                     streamed=stream,
+                    timings=tuple(timings),
+                    usage=tuple(usages),
+                    memory=memory,
                 )
             messages.append(
                 {"role": "assistant", "content": result["content"], "tool_calls": calls}
@@ -437,6 +467,9 @@ class ToolLoop:
             "content": message.get("content") or "",
             "tool_calls": list(message.get("tool_calls") or []),
             "finish_reason": choice.get("finish_reason") or "",
+            "timings": dict(data.get("timings") or {}),
+            "usage": dict(data.get("usage") or {}),
+            "memory": dict(data.get("bubba_memory") or {}),
         }
 
     def _stream(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -447,6 +480,17 @@ class ToolLoop:
             content: list[str] = []
             calls: dict[int, dict[str, Any]] = {}
             finish = ""
+            timings: dict[str, Any] = {}
+            usage: dict[str, Any] = {}
+            memory: dict[str, Any] = {}
+            marker = reply.getheader("X-Bubba-Memory")
+            if marker:
+                try:
+                    decoded = json.loads(marker)
+                except json.JSONDecodeError:
+                    decoded = None
+                if isinstance(decoded, dict):
+                    memory = decoded
             for raw in reply:
                 line = raw.decode("utf-8", "replace").strip()
                 if not line.startswith("data: "):
@@ -455,6 +499,10 @@ class ToolLoop:
                 if data == "[DONE]":
                     break
                 chunk = json.loads(data)
+                if chunk.get("timings"):
+                    timings = dict(chunk["timings"])
+                if chunk.get("usage"):
+                    usage = dict(chunk["usage"])
                 choice = (chunk.get("choices") or [{}])[0]
                 if choice.get("finish_reason"):
                     finish = str(choice["finish_reason"])
@@ -481,6 +529,9 @@ class ToolLoop:
             "content": "".join(content),
             "tool_calls": [calls[key] for key in sorted(calls)],
             "finish_reason": finish,
+            "timings": timings,
+            "usage": usage,
+            "memory": memory,
         }
 
     def _open(self, payload: dict[str, Any]) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:

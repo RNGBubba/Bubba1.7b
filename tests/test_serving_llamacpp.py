@@ -10,22 +10,34 @@ from __future__ import annotations
 
 import http.client
 import json
+import shutil
 import socket
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 
 import pytest
-from serving_helpers import engine_present
+from serving_helpers import (
+    chat,
+    engine_present,
+    pid_alive,
+    port_free,
+    require_free_card,
+)
 
 from bubba.serving.llamacpp import (
     DEFAULT_CONFIG,
+    RUNTIME,
     AlreadyRunning,
     ContextRefused,
     LlamaCppApp,
     LlamaCppConfig,
     LlamaServer,
     StartupFailed,
+    free_port,
     wait_for_proxy,
 )
 
@@ -171,9 +183,13 @@ def _tool_payload(choice: object, *, stream: bool) -> dict:
 @pytest.mark.slow
 @pytest.mark.skipif(not engine_present(), reason="no llama-server, GGUF or CUDA")
 def test_one_real_answer_and_a_second_start_is_refused() -> None:
+    require_free_card()
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     app = LlamaCppApp(config, 4096, port=0)
-    app.start()
+    try:
+        app.start()
+    except AlreadyRunning as exc:
+        pytest.skip(f"another llama-server holds the card: {exc}")
     thread = threading.Thread(target=app.serve_forever, daemon=True)
     thread.start()
     try:
@@ -185,7 +201,7 @@ def test_one_real_answer_and_a_second_start_is_refused() -> None:
         assert health["result"]["context"] == 4096
         assert health["result"]["pid"]
 
-        status, body = _chat(
+        status, body = chat(
             app.base_url,
             "What is the capital of France? Answer in one sentence.",
             max_tokens=48,
@@ -215,6 +231,7 @@ def test_one_real_answer_and_a_second_start_is_refused() -> None:
 @pytest.mark.slow
 @pytest.mark.skipif(not engine_present(), reason="no llama-server, GGUF or CUDA")
 def test_a_busy_proxy_port_leaves_no_model_running() -> None:
+    require_free_card()
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     holder = socket.socket()
     holder.bind((config.host, 0))
@@ -234,14 +251,91 @@ def test_a_busy_proxy_port_leaves_no_model_running() -> None:
 @pytest.mark.slow
 @pytest.mark.skipif(not engine_present(), reason="no llama-server, GGUF or CUDA")
 def test_stop_without_a_serve_loop_does_not_hang() -> None:
+    require_free_card()
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     app = LlamaCppApp(config, 4096, port=0)
-    app.start()
+    try:
+        app.start()
+    except AlreadyRunning as exc:
+        pytest.skip(f"another llama-server holds the card: {exc}")
+    child_pid = app.manager.process.pid
+    child_port = app.manager.port
     started = time.perf_counter()
     app.stop()
     assert time.perf_counter() - started < 20
+    assert pid_alive(child_pid) is False
+    assert port_free(config.host, child_port) is True
     assert LlamaServer.current() is None
     assert app.manager.is_running() is False
+
+
+@pytest.mark.cuda
+@pytest.mark.slow
+@pytest.mark.skipif(not engine_present(), reason="no llama-server, GGUF or CUDA")
+def test_a_hard_parent_kill_leaves_no_llama_server() -> None:
+    require_free_card()
+    config = LlamaCppConfig.load(DEFAULT_CONFIG)
+    port = free_port(config.host)
+    log_dir = Path(tempfile.mkdtemp(prefix="serving_stop_", dir="E:/BubbaAIv2-tmp"))
+    log_path = log_dir / "cli.log"
+    settings = json.loads(DEFAULT_CONFIG.read_text(encoding="utf-8"))
+    settings["memory_root"] = None
+    temp_config = log_dir / "serving-llamacpp.json"
+    temp_config.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    proc: subprocess.Popen | None = None
+    child_pid = 0
+    child_port = 0
+    with log_path.open("w", encoding="utf-8") as log:
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "bubba.serving",
+                "--engine",
+                "llamacpp",
+                "--config",
+                str(temp_config),
+                "--port",
+                str(port),
+                "--max-model-len",
+                "4096",
+            ],
+            cwd=str(Path(__file__).parents[1]),
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    try:
+        wait_for_proxy(f"http://127.0.0.1:{port}", timeout=60)
+        state = LlamaServer.current() or {}
+        child_pid = int(state.get("pid") or 0)
+        child_port = int(state.get("port") or 0)
+        assert child_pid and child_port
+        assert pid_alive(child_pid) is True
+        proc.terminate()
+        proc.wait(timeout=20)
+        deadline = time.time() + 15
+        while time.time() < deadline and pid_alive(child_pid):
+            time.sleep(0.2)
+        assert pid_alive(child_pid) is False, f"llama-server {child_pid} survived"
+        assert port_free(config.host, child_port) is True
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+        if child_pid and pid_alive(child_pid):
+            subprocess.run(
+                ["taskkill", "/PID", str(child_pid), "/T", "/F"],
+                check=False,
+                capture_output=True,
+                timeout=20,
+            )
+        state_path = RUNTIME / "server.json"
+        if child_pid and (LlamaServer.current() or {}).get("pid") == child_pid:
+            try:
+                state_path.unlink()
+            except OSError:
+                pass
+        shutil.rmtree(log_dir, ignore_errors=True)
 
 
 def _connection(base_url: str, timeout: float) -> http.client.HTTPConnection:
@@ -262,25 +356,17 @@ def _post(base_url: str, payload: dict, timeout: float = 300.0) -> tuple[int, di
         connection.close()
 
 
-def _chat(base_url: str, question: str, *, max_tokens: int) -> tuple[int, dict]:
-    return _post(
-        base_url,
-        {
-            "messages": [{"role": "user", "content": question}],
-            "max_tokens": max_tokens,
-            "temperature": 0,
-            "stream": False,
-        },
-    )
-
-
 @pytest.mark.cuda
 @pytest.mark.slow
 @pytest.mark.skipif(not engine_present(), reason="no llama-server, GGUF or CUDA")
 def test_a_tool_call_comes_back_parsed_and_tool_choice_is_enforced() -> None:
+    require_free_card()
     config = LlamaCppConfig.load(DEFAULT_CONFIG)
     app = LlamaCppApp(config, 8192, port=0)
-    app.start()
+    try:
+        app.start()
+    except AlreadyRunning as exc:
+        pytest.skip(f"another llama-server holds the card: {exc}")
     thread = threading.Thread(target=app.serve_forever, daemon=True)
     thread.start()
     try:

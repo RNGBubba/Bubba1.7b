@@ -130,6 +130,7 @@ class MemoryReader:
         self.limit = int(limit)
         self.max_chars = int(max_chars)
         self._fabric = None
+        self._error = ""
         self._lock = threading.Lock()
 
     @property
@@ -138,7 +139,37 @@ class MemoryReader:
 
     @property
     def available(self) -> bool:
-        return self.db_path.is_file()
+        return self.db_path.is_file() and not self._error
+
+    @property
+    def reason(self) -> str:
+        """Why the store is unavailable, in plain words; empty when it is usable."""
+
+        if not self.db_path.is_file():
+            return f"no memory store at {self.db_path}"
+        return self._error
+
+    def check(self) -> bool:
+        """Open the store and run one tiny search, caching a plain failure reason.
+
+        A file that exists is not the same as a store the embedder can read. The
+        live BGE store on the 3.15 venv has the file but no ``fastembed``; the
+        health must say so, not say available.
+        """
+
+        if not self.db_path.is_file():
+            self._error = f"no memory store at {self.db_path}"
+            return False
+        with self._lock:
+            try:
+                if self._fabric is None:
+                    self._fabric = open_memory(self.root)
+                self._fabric.search("__bubba_health__", limit=1)
+            except Exception as exc:  # noqa: BLE001 - the reason is the product here
+                self._error = f"memory search failed: {type(exc).__name__}: {exc}"
+                return False
+            self._error = ""
+            return True
 
     def search(self, query: str, *, limit: int | None = None) -> list[MemoryRecord]:
         """The store's top hits for ``query``; no write, no path input."""
@@ -156,12 +187,14 @@ class MemoryReader:
                 if self._fabric is None:
                     self._fabric = open_memory(self.root)
                 hits = self._fabric.search(text, limit=wanted)
+                self._error = ""
             except Exception as exc:
+                self._error = f"memory search failed: {type(exc).__name__}: {exc}"
                 raise MemoryUnavailable(
                     f"memory search failed: {type(exc).__name__}: {exc}"
                 ) from exc
         records: list[MemoryRecord] = []
-        for hit in hits:
+        for hit in hits[:wanted]:
             record_id = str(hit.get("record_id") or "")
             content = str(hit.get("content") or "")
             if not record_id or not content:
@@ -210,7 +243,7 @@ def build_block(
         # The left-out line is appended after the fit check; reserve its worst
         # length too, so memory_chars bounds the whole block and not just the
         # records that fit.
-        reserve = len(
+        reserve = len("\n</evidence>") + len(
             f"\n[left out: {len(records)} record(s): over the {max_chars}-character memory budget]"
         )
         for index, record in enumerate(records, start=1):
