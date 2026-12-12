@@ -46,6 +46,8 @@ It never deletes a fact on its own: a correction closes the old one with a date 
 
 The live store is `E:/BubbaAIv2/store/memory.sqlite3`, with BGE as the embedder and `vector_first` as the fusion rule; it held 224 active records and one current procedure on 2026-12-12. Each record carries its source, date and confidence; a file, code or tool result wins over the record. [Memory Tiers](vault/30%20Memory/Memory%20Tiers.md) (working to procedural). [Retrieval](vault/30%20Memory/Retrieval.md) (the six steps). [Store Layout and Honesty](vault/30%20Memory/Store%20Layout%20and%20Honesty.md) (files and write rules). [S8](vault/30%20Memory/S8%20Memory%20Honesty%202026-12-12.md) (the honesty proof). [S9](vault/30%20Memory/S9%20Project%20Memory%202026-12-12.md) (project isolation).
 
+**Project memory (2026-12-12):** every record, fact, graph node, edge and procedure carries a `project_id`. A turn reads its own project plus the explicit `shared` scope, never another project; the live store moved all 228 rows to `default` with a verified backup, schema **4**. The real CPU proof answered `ALPHA-731` in project A with no beta code and left **0** proof rows. Details: [S9](vault/30%20Memory/S9%20Project%20Memory%202026-12-12.md).
+
 ## Documentation
 
 - [00 Start Here](vault/00%20Start%20Here/00%20Start%20Here.md): the vault front door.
