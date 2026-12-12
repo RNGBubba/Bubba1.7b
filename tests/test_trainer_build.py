@@ -290,6 +290,23 @@ def test_sustained_speed_skips_the_first_step(tmp_path: Path) -> None:
     assert summary["loss_drop"] == 3.0
 
 
+def test_peak_rss_is_the_highest_host_reading(tmp_path: Path) -> None:
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "metrics.jsonl").write_text(
+        _metrics(
+            [
+                {"type": "step", "step": 1, "loss": 4.0, "tokens": 10, "elapsed": 1.0,
+                 "rss_gb": 2.1},
+                {"type": "step", "step": 2, "loss": 3.0, "tokens": 10, "elapsed": 2.0,
+                 "rss_gb": 3.4},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    assert runresult.summarise_metrics(run)["peak_rss_gib"] == 3.4
+
+
 def test_peak_vram_is_the_highest_card_reading(tmp_path: Path) -> None:
     run = tmp_path / "run"
     run.mkdir()
@@ -643,6 +660,8 @@ def test_a_clean_run_leaves_a_result_file(tmp_path: Path) -> None:
     assert result["steps_done"] == 1
     assert result["total_steps"] == 1
     assert result["adapter_path"]
+    assert result["save_seconds"] and result["save_seconds"][0] >= 0
+    assert result["torch_compile"] is False
     assert result["base_hash"]
     assert result["layer_types"].count("conv") == 13
     assert result["learning_rates"]["conv"] == 1e-4

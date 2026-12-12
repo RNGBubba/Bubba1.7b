@@ -14,87 +14,61 @@ written to C:; every folder is under the chain scratch space.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import os
 import shutil
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 
-PROJECT = Path(__file__).resolve().parent.parent
-TRAINWEB = PROJECT / "TrainWebsite"
-SHARED = json.loads((PROJECT / "configs" / "paths.json").read_text(encoding="utf-8"))
-PYTHON = str(SHARED["trainer_python"])
+from proof_harness import (
+    PROJECT,
+    PYTHON,
+    SHARED,
+    adapter_sha,
+    config_for,
+    curve,
+    log,
+    metrics,
+    result,
+    shared_path,
+    trainer,
+    write_run,
+)
 
-
-def _shared_path(key: str, default: str = "") -> Path:
-    value = str(os.environ.get(f"OVERNIGHT_{key.upper()}") or SHARED.get(key) or default)
-    path = Path(value)
-    return path if path.is_absolute() else PROJECT / path
-
-
-BASE = _shared_path("base_model")
-DATASET = _shared_path("chain_dataset")
-WORK = _shared_path("overnight_root")
+BASE = shared_path("base_model")
+DATASET = shared_path("chain_dataset")
+WORK = shared_path("overnight_root")
 STOP_STEP = 20
 TOTAL_STEPS = 40
 
 
-def log(message: str) -> None:
-    print(message, flush=True)
+BASE_CONFIG = {
+    "model_id": "lfm3",
+    "model_folder": "lfm3",
+    "model_path": str(BASE),
+    "dataset_id": "chain-fact",
+    "dataset_path": str(DATASET),
+    "dataset_format": "chat",
+    "context": 4096,
+    "seq_len": 4096,
+    "max_steps": TOTAL_STEPS,
+    "batch_size": 1,
+    "grad_accum": 1,
+    "learning_rate": 2e-4,
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "seed": 3407,
+    "save_steps": 10,
+    "keep_checkpoints": 5,
+}
 
 
-def config_for(run_dir: Path, **extra) -> dict:
-    payload = {
-        "schema": 2,
-        "run_id": run_dir.name,
-        "model_id": "lfm3",
-        "model_folder": "lfm3",
-        "model_path": str(BASE),
-        "dataset_id": "chain-fact",
-        "dataset_path": str(DATASET),
-        "dataset_format": "chat",
-        "context": 4096,
-        "seq_len": 4096,
-        "max_steps": TOTAL_STEPS,
-        "batch_size": 1,
-        "grad_accum": 1,
-        "learning_rate": 2e-4,
-        "lora_r": 16,
-        "lora_alpha": 32,
-        "lora_dropout": 0.05,
-        "seed": 3407,
-        "save_steps": 10,
-        "keep_checkpoints": 5,
-    }
-    payload.update(extra)
+def make_run(run_dir: Path, **extra) -> dict:
+    payload = config_for(run_dir, BASE_CONFIG, **extra)
+    write_run(run_dir, payload)
     return payload
-
-
-def write_run(run_dir: Path, **extra) -> dict:
-    if run_dir.exists():
-        raise SystemExit(f"{run_dir} already exists; remove it or use another --out")
-    run_dir.mkdir(parents=True)
-    config = config_for(run_dir, **extra)
-    (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    return config
-
-
-def trainer(run_dir: Path) -> subprocess.Popen:
-    env = dict(os.environ)
-    env["TRAINWEBSITE_ALLOW_UNVERIFIED"] = "1"
-    env["TRAINWEBSITE"] = "1"
-    log(f"running: {PYTHON} -u trainer/train.py --config {run_dir / 'config.json'}")
-    return subprocess.Popen(
-        [PYTHON, "-u", "trainer/train.py", "--config", str(run_dir / "config.json")],
-        cwd=str(TRAINWEB),
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.STDOUT,
-    )
 
 
 def stop_at(run_dir: Path, step: int) -> threading.Thread:
@@ -117,43 +91,6 @@ def stop_at(run_dir: Path, step: int) -> threading.Thread:
     return thread
 
 
-def metrics(run_dir: Path) -> list[dict]:
-    path = run_dir / "metrics.jsonl"
-    rows = []
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return rows
-    for line in text.splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if row.get("type") == "step" and isinstance(row.get("loss"), (int, float)):
-            rows.append(row)
-    return rows
-
-
-def curve(run_dir: Path) -> dict[int, float]:
-    return {int(row["step"]): float(row["loss"]) for row in metrics(run_dir)}
-
-
-def result(run_dir: Path) -> dict:
-    try:
-        payload = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    nested = payload.get("trainer")
-    return nested if isinstance(nested, dict) else payload
-
-
-def adapter_sha(run_dir: Path) -> str | None:
-    path = run_dir / "checkpoints" / f"step_{TOTAL_STEPS:06d}" / "adapter.safetensors"
-    if not path.is_file():
-        return None
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", default=str(WORK))
@@ -170,9 +107,9 @@ def main() -> int:
     run_a = out / "run-a"
     run_b = out / "run-b"
     run_c = out / "run-b-resume"
-    write_run(run_a)
-    write_run(run_b)
-    write_run(run_c, resume_from=str(run_b / "checkpoints" / f"step_{STOP_STEP:06d}"))
+    make_run(run_a)
+    make_run(run_b)
+    make_run(run_c, resume_from=str(run_b / "checkpoints" / f"step_{STOP_STEP:06d}"))
 
     proof: dict = {"schema": "bubba.overnight.proof/1", "steps": TOTAL_STEPS, "runs": {}}
 
@@ -218,9 +155,9 @@ def main() -> int:
         "steps_over_1e_4": sum(1 for value in diffs if value > 1e-4),
     }
     proof["hash"] = {
-        "a": adapter_sha(run_a),
-        "resumed": adapter_sha(run_c),
-        "equal": adapter_sha(run_a) == adapter_sha(run_c),
+        "a": adapter_sha(run_a, TOTAL_STEPS),
+        "resumed": adapter_sha(run_c, TOTAL_STEPS),
+        "equal": adapter_sha(run_a, TOTAL_STEPS) == adapter_sha(run_c, TOTAL_STEPS),
     }
     proof["preflight"] = result(run_a).get("preflight")
     proof["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")

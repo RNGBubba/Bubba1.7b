@@ -5,6 +5,8 @@
     "F:/bubba-models"
   ],
   "datasets_root": "E:/Datasets",
+  "mix_root": "E:/Datasets/bubba-mix-v2",
+  "mix_sample_root": "F:/bubba-cache/scratch/mix-sample",
   "snapshots_root": "F:/Snapshots",
   "gguf_root": "F:/bubba-cache/gguf",
   "converter_path": "F:/bubba-cache/py-gguf",

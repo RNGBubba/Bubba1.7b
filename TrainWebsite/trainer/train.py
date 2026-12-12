@@ -25,6 +25,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
+import psutil
 import torch
 import torch.nn.functional as F
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
@@ -1167,6 +1168,7 @@ def _run(config_path: Path, result: RunResult) -> int:
         preflight_report.get("keep_checkpoints"),
         f"estimated {estimate:.1f} min" if estimate is not None else "no rate measured yet",
     )
+    LOG.info("plan: %s", preflight_report.get("plan_line"))
     set_status(
         run_dir,
         "starting",
@@ -1477,12 +1479,27 @@ def _run(config_path: Path, result: RunResult) -> int:
         cache_folder or "off (parquet rows)",
         config.get("data_workers", 2),
     )
+    train_model = model
+    result.note(torch_compile=bool(config.get("torch_compile")))
+    if bool(config.get("torch_compile")):
+        compile_started = now()
+        try:
+            train_model = torch.compile(model)
+        except Exception as exc:  # noqa: BLE001 - the arm must fail loudly, not silently
+            LOG.error("torch.compile failed: %s", exc)
+            raise
+        LOG.info(
+            "torch.compile wrapper built in %.2f s; the first step compiles the model",
+            now() - compile_started,
+        )
     train_stream = prefetched(
         make_batches(config, tokenizer, split="train", shuffle=True),
         workers=int(config.get("data_workers") or 0),
         pin=bool(config.get("pin_memory", True)),
     )
     grad_accum = max(1, int(config.get("grad_accum") or 1))
+    step_times: list[float] = []
+    save_seconds: list[float] = []
     if start_step:
         # The stream is deterministic from the seed; consume the batches the
         # earlier segment already trained on, so a resume sees new data.
@@ -1599,7 +1616,7 @@ def _run(config_path: Path, result: RunResult) -> int:
                 data_seconds += now() - fetch_started
                 input_ids = batch["input_ids"].to(device, non_blocking=True)
                 labels = batch["labels"].to(device, non_blocking=True)
-                loss, acc, count = chunked_loss(model, input_ids, labels)
+                loss, acc, count = chunked_loss(train_model, input_ids, labels)
                 (loss / grad_accum).backward()
                 loss_total += float(loss.detach().item())
                 tokens_this_step += count
@@ -1626,6 +1643,7 @@ def _run(config_path: Path, result: RunResult) -> int:
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
             step_seconds = max(1e-6, now() - step_started)
+            step_times.append(step_seconds)
             step_time_avg = (
                 step_seconds if step_time_avg == 0 else 0.9 * step_time_avg + 0.1 * step_seconds
             )
@@ -1682,6 +1700,7 @@ def _run(config_path: Path, result: RunResult) -> int:
                 "vram_reserved_gb": round(torch.cuda.memory_reserved() / 1e9, 2)
                 if torch.cuda.is_available()
                 else 0,
+                "rss_gb": round(psutil.Process(os.getpid()).memory_info().rss / 1e9, 2),
                 "token_acc": round(correct_this_step / max(1, tokens_this_step), 5),
                 "skipped_steps": skipped_steps,
                 "spikes": spikes,
@@ -1757,7 +1776,7 @@ def _run(config_path: Path, result: RunResult) -> int:
                     for batch in eval_batches:
                         ids = batch["input_ids"].to(device)
                         labels = batch["labels"].to(device)
-                        loss, acc, count = chunked_loss(model, ids, labels)
+                        loss, acc, count = chunked_loss(train_model, ids, labels)
                         eval_loss += float(loss.item()) * count
                         eval_tokens += count
                         eval_correct += acc * count
@@ -1798,6 +1817,7 @@ def _run(config_path: Path, result: RunResult) -> int:
 
             if save_steps and ((step + 1) % save_steps == 0) and (step + 1) < total_steps:
                 config["_tokens_seen"] = tokens_seen
+                save_started = now()
                 folder = save_checkpoint(
                     model,
                     optimizer,
@@ -1810,9 +1830,11 @@ def _run(config_path: Path, result: RunResult) -> int:
                     scheduler=scheduler,
                     losses=losses,
                 )
-                LOG.info("checkpoint %s", folder.name)
+                save_seconds.append(round(now() - save_started, 2))
+                LOG.info("checkpoint %s in %.1f s", folder.name, save_seconds[-1])
 
         config["_tokens_seen"] = tokens_seen
+        save_started = now()
         final = save_checkpoint(
             model,
             optimizer,
@@ -1825,9 +1847,15 @@ def _run(config_path: Path, result: RunResult) -> int:
             scheduler=scheduler,
             losses=losses,
         )
+        save_seconds.append(round(now() - save_started, 2))
+        LOG.info("final checkpoint %s in %.1f s", final.name, save_seconds[-1])
         # Record where the adapter is before the last check: a run that fails
         # that check still tells a reader what it wrote to disk.
-        result.note(adapter_path=str(final))
+        result.note(adapter_path=str(final), save_seconds=save_seconds)
+        if bool(config.get("torch_compile")) and step_times:
+            rest = sorted(step_times[1:])
+            baseline_step = rest[len(rest) // 2] if rest else step_times[0]
+            result.note(compile_seconds=round(max(0.0, step_times[0] - baseline_step), 2))
         # The base was frozen for the whole run. Prove it, not just claim it.
         base_hash_after = hash_folder(model_path)
         check_unchanged(base_hash_before, base_hash_after)

@@ -1,11 +1,11 @@
 {
   "schema": "bubba.night.calibration/1",
-  "measured_at": "2026-12-12T12:14:53",
+  "measured_at": "2026-12-12T20:26:06",
   "model_folder": "lfm3",
   "seq_len": 4096,
   "tokens_per_step": 4096,
-  "tok_s": 1050.1,
-  "runs": [1050.1],
-  "source": "F:/bubba-cache/scratch/night-plan-run/short-run/result.json",
-  "note": "One 200-step packed run on real rows from the locked mix, batch 1, grad-accum 1, rank 16, this card, measured 2026-12-12; it is the longest rate on the same rows and the plan uses it. The 2026-12-12 campaign's three 16-step runs measured 1064.3 and are a short-run upper bound, not this line. The preflight uses it only when no finished run on this base has the same step size; a matching run always wins."
+  "tok_s": 1036.5,
+  "runs": [1036.5],
+  "source": "F:/bubba-cache/scratch/night-200-20261212/short-200/result.json",
+  "note": "One fresh 200-step packed run on real rows from the locked mix, current trainer, batch 1, grad-accum 1, rank 16, this card, measured 2026-12-12; it is the plan rate. The 2026-12-12 campaign of three 16-step runs measured 1064.3 (a short-run upper bound); an earlier 200-step on the prior trainer measured 1050.1. The preflight uses this line only when no finished run on this base has the same step size; a matching run always wins."
 }

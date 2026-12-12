@@ -77,6 +77,7 @@ def summarise_metrics(run_dir: Path) -> dict[str, Any]:
         "tokens_per_second": None,
         "peak_vram_gib": None,
         "peak_allocated_gib": None,
+        "peak_rss_gib": None,
         "tokens_seen": 0,
     }
     if not steps:
@@ -106,6 +107,9 @@ def summarise_metrics(run_dir: Path) -> dict[str, Any]:
     peak_alloc = max((_number(row.get("vram_reserved_gb")) or 0.0) for row in steps)
     if peak_alloc > 0:
         out["peak_allocated_gib"] = round(peak_alloc, 3)
+    peak_rss = max((_number(row.get("rss_gb")) or 0.0) for row in steps)
+    if peak_rss > 0:
+        out["peak_rss_gib"] = round(peak_rss, 3)
     return out
 
 
@@ -168,7 +172,11 @@ class RunResult:
             "tokens_per_second": numbers["tokens_per_second"],
             "peak_vram_gib": numbers["peak_vram_gib"],
             "peak_allocated_gib": numbers["peak_allocated_gib"],
+            "peak_rss_gib": numbers["peak_rss_gib"],
             "tokens_seen": numbers["tokens_seen"],
+            "save_seconds": self.facts.get("save_seconds"),
+            "torch_compile": self.facts.get("torch_compile"),
+            "compile_seconds": self.facts.get("compile_seconds"),
             "adapter_path": self.facts.get("adapter_path"),
             "resumed_from": self.facts.get("resumed_from"),
             "preflight": self.facts.get("preflight"),

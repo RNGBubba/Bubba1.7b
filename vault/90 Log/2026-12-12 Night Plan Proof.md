@@ -119,7 +119,7 @@ One knob at a time on the packed mix, three runs per arm, seeds 3407-3409, **65,
 | Checkpoint every 10 steps | 1,049.7 | 3.90 | 5.778 | 2.07 | 1.393 | two saves per run; 0.27 s median per save |
 | Sequence 2,048, batch 2 | 1,103.1 | 3.71 | 6.593 | 1.99 | 1.425 | **rejected, loss +2.4%** (just outside the 2% band) |
 
-Grad-accum 2/4/8 and batch 2/4 were up to 1.1% faster **on tokens**, never on the optimizer: they cut the number of optimizer updates at the same token count, and that is why their loss is far above the baseline. The 2% rule rejects them; the baseline stays the calibrated shape. Batch 4 fits at 11.737 GiB of the 12.0 GiB card (251 MiB free) but writes 6.6-8.1 GiB of host RSS and is 29% slower.
+Grad-accum 2/4/8 and batch 2/4 were up to 1.1% faster **on tokens**, never on the optimizer: they cut the number of optimizer updates at the same token count, and that is why their loss is far above the baseline. The 2% rule rejects them; the baseline stays the calibrated shape. Batch 4 fits at 11.737 GiB of the 12.0 GiB card (268 MiB free) but writes 6.6-8.1 GiB of host RSS and is 29% slower.
 
 **Precision today:** 4-bit NF4 weights, bf16 compute, TF32 matmul and cuDNN on, gradient checkpointing on, `torch.compile` off. No precision flag was changed in this pass; TF32 off and `torch.compile` on are measured in the table above, and both are slower. The loader is the trainer's `prefetched()` thread prefetcher; `data_workers` and `pin_memory` are its controls, not a `torch.utils.data.DataLoader`.
 

@@ -607,3 +607,31 @@ def test_the_converter_copy_is_pinned_and_the_configs_name_it() -> None:
     assert base.is_absolute()
     if base.is_dir():
         assert (base / "config.json").is_file()
+
+
+def test_both_proof_scripts_share_the_one_harness() -> None:
+    # One launch/config/result path for both proof runners. Before the
+    # harness, each script carried its own copy and they could drift.
+    scripts = ROOT / "scripts"
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import night_plan_run  # noqa: PLC0415
+    import overnight_proof  # noqa: PLC0415
+    import proof_harness  # noqa: PLC0415
+
+    assert overnight_proof.write_run is proof_harness.write_run
+    assert overnight_proof.config_for is proof_harness.config_for
+    assert overnight_proof.trainer is proof_harness.trainer
+    assert night_plan_run.harness_run_once is proof_harness.run_once
+
+
+def test_overnight_proof_writes_its_config_through_the_shared_harness(tmp_path: Path) -> None:
+    scripts = ROOT / "scripts"
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import overnight_proof  # noqa: PLC0415
+
+    payload = overnight_proof.make_run(tmp_path / "run-x")
+    assert payload["run_id"] == "run-x"
+    assert payload["max_steps"] == overnight_proof.TOTAL_STEPS
+    assert (tmp_path / "run-x" / "config.json").is_file()
