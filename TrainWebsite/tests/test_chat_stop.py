@@ -89,7 +89,7 @@ def _start_stream(session: str, events) -> tuple[threading.Thread, list[str]]:
 
 
 def test_the_stop_route_stops_the_live_stream_and_keeps_the_partial_text(client, monkeypatch) -> None:
-    def slow_events(question, *, server, max_tokens, temperature, stop=None):
+    def slow_events(question, *, server, max_tokens, temperature, stop=None, project_id="default"):
         yield "token", "The partial "
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -130,7 +130,7 @@ def test_the_stop_route_stops_the_live_stream_and_keeps_the_partial_text(client,
 
 
 def test_a_new_page_request_can_stop_the_stream_and_the_next_turn_works(client, monkeypatch) -> None:
-    def slow_events(question, *, server, max_tokens, temperature, stop=None):
+    def slow_events(question, *, server, max_tokens, temperature, stop=None, project_id="default"):
         yield "token", "first half"
         while stop is not None and not stop.is_set():
             time.sleep(0.02)
@@ -149,7 +149,7 @@ def test_a_new_page_request_can_stop_the_stream_and_the_next_turn_works(client, 
     assert stopped.status_code == 200, stopped.text
     thread.join(timeout=3)
 
-    def finished_events(question, *, server, max_tokens, temperature, stop=None):
+    def finished_events(question, *, server, max_tokens, temperature, stop=None, project_id="default"):
         yield "token", "second answer"
         yield "done", {"answer": "second answer", "steps": [], "finish_reasons": ["stop"]}
 
@@ -179,7 +179,7 @@ def test_a_stopped_tool_turn_keeps_serving_memory_marker(client, monkeypatch) ->
     }
     monkeypatch.setattr(site_api, "_chat_memory_state", lambda server: (True, ""))
 
-    def events(question, *, server, max_tokens, temperature, stop=None):
+    def events(question, *, server, max_tokens, temperature, stop=None, project_id="default"):
         yield "memory", marker
         yield "token", "The partial tool answer "
         while stop is not None and not stop.is_set():
@@ -232,7 +232,7 @@ def test_a_stop_that_races_a_clean_finish_does_not_claim_a_stop(client, monkeypa
     token_sent = threading.Event()
     release_done = threading.Event()
 
-    def finishes_after_the_stop(question, *, server, max_tokens, temperature, stop=None):
+    def finishes_after_the_stop(question, *, server, max_tokens, temperature, stop=None, project_id="default"):
         yield "token", "a clean answer"
         token_sent.set()
         release_done.wait(3)

@@ -38,7 +38,7 @@ The graph is built from facts only: typed nodes, typed edges and a closed list o
 
 ## What is not built
 
-- A graph view for the new site. The old Internals page draws it; the rebuild comes later.
+- A drawn graph view for the new site. The old Internals page draws it; the new Memory page has a project-scoped table, not a canvas.
 - The vault mirror still exports the whole graph; it is a maintenance view, not a project reader.
 
 ## Counts

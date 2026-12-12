@@ -234,20 +234,32 @@ B.renderMemoryUsed = function renderMemoryUsed(memory, answer) {
 };
 
 B.pages.chat = async function chatPage() {
-  const [sessions, models, server, memory, memoryState, toolsState] = await Promise.all([
+  const [sessions, models, server, memory, memoryState, toolsState, projects] = await Promise.all([
     B.api('/chat/sessions?limit=80'),
     B.api('/models'),
     B.safe(() => B.api('/serve/status'), { running: false }),
     B.safe(() => B.api('/memory/status'), { available: false }),
     B.safe(() => B.api('/chat/memory'), { available: false, reason: 'The memory probe did not answer.', path: '' }),
     B.safe(() => B.api('/chat/tools'), { enabled: false, folder: '', folder_exists: false, engine: null, note: 'Tools are not available.', proved: false }),
+    B.safe(() => B.api('/memory/projects'), { items: [] }),
   ]);
   B.chatTools = !!toolsState.enabled;
   B.chatMemory = memoryState;
   const list = sessions.items || [];
   if (!B.chatSession || !list.some((item) => item.id === B.chatSession)) B.chatSession = list[0] ? list[0].id : null;
   const modelList = models.items || [];
-  B.chatState = { list, modelList, server, memory, tools: toolsState };
+  const projectRows = (projects.items || []).filter((item) => item && item.id);
+  const knownProjects = new Set(projectRows.map((item) => item.id));
+  const requested = B.memoryProject || 'default';
+  const project = knownProjects.has(requested) ? requested : (projects.default || 'default');
+  if (project !== B.memoryProject) B.setMemoryProject(project);
+  const projectLabel = project === 'shared' ? 'shared only' : `${project} + shared`;
+  const nextTurnLine = project === 'shared'
+    ? 'Next turn uses Project shared only: shared records only.'
+    : `Next turn uses Project ${project} + shared: this project plus shared, never another project's.`;
+  const offReason = String(memoryState.reason || 'Serving did not report a usable memory store.');
+  const offLine = /[.!?]$/.test(offReason) ? offReason : `${offReason}.`;
+  B.chatState = { list, modelList, server, memory, tools: toolsState, project };
   const serverUp = !!(server.running && (!server.health || ['ok', 'loading'].includes(server.health.status)));
   const engineLine = serverUp
     ? `Talking to <strong>${B.esc(server.model_id || 'the model')}</strong> on port ${B.esc(server.port)}.${server.engine === 'llamacpp' ? ` llama.cpp pid ${B.esc(server.server_pid || 'not reported')}, context ${server.context ? Number(server.context).toLocaleString('en-US') : 'not reported'}.` : ' PyTorch.'}`
@@ -268,13 +280,13 @@ B.pages.chat = async function chatPage() {
     </aside>
     <section class="card" style="padding:0; overflow:hidden">
       <div id="chat-head" class="spread" style="padding:14px 16px; border-bottom:1px solid var(--line-soft)">
-        <div><h3 id="chat-title">${B.esc((list.find((item) => item.id === B.chatSession) || {}).title || 'No conversation')}</h3><p id="chat-meta" class="small faint">${B.chatSession ? 'Saved on this PC' : 'Start a conversation'}</p></div>
+        <div><h3 id="chat-title">${B.esc((list.find((item) => item.id === B.chatSession) || {}).title || 'No conversation')}</h3><p id="chat-meta" class="small faint">${B.chatSession ? `Saved on this PC - next turn project ${B.esc(projectLabel)}` : `Start a conversation - next turn project ${B.esc(projectLabel)}`}</p></div>
         <div class="row">${B.chatSession ? '<button class="btn small" type="button" data-rename-chat>Rename</button><button class="btn danger small" type="button" data-delete-chat>Delete</button>' : ''}</div>
       </div>
       <div class="chat">
         <div class="messages" id="messages"><div class="empty"><strong>${B.chatSession ? 'Loading the transcript...' : 'No messages yet.'}</strong><p>${B.chatSession ? '' : 'Choose New. The model must be running to answer.'}</p></div></div>
         <div class="composer">
-          <div class="messages-note">${memoryState.available ? 'Memory is on: serving can search the real store for this turn.' : `Memory is off. ${B.esc(memoryState.reason || 'Serving did not report a usable memory store.')}`}</div>
+          <div class="messages-note" id="chat-project-line">${memoryState.available ? B.esc(nextTurnLine) : `Memory is off. ${B.esc(offLine)} No project records will be read.`}</div>
           <div id="chat-error"></div>
           <textarea class="textarea" id="chat-text" placeholder="${serverUp ? 'Write a message...' : 'Start the model on Serve first.'}" ${!serverUp || !B.chatSession ? 'disabled' : ''}></textarea>
           <div class="row" style="justify-content:space-between">
@@ -312,7 +324,12 @@ B.pages.chat = async function chatPage() {
   const session = await B.api('/chat/sessions/' + encodeURIComponent(B.chatSession));
   B.chatState.session = session;
   const messages = session.messages || [];
-  B.$('#messages').innerHTML = messages.length ? messages.map((message) => `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span><div class="body">${B.esc(message.content || '')}</div>${message.stopped ? `<div class="note warn" style="margin-top:8px">Stopped${message.stop_reason ? ': ' + B.esc(message.stop_reason) : ''}. The partial reply was kept.</div>` : ''}${message.role === 'assistant' ? B.renderToolSteps(message.tool_steps) + B.renderMemoryUsed(message.memory, message.content) : ''}</div>`).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
+  const turnProject = (message) => {
+    if (!message || !message.project_id) return '';
+    const label = message.project_id === 'shared' ? 'Project shared only' : `Project ${message.project_id} + shared`;
+    return `<div class="messages-note">This turn ran as ${B.esc(label)}.</div>`;
+  };
+  B.$('#messages').innerHTML = messages.length ? messages.map((message) => `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span><div class="body">${B.esc(message.content || '')}</div>${message.stopped ? `<div class="note warn" style="margin-top:8px">Stopped${message.stop_reason ? ': ' + B.esc(message.stop_reason) : ''}. The partial reply was kept.</div>` : ''}${message.role === 'assistant' ? turnProject(message) + B.renderToolSteps(message.tool_steps) + B.renderMemoryUsed(message.memory, message.content) : ''}</div>`).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
   const box = B.$('#messages');
   box.scrollTop = box.scrollHeight;
   // A reload is a new page but not a new server stream.  If one is still
@@ -323,6 +340,14 @@ B.pages.chat = async function chatPage() {
     if (meta) meta.textContent = 'A reply is still generating on the server. Press Stop to keep its partial text.';
     B.$$('[data-chat-stop]', root).forEach((button) => { button.disabled = false; });
   }
+  const memoryToggle = B.$('#chat-memory');
+  const projectLineBox = B.$('#chat-project-line');
+  const repaintProjectLine = () => {
+    if (!projectLineBox) return;
+    const on = memoryState.available && (!memoryToggle || memoryToggle.checked);
+    projectLineBox.textContent = on ? nextTurnLine : `Memory is off. ${offLine} No project records will be read.`;
+  };
+  memoryToggle?.addEventListener('change', repaintProjectLine);
   const text = B.$('#chat-text');
   const send = async () => {
     const content = text.value.trim();
@@ -349,7 +374,7 @@ B.pages.chat = async function chatPage() {
       const response = await fetch(`/api/v2/chat/sessions/${encodeURIComponent(B.chatSession)}/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-TrainWebsite': '1' },
-        body: JSON.stringify({ content, model_id: (B.chatState.server || {}).model_id || null, temperature: Number(B.$('#chat-temp').value), max_tokens: Number(B.$('#chat-max').value), memory: !!(B.chatMemory && B.chatMemory.available && (!B.$('#chat-memory') || B.$('#chat-memory').checked)), tools: !!B.chatTools }),
+        body: JSON.stringify({ content, model_id: (B.chatState.server || {}).model_id || null, temperature: Number(B.$('#chat-temp').value), max_tokens: Number(B.$('#chat-max').value), memory: !!(B.chatMemory && B.chatMemory.available && (!B.$('#chat-memory') || B.$('#chat-memory').checked)), tools: !!B.chatTools, project_id: B.chatState.project || B.memoryProject || 'default' }),
         signal: B.chatState.abort.signal,
       });
       if (!response.ok) {
@@ -587,6 +612,15 @@ function diffText(before, after) {
 B.memoryPendingDelete = '';
 B.memoryLastDelete = null;
 
+B.memoryProject = (() => {
+  try { return localStorage.getItem('bubba.memoryProject') || 'default'; } catch { return 'default'; }
+})();
+
+B.setMemoryProject = function setMemoryProject(value) {
+  B.memoryProject = String(value || 'default').trim().toLowerCase() || 'default';
+  try { localStorage.setItem('bubba.memoryProject', B.memoryProject); } catch { /* a private window keeps it for this page only */ }
+};
+
 B.memoryCountText = function memoryCountText(counts) {
   if (!counts || typeof counts.active_records !== 'number') {
     return { active: 'not read', superseded: 'not read', tombstones: 'not read', procedures: 'not read', live: 'not read' };
@@ -607,27 +641,51 @@ B.memoryCountText = function memoryCountText(counts) {
 };
 
 B.pages.memory = async function memoryPage() {
-  const [status, graph, records] = await Promise.all([
+  const requested = B.memoryProject || 'default';
+  const [status, projects] = await Promise.all([
     B.api('/memory/status'),
-    B.safe(() => B.api('/memory/graph?limit=200'), null),
-    B.safe(() => B.api('/memory/records?limit=50'), { items: [], total: 0, note: 'The record list did not answer.' }),
+    B.safe(() => B.api('/memory/projects'), { items: [] }),
   ]);
+  const projectRows = (projects.items || []).filter((item) => item && item.id);
+  const known = new Set(projectRows.map((item) => item.id));
+  const project = known.has(requested) ? requested : (projects.default || 'default');
+  if (project !== B.memoryProject) B.setMemoryProject(project);
+  // Resolve the project before the graph or record request.  A stale
+  // localStorage value must not fetch another project and display 0 as fact.
+  const [graph, records] = await Promise.all([
+    B.safe(() => B.api('/memory/graph?limit=200&project_id=' + encodeURIComponent(project)), null),
+    B.safe(() => B.api('/memory/records?limit=50&project_id=' + encodeURIComponent(project)), null),
+  ]);
+  const projectLabel = project === 'shared' ? 'shared only' : `${project} + shared`;
+  const scopeLine = project === 'shared'
+    ? 'Project shared. A turn reads only shared records.'
+    : `Project ${project} + shared. A turn sees its own project plus shared records and never another project's.`;
+  const graphEmpty = project === 'shared' ? 'No nodes in shared.' : `No nodes in project ${project} or shared.`;
+  const options = projectRows.length ? projectRows : [{ id: project, records: records ? records.total || 0 : 0 }];
   const root = B.$('#app');
   const last = B.memoryLastDelete;
   const counts = B.memoryCountText(status.counts);
-  const liveTotal = counts.live === 'not read' ? B.num(records.total) : counts.live;
   root.innerHTML = `
     ${last ? `<div class="note" style="margin-bottom:14px"><strong>Removed.</strong> ${B.esc(last.message || '')}</div>` : ''}
+    <section class="section"><article class="card"><div class="spread"><h3>Project scope</h3><span class="pill">${B.esc(projectLabel)}</span></div>
+      <div class="field" style="margin-top:12px"><label for="memory-project">Project</label><select class="select" id="memory-project">${options.map((item) => `<option value="${B.esc(item.id)}" ${item.id === project ? 'selected' : ''}>${B.esc(item.id)}</option>`).join('')}</select></div>
+      <p class="small" style="margin-top:8px">${B.esc(scopeLine)}</p>
+      <p class="small" style="margin-top:8px">${records ? `<strong>${B.num(records.total)}</strong> live records in ${B.esc(projectLabel)}.` : 'The record count could not be read; no count is claimed.'} The Store card below counts the whole store.</p>
+    </article></section>
     <div class="grid two">
       <article class="card"><div class="spread"><h3>Store</h3>${status.available ? '<span class="pill good">available</span>' : '<span class="pill warn">not usable</span>'}</div><div class="kv" style="margin-top:12px"><dt>Path</dt><dd class="mono small">${B.esc(status.path)}</dd><dt>Integrity</dt><dd>${B.esc(status.integrity)}</dd><dt>Active records</dt><dd>${counts.active}</dd><dt>Superseded</dt><dd>${counts.superseded}</dd><dt>Tombstones</dt><dd>${counts.tombstones}</dd><dt>Procedures</dt><dd>${counts.procedures}</dd><dt>Tables</dt><dd>${Object.keys(status.tables || {}).length ? Object.entries(status.tables).map(([name, count]) => `${B.esc(name)} (${count})`).join(', ') : 'none read'}</dd></div><p class="tiny faint" style="margin-top:8px">The table count is raw rows. The split above counts active, superseded and tombstoned rows, plus procedures.</p>${status.message ? `<div class="note warn" style="margin-top:12px">${B.esc(status.message)}</div>` : ''}</article>
-      <article class="card"><div class="spread"><h3>Graph</h3><span class="pill">read only</span></div>${graph ? `<div class="badge-row" style="margin-top:12px"><span class="pill good">${B.num(graph.total)} nodes</span><span class="pill">${B.num(graph.edges)} edges</span></div><p class="small faint" style="margin-top:8px">${B.esc(graph.note || 'Read from graph_node.')}</p>${graph.items && graph.items.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Node</th><th>Type</th><th>Name</th></tr></thead><tbody>${graph.items.slice(0, 200).map((node) => `<tr><td class="mono">${B.esc(node.id || '')}</td><td>${B.esc(node.type || '')}</td><td>${B.esc(node.name || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p style="margin-top:10px">The store is readable and graph_node is empty. This page shows no invented node.</p>'}` : `<p style="margin-top:10px">The graph is not read while the store is unavailable. The expected path is above.</p>`}</article>
+      <article class="card"><div class="spread"><h3>Project ${B.esc(projectLabel)}</h3><span class="pill">read only</span></div>${graph ? `<div class="badge-row" style="margin-top:12px"><span class="pill good">${B.num(graph.counts.nodes)} nodes</span><span class="pill">${B.num(graph.counts.edges)} edges</span><span class="pill">${B.num(graph.counts.records)} records</span></div><p class="small faint" style="margin-top:8px">${B.esc(graph.line || 'Read from graph_node in this scope.')}</p>${graph.nodes && graph.nodes.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Node</th><th>Type</th><th>Name</th></tr></thead><tbody>${graph.nodes.slice(0, 200).map((node) => `<tr><td class="mono">${B.esc(node.id || '')}</td><td>${B.esc(node.type || '')}</td><td>${B.esc(node.name || '')}</td></tr>`).join('')}</tbody></table></div>` : `<p style="margin-top:10px">${B.esc(graphEmpty)} This page shows no invented node.</p>`}` : `<p style="margin-top:10px">The graph is not read while the store is unavailable or the scope is refused. The expected path is above.</p>`}</article>
     </div>
-    <section class="section"><div class="section-head"><div><h2>Records</h2><p>The ids and sources in the store. Delete needs the exact id typed.</p></div><span class="pill">${records.items.length} shown of ${liveTotal} live</span></div>
-      ${records.items.length ? `<div class="table-wrap"><table><thead><tr><th>Id</th><th>Kind</th><th>Source</th><th>Preview</th><th></th></tr></thead><tbody>${records.items.map((record) => `<tr><td class="mono">${B.esc(record.id)}</td><td>${B.esc(record.kind)}</td><td class="mono small">${B.esc(record.source)}</td><td class="small">${B.esc(record.summary || record.preview || '')}</td><td><button class="btn small" type="button" data-memory-delete="${B.esc(record.id)}">Choose delete</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><strong>No live record.</strong><p>${status.available ? B.esc(records.note || 'The store is readable and returned no reusable rows.') : 'The store is not readable, so no rows are shown.'}</p></div>`}
+    <section class="section"><div class="section-head"><div><h2>Records</h2><p>The ids and sources in ${B.esc(projectLabel)}. Delete needs the exact id typed.</p></div><span class="pill">${records ? `${records.items.length} shown of ${B.num(records.total)} live in ${B.esc(projectLabel)}` : 'record count not read'}</span></div>
+      ${records && records.items.length ? `<div class="table-wrap"><table><thead><tr><th>Id</th><th>Kind</th><th>Source</th><th>Preview</th><th></th></tr></thead><tbody>${records.items.map((record) => `<tr><td class="mono">${B.esc(record.id)}</td><td>${B.esc(record.kind)}</td><td class="mono small">${B.esc(record.source)}</td><td class="small">${B.esc(record.summary || record.preview || '')}</td><td><button class="btn small" type="button" data-memory-delete="${B.esc(record.id)}">Choose delete</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><strong>${records ? 'No live record.' : 'The record list was not read.'}</strong><p>${records ? (status.available ? B.esc(records.note || 'The store is readable and returned no reusable rows.') : 'The store is not readable, so no rows are shown.') : 'The record endpoint did not answer; no count or row is claimed.'}</p></div>`}
       <div class="card" style="margin-top:14px"><h3>Delete one record</h3><p class="small">This removes the record from lexical and vector search in one transaction. It is never one click.</p><div class="form-grid" style="margin-top:10px"><div class="field wide"><label for="memory-delete-id">Record id</label><input class="input mono" id="memory-delete-id" readonly value="${B.esc(B.memoryPendingDelete)}"></div><div class="field wide"><label for="memory-confirm">Type that exact id</label><input class="input mono" id="memory-confirm" autocomplete="off" placeholder="Type the id shown above"></div></div><div class="row" style="margin-top:10px"><button class="btn danger" type="button" data-memory-delete-confirm ${B.memoryPendingDelete ? '' : 'disabled'}>Delete record</button><span class="small faint">Nothing is deleted until the typed id matches.</span></div><div id="memory-delete-result" style="margin-top:10px"></div></div>
     </section>
     <section class="section"><div class="section-head"><div><h2>What is not built</h2><p>Honest open features, not fake buttons.</p></div></div><div class="grid three"><article class="card"><h3>J-Space capture</h3><p>Not built in this pass. A capture would need the card and a saved readout; no button pretends it ran.</p></article><article class="card"><h3>Graph RAG trace</h3><p>Not built in this pass. The trace reader and cancel route are open; the page does not invent a trace.</p></article><article class="card"><h3>Memory snapshot</h3><p>Not built in this pass. The store is read directly and no backup is written by this page.</p></article></div></section>
     <section class="section"><div class="card"><h3>Rules this page keeps</h3><p>An integrity check runs before a read. A missing or corrupt store is reported with its path and no rows. A fact is never invented to fill a table. The graph reader reads <code>graph_node</code> and <code>graph_edge</code>, the tables the store has.</p></div></section>`;
+  B.$('#memory-project')?.addEventListener('change', (event) => {
+    B.setMemoryProject(event.target.value);
+    B.pages.memory();
+  });
   B.$$('[data-memory-delete]', root).forEach((button) => button.addEventListener('click', () => {
     B.memoryPendingDelete = button.dataset.memoryDelete; B.memoryLastDelete = null;
     const input = B.$('#memory-delete-id'); if (input) input.value = B.memoryPendingDelete;

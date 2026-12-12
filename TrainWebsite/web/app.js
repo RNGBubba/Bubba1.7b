@@ -5527,7 +5527,7 @@ async function loadProject(force) {
   clear(body);
   body.append(el('p', { class: 'cw-loading', text: 'Loading the graph from the store…' }));
   try {
-    const data = await api('/chat/graph');
+    const data = await api('/chat/graph?project_id=default');
     state.data = data;
     clear(body);
     body.append(projectHeader(data), projectNodesCard(), projectDetailCard(), projectRagCard());

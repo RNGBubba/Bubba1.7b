@@ -48,6 +48,8 @@ The store is `E:/BubbaAIv2/store/memory.sqlite3`, with BGE as the embedder and `
 
 **Project memory (2026-12-12):** every record, fact, graph node, edge and procedure carries a `project_id`. A turn reads its own project plus the explicit `shared` scope, never another project; the store moved all 228 rows to `default` with a verified backup, schema **4**. Low-level list, node and edge reads require a project or an explicit `all_projects=True`; by-id record reads default to the default project. The real CPU proof answered `ALPHA-731` in project A with no beta code and left **0** proof rows. Details: [S9](vault/30%20Memory/S9%20Project%20Memory%202026-12-12.md).
 
+**The site is project-aware:** the Memory page has a project switch, shows `Project alpha + shared` above a one-project-plus-shared graph, and counts records in that scope. The Chat page names the next turn's project and saves the project on each answer, so a saved answer says `This turn ran as Project alpha + shared.` Old saved answers have no project field and make no claim. Both graph routes require `project_id`; `all_projects=true` is the only admin whole-store read. The live browser proof (no model) showed `default` with 41 nodes, 36 edges and 227 records, `shared` with none, and a stale `ghost` value resolving to `default`. A real Chat turn with a selected project is still the next proof. Details: [Graph Endpoint Project Scope](vault/50%20Website/Graph%20Endpoint%20Project%20Scope%20Note%202026-12-12.md).
+
 ## Documentation
 
 - [00 Start Here](vault/00%20Start%20Here/00%20Start%20Here.md): the vault front door.

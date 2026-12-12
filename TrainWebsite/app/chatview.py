@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from . import chat, config, internals
+from . import chat, config, internals, site_graph
 
 # A capture handle is a file name, never a path: 8-64 hex characters and .json.
 HANDLE = re.compile(r"^[a-f0-9]{8,64}\.json$")
@@ -412,56 +412,24 @@ def turn_detail(conversation_id: str, index: int) -> dict[str, Any]:
     }
 
 
-def project_graph(limit: int = 200) -> dict[str, Any]:
-    """The graph as it is today, with one line saying it is not per project."""
+def project_graph(
+    project_id: str = "",
+    all_projects: bool = False,
+    limit: int = 200,
+) -> dict[str, Any]:
+    """The shadow graph in one project plus shared, or the explicit admin view."""
 
-    empty = {"nodes": 0, "edges": 0, "records": 0}
     try:
-        payload = internals.graph(limit=limit)
+        path = internals.ensure_shadow()
+        return site_graph.read_graph(
+            path,
+            project_id=project_id,
+            all_projects=all_projects,
+            limit=limit,
+        )
+    except site_graph.GraphScopeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except site_graph.GraphReadError as exc:
+        raise HTTPException(status_code=503, detail=f"memory snapshot unavailable: {exc}") from None
     except (FileNotFoundError, OSError, sqlite3.Error, RuntimeError) as exc:
-        return {
-            "per_project": False,
-            "line": SHARED_GRAPH,
-            "counts": empty,
-            "nodes": [],
-            "edges": [],
-            "error": f"memory snapshot unavailable: {exc}",
-        }
-    meta = payload.get("meta") or {}
-    nodes = [
-        {
-            "id": item.get("id"),
-            "type": item.get("type"),
-            "name": item.get("name"),
-            "confidence": item.get("confidence"),
-            "degree": item.get("degree"),
-        }
-        for item in payload.get("nodes") or []
-    ]
-    edges = [
-        {
-            "src": item.get("src"),
-            "dst": item.get("dst"),
-            "relation": item.get("relation"),
-            "status": item.get("status"),
-            "confidence": item.get("confidence"),
-        }
-        for item in payload.get("edges") or []
-    ]
-    return {
-        "per_project": False,
-        "line": SHARED_GRAPH,
-        "counts": {
-            "nodes": int(meta.get("total_node_count") or len(nodes)),
-            "edges": int(meta.get("total_edge_count") or len(edges)),
-            "records": 0,
-        },
-        "nodes": nodes,
-        "edges": edges,
-        "meta": {
-            "types": meta.get("types") or [],
-            "relations": meta.get("relations") or [],
-            "truncated": bool(meta.get("truncated")),
-            "snapshot_taken_at": meta.get("snapshot_taken_at"),
-        },
-    }
+        raise HTTPException(status_code=503, detail=f"memory snapshot unavailable: {exc}") from None

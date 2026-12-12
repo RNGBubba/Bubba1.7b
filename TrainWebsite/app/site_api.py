@@ -26,7 +26,8 @@ import psutil
 from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from . import config, metrics, site_datasets, site_jobs, site_llamacpp, site_models, site_tools
+from . import config, metrics, site_datasets, site_graph, site_jobs, site_llamacpp, site_models, site_tools
+from bubba.cognition.memory.config import DEFAULT_PROJECT, clean_project_id, visible_projects
 from .site_store import (
     SiteError,
     append_jsonl,
@@ -1765,6 +1766,7 @@ def _chat_save(
     stopped: bool = False,
     server: dict[str, Any] | None = None,
     memory: dict[str, Any] | None = None,
+    project_id: str = DEFAULT_PROJECT,
 ) -> dict[str, Any]:
     """Write one assistant message, complete or stopped, onto the transcript."""
 
@@ -1772,6 +1774,7 @@ def _chat_save(
         "role": "assistant",
         "content": str(text),
         "created_at": now_iso(),
+        "project_id": project_id,
     }
     if trail:
         answer["tool_steps"] = list(trail)
@@ -1798,6 +1801,7 @@ def _plain_events(
     max_tokens: int,
     temperature: float,
     stop: threading.Event,
+    project_id: str = DEFAULT_PROJECT,
 ) -> Iterable[tuple[str, Any]]:
     """The no-tools path as a real stream, so Stop closes the model call too."""
 
@@ -1826,6 +1830,7 @@ def _plain_events(
                 "messages": messages,
                 "temperature": temperature,
                 "max_tokens": max_tokens,
+                "project_id": project_id,
                 "stream": True,
             },
             timeout=httpx.Timeout(120.0, connect=10.0),
@@ -2155,6 +2160,10 @@ def _chat_prepare(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any
     content = str(body.get("content") or "").strip()
     if not content:
         raise SiteError(400, "empty_message", "Type a message.", field="content")
+    try:
+        project_id = clean_project_id(body.get("project_id") or DEFAULT_PROJECT)
+    except ValueError as exc:
+        raise SiteError(400, "invalid_project", str(exc), field="project_id") from None
     messages = list(record.get("messages") or [])
     messages.append({"role": "user", "content": content})
     max_tokens = _max_tokens(body)
@@ -2196,6 +2205,7 @@ def _chat_prepare(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any
         "tools": tools,
         "memory": memory,
         "memory_reason": memory_reason,
+        "project_id": project_id,
     }
 
 
@@ -2208,6 +2218,7 @@ def _chat_reply(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     context = prepared["context"]
     server = prepared["server"]
     tools = prepared["tools"]
+    project_id = prepared["project_id"]
     trail: list[dict[str, Any]] = []
     usage: dict[str, Any] = {}
     memory: dict[str, Any] | None = None
@@ -2233,6 +2244,7 @@ def _chat_reply(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
                     "messages": messages,
                     "temperature": temperature,
                     "max_tokens": max_tokens,
+                    "project_id": project_id,
                 },
                 timeout=120,
             )
@@ -2263,6 +2275,7 @@ def _chat_reply(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         trail=trail,
         server=server,
         memory=memory,
+        project_id=project_id,
     )
     return {
         "message": answer,
@@ -2309,6 +2322,7 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
     context = prepared["context"]
     server = prepared["server"]
     tools = prepared["tools"]
+    project_id = prepared["project_id"]
     memory_enabled = bool(prepared.get("memory"))
     active = _stream_begin(session_id)
 
@@ -2330,6 +2344,7 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                     max_tokens=max_tokens,
                     temperature=temperature,
                     stop=active["stop"],
+                    project_id=project_id,
                 ):
                     if kind == "token":
                         pieces.append(str(value))
@@ -2349,6 +2364,7 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                             trail=trail,
                             server=server,
                             memory=memory,
+                            project_id=project_id,
                         )
                         completed = True
                         yield (
@@ -2375,6 +2391,7 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                             stopped=True,
                             server=server,
                             memory=memory,
+                            project_id=project_id,
                         )
                         completed = True
                         yield f"event: stopped\ndata: {json.dumps({'message': answer, 'context': context, 'memory': memory or {}})}\n\n"
@@ -2388,6 +2405,7 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                 max_tokens=max_tokens,
                 temperature=temperature,
                 stop=active["stop"],
+                project_id=project_id,
             ):
                 if kind == "memory":
                     memory = value if memory_enabled else None
@@ -2403,6 +2421,7 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                         stopped=True,
                         server=server,
                         memory=memory,
+                        project_id=project_id,
                     )
                     completed = True
                     yield f"event: stopped\ndata: {json.dumps({'message': answer, 'context': context, 'memory': memory or {}})}\n\n"
@@ -2415,6 +2434,7 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                         "".join(pieces),
                         server=server,
                         memory=memory,
+                        project_id=project_id,
                     )
                     completed = True
                     yield (
@@ -2446,6 +2466,7 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                         stopped=True,
                         server=server,
                         memory=memory,
+                        project_id=project_id,
                     )
                 except OSError:
                     pass
@@ -2639,6 +2660,7 @@ def memory_status() -> dict[str, Any]:
 def memory_records(
     q: str = "",
     limit: int = Query(50, ge=1, le=200),
+    project_id: str = "",
 ) -> dict[str, Any]:
     """Read-only record list: the ids the page may ask to forget."""
 
@@ -2646,22 +2668,37 @@ def memory_records(
     if not status.get("available"):
         code = "memory_corrupt" if status.get("integrity") == "corrupt" else "memory_unavailable"
         raise SiteError(503, code, str(status.get("message") or "The memory store is not available."))
+    scope: tuple[str, str] | None = None
+    if project_id.strip():
+        try:
+            scope = visible_projects(project_id)
+        except ValueError as exc:
+            raise SiteError(400, "invalid_project", str(exc), field="project_id") from None
+    where = "r.tombstoned = 0 AND r.status != 'tombstoned'"
+    params: list[Any] = []
+    if scope:
+        if scope[0] == scope[1]:
+            where += " AND r.project_id = ?"
+            params.append(scope[0])
+        else:
+            where += " AND r.project_id IN (?, ?)"
+            params.extend(scope)
     connection = sqlite3.connect(f"file:{_memory_path().as_posix()}?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
     try:
         total = int(
             connection.execute(
-                f"SELECT COUNT(*) FROM memory_record WHERE {LIVE_RECORD_SQL}"
+                f"SELECT COUNT(*) FROM memory_record r WHERE {where}", params
             ).fetchone()[0]
         )
         rows = connection.execute(
             "SELECT r.id, r.kind, r.summary, r.raw_id, r.updated_at, "
             "substr(r.content, 1, 280) AS preview, "
             "(SELECT group_concat(rs.raw_id, ', ') FROM record_source rs WHERE rs.record_id = r.id) AS sources "
-            "FROM memory_record r WHERE r.tombstoned = 0 AND r.status != 'tombstoned' "
+            f"FROM memory_record r WHERE {where} "
             "AND (? = '' OR lower(r.id) LIKE ? OR lower(COALESCE(r.summary, '')) LIKE ? "
             "OR lower(r.content) LIKE ?) ORDER BY r.updated_at DESC LIMIT ?",
-            (q, f"%{q.lower()}%", f"%{q.lower()}%", f"%{q.lower()}%", limit),
+            params + [q, f"%{q.lower()}%", f"%{q.lower()}%", f"%{q.lower()}%", limit],
         ).fetchall()
     except sqlite3.Error as exc:
         raise SiteError(503, "memory_corrupt", f"The record list cannot be read: {exc}") from None
@@ -2673,7 +2710,48 @@ def memory_records(
         item["source"] = item.pop("sources") or item.get("raw_id") or "none"
         items.append(item)
     note = "Read only; delete needs the exact id typed." if total else "The store has no live record."
-    return {"items": items, "total": total, "shown": len(items), "note": note}
+    line = (
+        f"Project {scope[0]} plus the shared scope."
+        if scope and scope[0] != scope[1]
+        else ("Project shared." if scope else "All projects (admin view).")
+    )
+    return {
+        "items": items, "total": total, "shown": len(items), "note": note,
+        "project_id": scope[0] if scope else None,
+        "shared": bool(scope), "line": line,
+    }
+
+
+@router.get("/memory/projects")
+def memory_projects() -> dict[str, Any]:
+    """The project labels the Memory page may choose, with live record counts."""
+
+    status = memory_status()
+    if not status.get("available"):
+        code = "memory_corrupt" if status.get("integrity") == "corrupt" else "memory_unavailable"
+        raise SiteError(503, code, str(status.get("message") or "The memory store is not available."))
+    counts: dict[str, int] = {DEFAULT_PROJECT: 0, "shared": 0}
+    connection = sqlite3.connect(f"file:{_memory_path().as_posix()}?mode=ro", uri=True)
+    try:
+        for project, count in connection.execute(
+            "SELECT project_id, COUNT(*) FROM memory_record r WHERE "
+            "r.tombstoned = 0 AND r.status != 'tombstoned' GROUP BY project_id"
+        ):
+            counts[str(project or DEFAULT_PROJECT)] = int(count)
+        # A project may have graph rows and no live record yet; it still needs
+        # to be selectable, because the graph is the page's other view.
+        for (project,) in connection.execute("SELECT DISTINCT project_id FROM graph_node"):
+            counts.setdefault(str(project or DEFAULT_PROJECT), 0)
+    except sqlite3.Error as exc:
+        raise SiteError(503, "memory_corrupt", f"The project list cannot be read: {exc}") from None
+    finally:
+        connection.close()
+    order = [DEFAULT_PROJECT, "shared"] + sorted(set(counts) - {DEFAULT_PROJECT, "shared"})
+    return {
+        "items": [{"id": project, "records": counts.get(project, 0)} for project in order],
+        "default": DEFAULT_PROJECT,
+        "shared": "shared",
+    }
 
 
 @router.delete("/memory/records/{record_id}")
@@ -2793,47 +2871,42 @@ def memory_delete(
 
 @router.get("/memory/graph")
 def memory_graph(
+    project_id: str = "",
+    all_projects: bool = False,
     q: str = "",
     type: str = "",
     min_confidence: float = Query(0.0, ge=0.0, le=1.0),
-    limit: int = Query(50, ge=1, le=200),
-    cursor: str = "",
+    limit: int = Query(50, ge=1, le=500),
 ) -> dict[str, Any]:
-    status = memory_status()
-    if not status.get("available"):
-        code = "memory_corrupt" if status.get("integrity") == "corrupt" else "memory_unavailable"
-        raise SiteError(503, code, str(status.get("message") or "The memory store is not available."),
-                        action="The path is listed on the Memory page; no rows are invented.")
-    connection = sqlite3.connect(f"file:{_memory_path().as_posix()}?mode=ro", uri=True)
-    connection.row_factory = sqlite3.Row
+    """One project plus shared, or the explicit all-projects admin view."""
+
     try:
-        names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if "graph_node" not in names:
-            return {
-                "items": [], "total": 0, "edges": 0,
-                "note": "The store has no graph_node table yet.",
-            }
-        total = int(connection.execute("SELECT COUNT(*) FROM graph_node").fetchone()[0])
-        edge_total = (
-            int(connection.execute("SELECT COUNT(*) FROM graph_edge").fetchone()[0])
-            if "graph_edge" in names
-            else 0
+        return site_graph.read_graph(
+            _memory_path(),
+            project_id=project_id,
+            all_projects=all_projects,
+            limit=limit,
+            q=q,
+            node_type=type,
+            min_confidence=min_confidence,
         )
-        rows = connection.execute(
-            "SELECT * FROM graph_node WHERE (? = '' OR lower(CAST(id AS TEXT)) LIKE ? "
-            "OR lower(name) LIKE ? OR lower(type) LIKE ?) ORDER BY name LIMIT ?",
-            (q, f"%{q.lower()}%", f"%{q.lower()}%", f"%{q.lower()}%", limit),
-        ).fetchall()
-    except sqlite3.Error as exc:
-        raise SiteError(503, "memory_corrupt", f"The graph cannot be read: {exc}") from None
-    finally:
-        connection.close()
-    return {
-        "items": [dict(row) for row in rows],
-        "total": total,
-        "edges": edge_total,
-        "note": f"Read from graph_node: {total} nodes and {edge_total} edges in the store.",
-    }
+    except site_graph.GraphScopeError as exc:
+        raise SiteError(
+            400, "graph_scope", str(exc), field="project_id",
+            action="Pass one project_id, or use all_projects=true only for an admin view.",
+        ) from None
+    except site_graph.GraphReadError as exc:
+        status = memory_status()
+        code = "memory_corrupt" if status.get("integrity") == "corrupt" else "graph_unavailable"
+        raise SiteError(
+            503, code, str(status.get("message") or exc),
+            action="The snapshot is not readable; the page shows no rows and does not fall back to the whole store.",
+        ) from None
+    except FileNotFoundError:
+        raise SiteError(
+            503, "memory_unavailable", "The memory store is not there.",
+            action="The path is listed on the Memory page; no rows are invented.",
+        ) from None
 
 
 @router.get("/memory/graph/{node_id}")

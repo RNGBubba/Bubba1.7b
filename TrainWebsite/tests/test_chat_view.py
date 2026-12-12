@@ -185,16 +185,16 @@ def test_an_index_out_of_range_is_400(page) -> None:
     assert client.get(f"/api/chat/turns/{cid}/99").status_code == 400
 
 
-def test_the_graph_is_reported_as_shared(page) -> None:
+def test_the_graph_is_reported_as_project_scoped(page) -> None:
     client, _ = page
-    reply = client.get("/api/chat/graph")
+    reply = client.get("/api/chat/graph?project_id=default")
     assert reply.status_code == 200, reply.text
     body = reply.json()
-    assert body["per_project"] is False
+    assert body["per_project"] is True
+    assert body["project_id"] == "default"
+    assert body["shared"] is True
     assert "shared" in body["line"]
-    assert body["nodes"] == []
-    assert body["edges"] == []
-    assert body["counts"]["nodes"] == 0
+    assert isinstance(body["nodes"], list) and isinstance(body["edges"], list)
 
 
 def test_the_graph_returns_nodes_and_edges_when_the_store_has_them(page) -> None:
@@ -219,10 +219,10 @@ def test_the_graph_returns_nodes_and_edges_when_the_store_has_them(page) -> None
     connection.commit()
     connection.close()
     internals.refresh()
-    body = client.get("/api/chat/graph").json()
+    body = client.get("/api/chat/graph?project_id=default").json()
     assert {node["id"] for node in body["nodes"]} == {"nd_1", "nd_2"}
     assert body["edges"][0]["relation"] == "uses"
-    assert body["per_project"] is False
+    assert body["per_project"] is True and body["project_id"] == "default"
 
 
 # --- the four panels: Memory, Graph, Graph RAG, J-Space ----------------------

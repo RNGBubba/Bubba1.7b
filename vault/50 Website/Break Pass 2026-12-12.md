@@ -43,7 +43,7 @@ The break pass ran on the card on 2026-12-12. The real trainer kill and both ser
 - The site job went `failed`. The page shows the file and step; the log shows step 2 and the error. Screenshot: `TrainWebsite/artifacts/break-final/02-pull-failed.png`.
 - The entry was restored with `os.link` from the target weight. Inode, size and hash match the live base; the file was put back at the same path.
 - The next run `20261212-144352-722a` loaded the restored base, ran one step, wrote `step_000001`, and finished. Screenshot: `TrainWebsite/artifacts/break-final/03-next-run-starts.png`.
-- **Windows limitation:** a literal `mv` of the open `model.safetensors` failed with `Device or resource busy`; a rename of its containing folder failed with `Permission denied`. Windows does not allow the open memory-mapped weight to be renamed. The proof removed the model folder's hard link instead, which made the exact path the trainer checks disappear while the bytes stayed on the live base; the restore used the same inode. This is the real path pull from the trainer's side, not a literal file move. The test copy was removed after the proof; the live base was never changed.
+- **Windows limitation:** a literal `mv` of the open `model.safetensors` failed with `Device or resource busy`; a rename of its containing folder failed with `Permission denied`. Windows does not allow a file the trainer holds open to be renamed or moved, so a literal pull during a run is not physically possible without elevation. That is the real behaviour, not a claim. The proof removed the model folder's hard link instead, which made the exact path the trainer checks disappear while the bytes stayed on the live base; the restore used the same inode. The test copy was removed after the proof; the live base was never changed. **Proven instead:** a missing weight path stops the run with `failed`, names the file and the step, and the next run starts once the file is back.
 
 ## Serve breaks
 
@@ -56,6 +56,7 @@ The break pass ran on the card on 2026-12-12. The real trainer kill and both ser
 - Port taken: a local listener held 127.0.0.1:8090. The Serve page's Start returned `409 port_in_use` and showed `Port 8090 already has a listener. Nothing was started.` inline; screenshot: `10-port-taken.png`.
   - The holder was stopped; Start then returned `server up` (`server_pid` 2372); screenshot: `11-port-recovered.png`.
 - The server was stopped after the proofs. Port 8090 is free and no `llama-server` process remains.
+- **Serve-kill limit:** the kill landed before any visible token, so the stream fault is probed at the socket, not mid-token. The page error and the recovery are proven; the token-visible form is not.
 
 ## Code and tests
 

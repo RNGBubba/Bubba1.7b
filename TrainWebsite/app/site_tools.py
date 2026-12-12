@@ -216,6 +216,7 @@ def _tee_loop(
     stop: threading.Event | None = None,
     upstream: _Upstream | None = None,
     on_memory: Any = None,
+    project_id: str = "default",
 ) -> Any:
     """The serving owner's loop with a passive tee on the answer stream."""
 
@@ -236,6 +237,7 @@ def _tee_loop(
             )
 
         def _open(self, payload: dict[str, Any]) -> tuple[Any, Any]:
+            payload["project_id"] = project_id
             connection, reply = super()._open(payload)
             upstream.set(connection, reply)
             return connection, _TeeReply(reply, emit, stop, upstream, on_memory)
@@ -453,6 +455,7 @@ def stream_events(
     max_tokens: int,
     temperature: float,
     stop: threading.Event | None = None,
+    project_id: str = "default",
 ) -> Iterator[tuple[str, Any]]:
     """Yield ``token``, ``tools``, ``done``, ``stopped`` or ``error``.
 
@@ -492,6 +495,7 @@ def stream_events(
                 stop=stop,
                 upstream=upstream,
                 on_memory=on_memory,
+                project_id=project_id,
             )
             run = loop.run(question, stream=True)
             events.put(("run", run))

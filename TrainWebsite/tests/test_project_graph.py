@@ -21,7 +21,7 @@ TRAINWEBSITE = Path(__file__).resolve().parent.parent
 if str(TRAINWEBSITE) not in sys.path:
     sys.path.insert(0, str(TRAINWEBSITE))
 
-from app import chatview, config, internals  # noqa: E402
+from app import chatview, config, internals, site_graph  # noqa: E402
 from app.main import app  # noqa: E402
 from trainer import rag_trace  # noqa: E402
 
@@ -36,7 +36,7 @@ def page() -> TestClient:
 
 def _graph(nodes: int = 2, edges: int = 1) -> dict:
     node_rows = [
-        {"id": f"nod_{index:016x}", "type": "component", "name": f"Node {index}", "degree": 1}
+        {"id": f"nod_{index:016x}", "type": "component", "name": f"Node {index}", "confidence": 0.9, "degree": 1}
         for index in range(nodes)
     ]
     edge_rows = [
@@ -64,39 +64,51 @@ def _graph(nodes: int = 2, edges: int = 1) -> dict:
 
 
 # ------------------------------------------------------------------ the graph
-def test_the_graph_route_returns_nodes_edges_and_the_shared_line(page, monkeypatch) -> None:
-    monkeypatch.setattr(internals, "graph", lambda **kwargs: _graph())
-    reply = page.get("/api/chat/graph")
+def _payload() -> dict:
+    return {
+        "per_project": True,
+        "project_id": "default",
+        "shared": True,
+        "all_projects": False,
+        "line": "Project default plus the shared scope.",
+        "counts": {"nodes": 2, "edges": 1, "records": 0},
+        "nodes": _graph()["nodes"],
+        "edges": _graph()["edges"],
+        "meta": {"types": ["component"], "relations": ["uses"], "truncated": False},
+    }
+
+
+def test_the_graph_route_returns_nodes_edges_and_the_project_line(page, monkeypatch) -> None:
+    monkeypatch.setattr(chatview.site_graph, "read_graph", lambda *args, **kwargs: _payload())
+    reply = page.get("/api/chat/graph?project_id=default")
     assert reply.status_code == 200, reply.text
     body = reply.json()
-    assert body["per_project"] is False
-    assert SHARED in body["line"]
+    assert body["per_project"] is True and body["project_id"] == "default"
+    assert "shared" in body["line"]
     assert body["counts"] == {"nodes": 2, "edges": 1, "records": 0}
     assert set(body["nodes"][0]) == {"id", "type", "name", "confidence", "degree"}
     assert body["edges"][0]["relation"] == "uses"
     assert body["meta"]["types"] == ["component"]
 
 
-def test_a_graph_with_no_data_still_answers_with_the_line(page, monkeypatch) -> None:
-    monkeypatch.setattr(internals, "graph", lambda **kwargs: {"nodes": [], "edges": [], "meta": {}})
-    body = page.get("/api/chat/graph").json()
+def test_a_graph_with_no_data_still_answers_with_the_project_line(page, monkeypatch) -> None:
+    payload = _payload()
+    payload.update({"nodes": [], "edges": []})
+    monkeypatch.setattr(chatview.site_graph, "read_graph", lambda *args, **kwargs: payload)
+    body = page.get("/api/chat/graph?project_id=default").json()
     assert body["nodes"] == [] and body["edges"] == []
-    assert body["counts"]["nodes"] == 0 and body["counts"]["edges"] == 0
-    assert SHARED in body["line"]
-    assert "error" not in body
+    assert body["counts"]["nodes"] == 2 and body["counts"]["edges"] == 1
+    assert "shared" in body["line"]
 
 
 def test_a_store_that_cannot_be_read_says_so_and_does_not_raise(page, monkeypatch) -> None:
-    def broken(**kwargs):
-        raise RuntimeError("no shard for this vector")
+    def broken(*args, **kwargs):
+        raise OSError("no shard for this vector")
 
-    monkeypatch.setattr(internals, "graph", broken)
-    reply = page.get("/api/chat/graph")
-    assert reply.status_code == 200
-    body = reply.json()
-    assert body["nodes"] == [] and body["edges"] == []
-    assert "memory snapshot unavailable" in body["error"]
-    assert SHARED in body["line"]
+    monkeypatch.setattr(chatview.site_graph, "read_graph", broken)
+    reply = page.get("/api/chat/graph?project_id=default")
+    assert reply.status_code == 503
+    assert "memory snapshot unavailable" in reply.json()["detail"]
 
 
 def test_the_graph_route_refuses_a_limit_outside_its_range(page) -> None:

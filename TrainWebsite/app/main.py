@@ -1210,10 +1210,14 @@ def chat_turn(conversation_id: str, index: int) -> dict[str, Any]:
 
 
 @app.get("/api/chat/graph")
-def chat_graph(limit: int = Query(default=200, ge=1, le=500)) -> dict[str, Any]:
-    """The graph as it is today, with one line saying it is not per project."""
+def chat_graph(
+    project_id: str = "",
+    all_projects: bool = False,
+    limit: int = Query(default=200, ge=1, le=500),
+) -> dict[str, Any]:
+    """One project plus shared, or the explicit all-projects admin view."""
 
-    return chatview.project_graph(limit=limit)
+    return chatview.project_graph(project_id=project_id, all_projects=all_projects, limit=limit)
 
 
 # ----------------------------------------------------------------------- code

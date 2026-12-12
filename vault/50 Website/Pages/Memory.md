@@ -14,9 +14,10 @@ Memory shows the store and the cognitive work the plan allows. It is live at `/m
 
 ## What the page shows
 
-- Store status, integrity, path, table counts and the honest split: active records, tombstones and procedures.
-- The graph reader and node detail, only when the store is readable. The reader uses the tables the store actually has: `graph_node` and `graph_edge`.
-- The live records: id, kind, source and a short preview.
+- A **Project scope** card: the current project, a switch to another project, the line `Project default + shared. A turn sees its own project plus shared records and never another project's.`, and the scoped live-record count. The chosen project is kept in `localStorage` as `bubba.memoryProject`, shared by the Memory and Chat pages.
+- Store status, integrity, path, table counts and the honest split: active records, tombstones and procedures. These store counts are labelled as the whole store; the scoped record count is in the Records card.
+- The graph reader, only when the store is readable. It shows `Project default + shared` above the graph, uses one project plus `shared`, and says `No nodes in shared.` for an empty shared scope. The reader uses the tables the store actually has: `graph_node` and `graph_edge`.
+- The live records for the chosen project plus `shared`: id, kind, source and a short preview. The header says how many are shown of the scoped live total.
 - A delete control that needs the exact record id typed. It deletes only after the typed id matches.
 - Contradictions, history, J-Space capture, Graph RAG and a memory snapshot.
 
@@ -30,7 +31,7 @@ The store is present. At the last read on 2026-12-12T19:07Z, `/api/v2/memory/sta
 
 At the first read of this pass it had **223 active records** and **one tombstone**; `memory_record` was **224 rows: 223 active plus one tombstone**. The store is live: the memory owner's capacity run wrote four records and superseded three old ones while the pass ran, so the last read has **224 active records, 3 superseded records, one tombstone and 228 rows**. It also has **one procedure row** (`prc_dc0d3956caa8931c`, record `rec_367e229dab420b31`), current and not stale; the reader puts it into the turn path. The page reads this split from `/api/v2/memory/status`, not from a typed number. It has 41 graph nodes and 36 edges. The browser proof screenshot was taken at 222 live records; its turns wrote one more. The store moved from schema version 1 to 2 on 2026-12-12; `schema.sql` no longer creates `idx_procedure_current` before migration 2 adds the columns, and the migration did not change the content counts.
 
-The graph reader was fixed on 2026-12-12. `/api/v2/memory/graph` now returns 41 nodes and 36 edges, with the note `Read from graph_node: 41 nodes and 36 edges in the store.` The page shows both counts and the node table. Screenshot: `proofs/memory-graph-20261212b.png`.
+The graph reader was fixed on 2026-12-12. `/api/v2/memory/graph` was then made project-aware: it requires `project_id`, returns that project plus `shared`, and returns `per_project:true`. The admin whole-store read is explicit: `all_projects=true` and no project. On the live store, `project_id=default` returned `41` nodes, `36` edges and `227` records; the page showed `Project default + shared` and `50 shown of 227 live in default + shared`. Screenshot: `TrainWebsite/artifacts/project-scope/01-memory-default.png`. Switching to `shared` showed `Project shared only`, `0 live records in shared only` and `No nodes in shared.` Screenshot: `02-memory-shared.png`.
 
 ## Delete
 
@@ -40,14 +41,19 @@ The test copies the real store to a temp root and deletes there. It proves the w
 
 ## Calls
 
-`GET /api/v2/memory/status`, `/memory/graph`, `/memory/records`, `/memory/contradictions`, `/memory/history`; `DELETE /memory/records/{id}`; `POST /memory/captures`, `/memory/rag`, `/memory/snapshot`.
+`GET /api/v2/memory/status`, `/memory/projects`, `/memory/graph?project_id=`, `/memory/records?project_id=`, `/memory/contradictions`, `/memory/history`; `DELETE /memory/records/{id}`; `POST /memory/captures`, `/memory/rag`, `/memory/snapshot`.
+
+`GET /memory/graph` requires `project_id`; no project returns `400 project_id is required; pass all_projects=true only for an explicit whole-store admin read`. `all_projects=true` alone is the whole-store admin view. The scoped response has `per_project:true`, `project_id`, `shared:true`, `counts` (`nodes`, `edges`, `records`), `nodes`, `edges` and `meta`. Both a project and `all_projects=true` returns 400. The limit is 1 to 500.
 
 ## Tested and seen
 
 - `/memory` returns 200. `GET /memory/status` returned `available:true` with the path above on the real server.
-- The graph card showed `41 nodes`, `36 edges` and the table of 41 rows from `graph_node` in the browser. Screenshot: `proofs/memory-graph-20261212b.png`.
+- The project control was seen in the browser with no model: `default` and `shared` were the two live choices. Default showed `Project default + shared`, 41 nodes, 36 edges, 227 records and `50 shown of 227 live in default + shared`; shared showed `Project shared only`, 0 records and `No nodes in shared.` Screenshots: `TrainWebsite/artifacts/project-scope/01-memory-default.png`, `02-memory-shared.png`.
+- A stale `bubba.memoryProject=ghost` was seen in the browser: the page resolved the project before fetching, switched to `default`, and showed the real 227 records, not 0. Screenshot: `04-memory-stale-project.png`.
+- If the record endpoint does not answer, the card says `The record count could not be read; no count is claimed.` and the list says `The record list was not read.` It does not print 0 as fact.
+- `TrainWebsite/tests/test_project_scope.py`: **8 passed**. It proves both graph routes refuse two scopes, the exact missing-project error, the old route's admin read and limit validation, A/B node and edge separation with a shared node reaching both, counts matching the store, the page project label, `_chat_save` storing the turn project, the Chat turn keeping its project, and a corrupt snapshot returning 503 rather than the whole store. The A/B store is built in a temp root; the live store is read only.
 - A corrupt store is detected by `PRAGMA quick_check`; the graph route reports `memory_corrupt`.
-- The record list reads only live rows; it showed 223 at the first read and 227 after the owner's writes. The page shows the first 50.
+- The record list reads only live rows for the chosen project and shared; it showed 223 at the first read and 227 after the owner's writes. The page shows the first 50 and states the scoped total.
 - The store card showed 223 active records, 1 tombstone and 1 current procedure at the first read, then 224 active, 3 superseded and 1 tombstone after the writes. The numbers come from `/memory/status`; they are not typed into the page. A test builds a small store, changes it, and checks the page numbers follow it: `TrainWebsite/tests/test_site_rebuild.py`.
 - The delete test covers the typed-id refusal, both search arms, the tombstone and the removed message. See `TrainWebsite/tests/test_site_rebuild.py`.
 
@@ -57,4 +63,5 @@ Back to [[50 Website]].
 
 - J-Space capture, Graph RAG and the memory snapshot still return `503 not_built`; the page says so.
 - The node-detail route still returns `404` for a node id; the page shows the graph table, not a node-detail panel.
+- No real Chat turn ran with a selected project in this pass (no model). The page line and the request shape are tested; the live answer path is not.
 - The Chat page now uses memory. Its records are shown on the answer, an answer with no record id is marked unsourced, and a cited id that serving did not use is marked **unknown id** with the real used ids kept below. A stopped tool turn keeps the marker. That path is documented in [[Chat]].

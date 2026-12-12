@@ -50,6 +50,22 @@ Measured 2026-12-12, after the memory schema moved to v2. The store started the 
 
 The memory schema bug that blocked this proof was fixed in the memory package, not worked around: `schema.sql` no longer creates `idx_procedure_current` before migration 2 adds the columns to a v1 store. The real store migrated from version 1 to 2 without content loss.
 
+## Project scope on site (2026-12-12)
+
+The memory graph and both memory pages are project-aware. This pass ran no model and no training run; the card stays free for Chat 2.
+
+| Item | Result |
+| --- | --- |
+| Memory graph route | `GET /api/v2/memory/graph` requires `project_id`, reads that project plus `shared`, and returns `per_project:true`, the project, the shared flag and `counts` (`nodes`, `edges`, `records`). No project is 400 with the exact error; both scopes is 400; `all_projects=true` alone is the labelled admin read; limit is 1-500; a snapshot error does not fall back. |
+| Old graph route | `GET /api/chat/graph` now uses the same `TrainWebsite/app/site_graph.py` reader; the old `web/app.js` panel asks for `project_id=default`. |
+| Memory page | The **Project scope** card shows the current project and a switch. The chosen project is `bubba.memoryProject` (default `default`), shared with Chat. The page shows `Project default + shared`, the own-project-plus-shared line, the scoped record count and the scoped empty state. The store card still says its counts are the whole store. |
+| Chat page | The composer says `Next turn uses Project default + shared: this project plus shared, never another project's.` When memory is off it says no project records will be read and makes no project claim. The stream and tool requests carry `project_id`; the API's non-stream route forwards it; the server defaults a missing project to `default` and refuses an invalid one. It saves `project_id` on the assistant message, and the saved answer says `This turn ran as Project default + shared.` Old saved answers have no project field and make no claim. No new panel. |
+| Live browser, no model | Default: 41 nodes, 36 edges, **227 records**, `50 shown of 227 live in default + shared`; shared: `Project shared only`, 0 records, `No nodes in shared.` Screenshots: `artifacts/project-scope/01-memory-default.png`, `02-memory-shared.png`. A stale `bubba.memoryProject=ghost` resolved to default and showed 227, not 0: `04-memory-stale-project.png`; Chat's header resolved to default: `05-chat-stale-project.png`. The saved-answer line `This turn ran as Project alpha + shared.` was rendered from a page fixture, not a model turn: `06-chat-turn-project.png`. |
+| Tests | `TrainWebsite/tests/test_project_scope.py`: **8 passed**. It covers the two-scope refusal on both routes, exact missing-project error, old-route admin read and limit, A/B graph separation with a shared node, scoped counts, page source, `_chat_save` storing the turn project, `_chat_prepare` keeping the project, and a corrupt snapshot returning 503. The project/graph focused group was **33 passed**. A wider touched-file run had **190 passed, 1 skipped, 1 failed** before the final read-error code fix; the failure is the existing `test_train_resume_passes...` timing test, not this work. |
+| Counts and breaks | The live store is **228 rows, 224 active, 227 live, 1 current procedure**, 41 nodes and 36 edges. The break counts stay **2 exact, 1 limited, 1 open**; this pass did not re-prove or upgrade them. |
+
+Open: no real Chat turn ran with a selected project, so the live serving path for that project is unproven. The old `web/app.js` console has no switch and uses `default`.
+
 ## The 38 defects
 
 **36 pass, 1 partial, 1 cannot be tested.** D02 was not a defect; D24 and D34 now have real tests.

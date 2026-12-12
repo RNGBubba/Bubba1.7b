@@ -360,7 +360,7 @@ def test_d13_a_corrupt_memory_store_is_never_served_as_memory(client, site_env, 
     assert status.json()["available"] is False
     assert status.json()["integrity"] == "corrupt"
     assert status.json()["counts"] == {}
-    graph = client.get("/api/v2/memory/graph")
+    graph = client.get("/api/v2/memory/graph?project_id=default")
     assert graph.status_code == 503
     assert graph.json()["error"]["code"] == "memory_corrupt"
 
@@ -1304,7 +1304,7 @@ def test_the_memory_page_split_comes_from_the_store_not_a_constant(client, site_
     assert "${counts.superseded}" in page
     assert "${counts.tombstones}" in page
     assert "${counts.procedures}" in page
-    assert "shown of ${liveTotal} live" in page
+    assert "shown of ${B.num(records.total)} live in" in page
     assert "The store is not readable, so no rows are shown." in page
 
 
@@ -1343,7 +1343,7 @@ def test_a_stream_saves_serving_memory_ids_and_the_page_marks_when_none_are_cite
     monkeypatch.setattr(site_api.site_tools, "ready", lambda server: None)
     record_id = "mem-test-4f2a"
 
-    def events(question, *, server, max_tokens, temperature, stop=None):
+    def events(question, *, server, max_tokens, temperature, stop=None, project_id="default"):
         yield "token", f"The answer cites {record_id}. "
         yield "done", {
             "answer": f"The answer cites {record_id}. ",
@@ -1380,13 +1380,14 @@ def test_a_stream_saves_serving_memory_ids_and_the_page_marks_when_none_are_cite
 
 def test_the_graph_reader_uses_graph_node_and_reports_41_nodes_and_36_edges(client, site_env, monkeypatch):
     _memory_copy(site_env, monkeypatch)
-    graph = client.get("/api/v2/memory/graph?limit=200")
+    graph = client.get("/api/v2/memory/graph?project_id=default&limit=200")
     assert graph.status_code == 200, graph.text
     body = graph.json()
-    assert body["total"] == 41
-    assert body["edges"] == 36
-    assert len(body["items"]) == 41
-    assert "graph_node" in body["note"]
+    assert body["per_project"] is True and body["project_id"] == "default"
+    assert body["counts"]["nodes"] == 41
+    assert body["counts"]["edges"] == 36
+    assert len(body["nodes"]) == 41
+    assert body["line"] == "Project default plus the shared scope."
 
 
 def test_delete_needs_the_exact_id_and_removes_lexical_and_vector_arms(client, site_env, monkeypatch):

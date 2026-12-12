@@ -290,7 +290,7 @@ def test_a_tool_turn_returns_the_serving_memory_marker_without_streaming(client,
 def test_the_stream_emits_the_tool_steps_before_the_done_event(client, monkeypatch) -> None:
     monkeypatch.setattr(site_api, "_running_server", lambda: _llama())
 
-    def fake_events(question, *, server, max_tokens, temperature, stop=None):
+    def fake_events(question, *, server, max_tokens, temperature, stop=None, project_id="default"):
         yield "token", "The project "
         yield "tools", STEPS
         yield "done", {"answer": "The project code is 31-F.", "steps": STEPS, "finish_reasons": ["stop"]}
