@@ -107,8 +107,17 @@ def serving_busy() -> bool:
 
 
 def require_free_card() -> None:
+    """Skip only when the free card memory is below the measured serving peak.
+
+    The old 600 MiB used cap skipped on a desktop with 700 MiB in use. The
+    2026-12-12 normal 32,768-token run peaked at 2,148 MiB total; the full
+    54-test group peaked at 2,171 MiB (675 MiB desktop plus 1,496 MiB model).
+    ``card_busy`` requires 2,688 MiB free: the higher peak plus a 517 MiB
+    margin. A 700 MiB desktop is not a busy model.
+    """
+
     if serving_busy():
-        pytest.skip("another model or training run is on the card; wait or use the fake server")
+        pytest.skip("the card does not have the measured serving peak free; wait or use the fake server")
 
 
 def fake_server(

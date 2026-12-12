@@ -43,6 +43,12 @@ PROJECT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = PROJECT / "configs" / "serving-llamacpp.json"
 RUNTIME = PROJECT / ".cache" / "llamacpp"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+# A normal 32,768-token Q4_K_M run peaked at 2,148 MiB total on 2026-12-12;
+# the full 54-test group peaked at 2,171 MiB (675 MiB desktop, 1,496 MiB
+# model). The 3060 is shared with the desktop, so require the higher measured
+# peak plus a 517 MiB margin in free memory; do not refuse a run just because
+# the desktop uses a few hundred MiB.
+REQUIRED_FREE_MIB = 2688
 # Headers that belong to one hop, never to both.
 HOP_HEADERS = {
     "connection",
@@ -561,18 +567,31 @@ def card_busy() -> tuple[bool, str]:
     if pids:
         return True, "llama-server on the card: pid " + ", ".join(str(pid) for pid in pids)
     try:
-        used = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+        memory = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=memory.total,memory.used",
+                "--format=csv,noheader,nounits",
+            ],
             check=False,
             capture_output=True,
             text=True,
             timeout=10,
         )
-        used_mb = int(used.stdout.strip().splitlines()[0])
+        total_mb, used_mb = (
+            int(part.strip())
+            for part in memory.stdout.strip().splitlines()[0].split(",")
+        )
+        free_mb = total_mb - used_mb
     except (OSError, ValueError, IndexError):
-        used_mb = 0
-    if used_mb > 600:
-        return True, f"GPU has {used_mb} MiB used by another process; wait for it"
+        # No readable card figure: let the engine try rather than skip every
+        # real test on a driver that cannot report memory here.
+        return False, ""
+    if free_mb < REQUIRED_FREE_MIB:
+        return True, (
+            f"GPU has {free_mb} MiB free of {total_mb} MiB; a serving run needs "
+            f"{REQUIRED_FREE_MIB} MiB free. Wait for the other run to stop."
+        )
     return False, ""
 
 
