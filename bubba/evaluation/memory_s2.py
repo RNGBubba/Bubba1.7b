@@ -1,13 +1,13 @@
-"""S2: re-embed the 49 old records, the 40 no-shared paraphrase questions, and a reranker.
+"""S2: re-embed the old-only records, the 40 no-shared paraphrase questions, and a reranker.
 
-The S1 BGE index covered only the 173 records with an active vector. The 49
-records written on 2026-12-06 stayed keyword-only, and the one S1 failure was
-one of them. S2 embeds all 222 active records in an in-memory BGE index on the
-same snapshot, so the 49 become visible to the real embedder without writing a
-single byte to the live store.
+The S1 BGE index covered only the 173 records with an active vector. The records
+written on 2026-12-06 stayed keyword-only, and the one S1 failure was one of
+them. S2 embeds all 224 active records in an in-memory BGE index on the same
+snapshot, so the 51 active old-only records become visible to the real embedder
+without writing a single byte to the live store.
 
 It also measures a new 40-question paraphrase set. Each question targets one of
-the 49 old records, uses no content word or 4-gram from that record, and has no
+the old-only records, uses no content word or 4-gram from that record, and has no
 record identifier. The question set is a separate table and is never mixed with
 the 141 store-word questions.
 
@@ -88,7 +88,7 @@ IMPROVEMENT_METRICS = ("recall_at_5", "recall_at_20", "strict_all_at_20", "mrr_a
 
 
 def old_only_ids(connection: Any) -> list[str]:
-    """The 49 active records with no active vector, in a stable order."""
+    """Active records with no current ``hashing-1024-v3`` vector, in id order."""
 
     return [
         str(row["id"])
@@ -96,6 +96,7 @@ def old_only_ids(connection: Any) -> list[str]:
             """
             SELECT id FROM memory_record r
             WHERE r.tombstoned = 0
+              AND r.status IN ('active', 'disputed')
               AND NOT EXISTS (
                 SELECT 1 FROM vector_entry v
                 WHERE v.record_id = r.id AND v.model = ?
@@ -122,7 +123,7 @@ def all_active_ids(connection: Any) -> list[str]:
 def build_bge_index_all(
     connection: Any, embedder: Any
 ) -> tuple[NumpyVectorIndex, int, list[str]]:
-    """Embed every active record, including the 49 without an active vector."""
+    """Embed every active record, including those without an active vector."""
 
     ids = all_active_ids(connection)
     if not ids:
@@ -198,7 +199,7 @@ def paraphrase_screen(questions: Sequence[EvalQuestion], connection: Any) -> dic
         target = question.gold_record_ids[0]
         targets.append(target)
         if target not in old:
-            errors.append(f"{question.id}: target {target} is not one of the 49 old records")
+            errors.append(f"{question.id}: target {target} is not one of the old-only records")
             continue
         content = _record_text(connection, target)
         if not content.strip():
@@ -619,7 +620,7 @@ def evaluate_s2(
     threads: int = 4,
     keep_snapshot: bool = False,
 ) -> dict[str, Any]:
-    """Run the S1 comparison, the 49 re-embed, the paraphrase set and the rerank."""
+    """Run the S1 comparison, the old-only re-embed, the paraphrase set and the rerank."""
 
     with snapshot_connection(config, keep_snapshot=keep_snapshot) as (connection, provenance):
         validation = validate_questions(questions, connection)
@@ -658,11 +659,11 @@ def evaluate_s2(
         all_started = time.perf_counter()
         bge_all, count_all, index_ids = build_bge_index_all(connection, bge)
         documents_all_seconds = time.perf_counter() - all_started
-        _stage(f"222-record index in {documents_all_seconds:.1f} s")
+        _stage(f"{count_all}-record index in {documents_all_seconds:.1f} s")
         bge_all_retriever, _ = build_retriever(
             config, connection, embedder=bge, vector_index=bge_all
         )
-        safe_bge_222 = run_questions(questions, bge_all_retriever, connection, fusion="safe")
+        safe_bge_224 = run_questions(questions, bge_all_retriever, connection, fusion="safe")
 
         rerank_started = time.perf_counter()
         reranker = CrossEncoderReranker(rerank_cache_dir, threads=threads)
@@ -680,16 +681,16 @@ def evaluate_s2(
         para_bge_rerank = run_reranked(paraphrase, bge_all_retriever, reranker)
         _stage("paraphrase rerank done")
 
-        keyword_store = keyword_only_survival(safe_bge_222)
+        keyword_store = keyword_only_survival(safe_bge_224)
         keyword_para = keyword_only_survival(para_bge)
-        lexical_store = lexical_hit_survival(safe_bge_222)
+        lexical_store = lexical_hit_survival(safe_bge_224)
         lexical_para = lexical_hit_survival(para_bge)
-        rerank_store = reranker_survival(safe_bge_222, bge_rerank)
+        rerank_store = reranker_survival(safe_bge_224, bge_rerank)
         rerank_para = reranker_survival(para_bge, para_bge_rerank)
         old_ids = old_only_ids(connection)
         old_text = text_availability(connection)
         sem_038 = next(
-            (row for row in safe_bge_222["questions"] if row["id"] == "S0-SEM-038"), None
+            (row for row in safe_bge_224["questions"] if row["id"] == "S0-SEM-038"), None
         )
         rerank_cache_bytes = directory_size(Path(rerank_cache_dir))
         rerank_env = {name: os.environ.get(name, "") for name in CACHE_ENV}
@@ -734,7 +735,7 @@ def evaluate_s2(
     limits["p95_ok"] = limits["worst_p95_ms"] < RERANK_P95_LIMIT_MS
     verdict = decision(
         s1_reference or safe_bge_173,
-        safe_bge_222,
+        safe_bge_224,
         bge_rerank,
         para_bge,
         para_bge_rerank,
@@ -752,9 +753,9 @@ def evaluate_s2(
             "legacy": legacy,
             "safe_hash": safe_hash,
             "safe_bge_173": safe_bge_173,
-            "safe_bge_222": safe_bge_222,
+            "safe_bge_224": safe_bge_224,
             "safe_hash_rerank": hash_rerank,
-            "safe_bge_222_rerank": bge_rerank,
+            "safe_bge_224_rerank": bge_rerank,
             "legacy_check": legacy_check,
             "s1_check": s1_check,
             "keyword_only_survival": keyword_store,
@@ -764,8 +765,8 @@ def evaluate_s2(
                 **old_text,
                 "active_records": len(index_ids),
                 "indexed": count_all,
-                "old_only_indexed": count_all - count_173,
-                "old_only_reembedded": count_all - count_173,
+                "old_only_indexed": old_text["with_text"],
+                "old_only_reembedded": old_text["with_text"],
                 "old_only_without_text": old_text["without_text"],
                 "same_snapshot": provenance.get("snapshot_sha256"),
                 "sem_038": {
@@ -779,16 +780,16 @@ def evaluate_s2(
                     "gold_record_ids": sem_038["gold_record_ids"] if sem_038 else [],
                 },
                 "failure_before": safe_bge_173["failed_at_20"],
-                "failure_after": safe_bge_222["failed_at_20"],
-                "closed": safe_bge_173["failed_at_20"] == 1 and safe_bge_222["failed_at_20"] == 0,
+                "failure_after": safe_bge_224["failed_at_20"],
+                "closed": safe_bge_173["failed_at_20"] == 1 and safe_bge_224["failed_at_20"] == 0,
             },
             "decision": verdict,
         },
         "paraphrase": {
             "safe_hash": para_hash,
-            "safe_bge_222": para_bge,
+            "safe_bge_224": para_bge,
             "safe_hash_rerank": para_hash_rerank,
-            "safe_bge_222_rerank": para_bge_rerank,
+            "safe_bge_224_rerank": para_bge_rerank,
             "keyword_only_survival": keyword_para,
             "lexical_hit_survival": lexical_para,
             "reranker_survival": rerank_para,
@@ -803,8 +804,8 @@ def evaluate_s2(
             "load_seconds": round(load_seconds, 4),
             "documents_173": count_173,
             "documents_173_seconds": round(documents_173_seconds, 4),
-            "documents_222": count_all,
-            "documents_222_seconds": round(documents_all_seconds, 4),
+            "documents_224": count_all,
+            "documents_224_seconds": round(documents_all_seconds, 4),
             "old_only_reembedded": count_all - count_173,
             "old_only_targets": len(old_ids),
             "index_bytes": int(bge_all.matrix.nbytes),
@@ -847,7 +848,7 @@ def _embed_ms(embedder: Any, text: str) -> float:
 def print_summary(result: dict[str, Any]) -> None:
     print("store-word (141 retrieval of 150; separate from the paraphrase set)")
     print("arm                       recall@5  recall@20  strict@20    mrr   mean ms  p95 ms  failed")
-    for name in ("safe_hash", "safe_bge_173", "safe_bge_222", "safe_bge_222_rerank"):
+    for name in ("safe_hash", "safe_bge_173", "safe_bge_224", "safe_bge_224_rerank"):
         arm = result["store_word"][name]
         print(
             f"{name:25s} {arm['recall_at_5']:.4f}    {arm['recall_at_20']:.4f}     "
@@ -856,7 +857,7 @@ def print_summary(result: dict[str, Any]) -> None:
             f"{arm['failed_at_20']:5d}"
         )
     print("paraphrase (40; never mixed with the store-word set)")
-    for name in ("safe_hash", "safe_bge_222", "safe_bge_222_rerank"):
+    for name in ("safe_hash", "safe_bge_224", "safe_bge_224_rerank"):
         arm = result["paraphrase"][name]
         print(
             f"{name:25s} {arm['recall_at_5']:.4f}    {arm['recall_at_20']:.4f}     "

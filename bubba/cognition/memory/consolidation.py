@@ -288,7 +288,7 @@ class Consolidator:
             self.fabric.embedder.name,
             self.fabric.embedder.dim,
         )
-        visible = self.fabric.records.list_records(limit=100_000)
+        visible = self.fabric.records.list_records(limit=100_000, all_projects=True)
         visible_ids = {record["id"] for record in visible}
         stale_entries = self.fabric.con.execute(
             "SELECT record_id FROM vector_entry WHERE model = ?",

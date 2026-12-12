@@ -210,6 +210,93 @@ def test_a_derived_associative_record_keeps_the_edge_project(fabric: MemoryFabri
     assert not beta_ids
 
 
+def test_low_level_record_list_requires_an_explicit_project_scope(
+    fabric: MemoryFabric,
+) -> None:
+    alpha = _observe(fabric, "Low-level alpha record.", "alpha")
+    beta = _observe(fabric, "Low-level beta record.", "beta")
+    with pytest.raises(ValueError, match="all_projects"):
+        fabric.records.list_records()
+    with pytest.raises(ValueError, match="not both"):
+        fabric.records.list_records(project_id="alpha", all_projects=True)
+    alpha_ids = {row["id"] for row in fabric.records.list_records(project_id="alpha")}
+    all_ids = {
+        row["id"] for row in fabric.records.list_records(all_projects=True)
+    }
+    assert alpha["record_id"] in alpha_ids
+    assert beta["record_id"] not in alpha_ids
+    assert {alpha["record_id"], beta["record_id"]} <= all_ids
+
+
+def test_low_level_graph_node_requires_an_explicit_project_scope(
+    fabric: MemoryFabric,
+) -> None:
+    alpha_id = fabric.graph.upsert_node("concept", "Low-level alpha node", project_id="alpha")
+    beta_id = fabric.graph.upsert_node("concept", "Low-level beta node", project_id="beta")
+    with pytest.raises(ValueError, match="all_projects"):
+        fabric.graph.node(beta_id)
+    with pytest.raises(ValueError, match="not both"):
+        fabric.graph.node(beta_id, project_id="alpha", all_projects=True)
+    assert fabric.graph.node(beta_id, project_id="alpha") is None
+    assert fabric.graph.node(alpha_id, project_id="alpha")["id"] == alpha_id
+    assert fabric.graph.node(beta_id, all_projects=True)["id"] == beta_id
+
+
+def test_low_level_graph_edges_require_an_explicit_project_scope(
+    fabric: MemoryFabric,
+) -> None:
+    alpha_a = fabric.graph.upsert_node("concept", "Alpha edge A", project_id="alpha")
+    alpha_b = fabric.graph.upsert_node("concept", "Alpha edge B", project_id="alpha")
+    beta_a = fabric.graph.upsert_node("concept", "Beta edge A", project_id="beta")
+    beta_b = fabric.graph.upsert_node("concept", "Beta edge B", project_id="beta")
+    alpha_edge = fabric.graph.add_edge(alpha_a, alpha_b, "links", project_id="alpha")
+    beta_edge = fabric.graph.add_edge(beta_a, beta_b, "links", project_id="beta")
+    with pytest.raises(ValueError, match="all_projects"):
+        fabric.graph.edges()
+    with pytest.raises(ValueError, match="not both"):
+        fabric.graph.edges(project_id="alpha", all_projects=True)
+    alpha_edges = {edge["id"] for edge in fabric.graph.edges(project_id="alpha")}
+    all_edges = {edge["id"] for edge in fabric.graph.edges(all_projects=True)}
+    assert alpha_edge in alpha_edges
+    assert beta_edge not in alpha_edges
+    assert {alpha_edge, beta_edge} <= all_edges
+
+
+def test_other_graph_reads_require_an_explicit_project_scope(
+    fabric: MemoryFabric,
+) -> None:
+    alpha_a = fabric.graph.upsert_node("concept", "Other alpha A", project_id="alpha")
+    alpha_b = fabric.graph.upsert_node("concept", "Other alpha B", project_id="alpha")
+    beta_a = fabric.graph.upsert_node("concept", "Other beta A", project_id="beta")
+    beta_b = fabric.graph.upsert_node("concept", "Other beta B", project_id="beta")
+    fabric.graph.add_edge(alpha_a, alpha_b, "links", project_id="alpha")
+    beta_edge = fabric.graph.add_edge(beta_a, beta_b, "links", project_id="beta")
+    calls = (
+        lambda: fabric.graph.nodes(),
+        lambda: fabric.graph.neighbors(alpha_a),
+        lambda: fabric.graph.traverse([alpha_a]),
+        lambda: fabric.graph.degree(alpha_a),
+        lambda: fabric.graph.top_nodes(),
+    )
+    for call in calls:
+        with pytest.raises(ValueError, match="all_projects"):
+            call()
+    assert {node["id"] for node in fabric.graph.nodes(project_id="alpha")} == {
+        alpha_a,
+        alpha_b,
+    }
+    alpha_walk = fabric.graph.traverse([alpha_a], project_id="alpha")
+    assert {node["id"] for node in alpha_walk["nodes"]} == {alpha_a, alpha_b}
+    beta_walk = fabric.graph.traverse([beta_a], project_id="beta")
+    assert {node["id"] for node in beta_walk["nodes"]} == {beta_a, beta_b}
+    assert beta_edge not in {edge["id"] for edge in fabric.graph.neighbors(alpha_a, project_id="alpha")}
+    assert fabric.graph.degree(alpha_a, project_id="alpha") == 1
+    assert {node["id"] for node in fabric.graph.top_nodes(project_id="alpha")} == {
+        alpha_a,
+        alpha_b,
+    }
+
+
 def test_graphrag_evidence_does_not_cross_projects(fabric: MemoryFabric) -> None:
     _observe(
         fabric,
@@ -298,8 +385,16 @@ def test_every_new_row_carries_a_project(fabric: MemoryFabric) -> None:
             f"SELECT project_id FROM {table} WHERE project_id IS NULL OR project_id = ''"
         ).fetchall()
         assert rows == [], f"{table} has a row without a project"
-    assert fabric.records.require(observed["record_id"])["project_id"] == "alpha"
-    assert fabric.records.procedure(procedure["procedure_id"])["project_id"] == "alpha"
+    assert (
+        fabric.records.require(observed["record_id"], project_id="alpha")["project_id"]
+        == "alpha"
+    )
+    assert (
+        fabric.records.procedure(procedure["procedure_id"], project_id="alpha")[
+            "project_id"
+        ]
+        == "alpha"
+    )
     assert observed["record_id"] != procedure["record_id"]
 
 

@@ -1,4 +1,4 @@
-"""Tests for S2: the 49 re-embed, the 40-paraphrase screen and the reranker.
+"""Tests for S2: the 51 active hash-only re-embed, the 40-paraphrase screen and the reranker.
 
 The real-model tests skip when the cached model is absent; they never download.
 The snapshot read is the same read-only path as S0/S1. No test writes the store.
@@ -71,7 +71,7 @@ def test_paraphrase_set_is_40_old_only_and_has_no_shared_content(live_snapshot) 
     assert report["ok"], report["errors"][:10]
     assert report["count"] == 40
     assert report["labels"]["count"] == 40
-    assert report["screen"]["old_only_count"] == 49
+    assert report["screen"]["old_only_count"] == 51
     assert report["screen"]["distinct_targets"] == 40
     assert len(set(report["screen"]["targets"])) == 40
     assert report["screen"]["ok"] is True
@@ -79,7 +79,7 @@ def test_paraphrase_set_is_40_old_only_and_has_no_shared_content(live_snapshot) 
 
 
 @pytest.fixture(scope="module")
-def bge_222(config: EvalConfig, live_snapshot):
+def bge_224(config: EvalConfig, live_snapshot):
     from bubba.evaluation.memory_s1 import BgeEmbedder
 
     embedder = BgeEmbedder(CACHE, threads=2)
@@ -87,16 +87,16 @@ def bge_222(config: EvalConfig, live_snapshot):
     return embedder, index, count, ids
 
 
-def test_bge_all_covers_222_records_and_closes_sem_038(
-    config: EvalConfig, live_snapshot, bge_222
+def test_bge_all_covers_224_records_and_closes_sem_038(
+    config: EvalConfig, live_snapshot, bge_224
 ) -> None:
     old = old_only_ids(live_snapshot)
-    assert len(old) == 49
+    assert len(old) == 51
     availability = text_availability(live_snapshot)
-    assert availability == {"old_only": 49, "with_text": 49, "without_text": 0}
-    embedder, index, count, ids = bge_222
-    assert count == 222
-    assert len(index.record_ids) == 222
+    assert availability == {"old_only": 51, "with_text": 51, "without_text": 0}
+    embedder, index, count, ids = bge_224
+    assert count == 224
+    assert len(index.record_ids) == 224
     assert set(old) <= set(ids)
     retriever, _ = build_retriever(config, live_snapshot, embedder=embedder, vector_index=index)
     question = next(
@@ -112,23 +112,23 @@ def test_bge_all_covers_222_records_and_closes_sem_038(
     assert "rec_f7166163eaecae36" in row["ranked"][:20]
 
 
-def test_paraphrase_split_is_pinned_on_the_real_222_index(
-    config: EvalConfig, live_snapshot, bge_222
+def test_paraphrase_split_is_pinned_on_the_real_224_index(
+    config: EvalConfig, live_snapshot, bge_224
 ) -> None:
-    embedder, index, count, ids = bge_222
-    assert count == 222
+    embedder, index, count, ids = bge_224
+    assert count == 224
     retriever, _ = build_retriever(config, live_snapshot, embedder=embedder, vector_index=index)
     questions = load_question_file(PARAPHRASE_QUESTIONS, minimum=1, maximum=80)
     arm = run_questions(questions, retriever, live_snapshot, fusion="safe")
     assert arm["records"]["questions"] == 40
     assert arm["recall_at_5"] == 0.275
-    assert arm["recall_at_20"] == 0.35
-    assert arm["mrr_at_20"] == 0.2363
+    assert arm["recall_at_20"] == 0.375
+    assert arm["mrr_at_20"] == 0.2386
     channels = arm["channels"]
     assert channels["lexical_only_recall_at_20"] == 0.15
     assert channels["vector_only_recall_at_20"] == 0.775
-    assert channels["vector_only_mrr_at_20"] == 0.3343
-    assert round(channels["vector_only_recall_at_20"] - arm["recall_at_20"], 4) == 0.425
+    assert channels["vector_only_mrr_at_20"] == 0.3326
+    assert round(channels["vector_only_recall_at_20"] - arm["recall_at_20"], 4) == 0.4
     keyword = keyword_only_survival(arm)
     assert keyword["ok"] is True
     assert keyword["lost"] == 0
@@ -137,11 +137,11 @@ def test_paraphrase_split_is_pinned_on_the_real_222_index(
     assert lexical["ids"] == ["P2-023", "P2-025", "P2-028"]
 
 
-def test_conditional_split_is_pinned_on_the_real_222_index(
-    config: EvalConfig, live_snapshot, bge_222
+def test_conditional_split_is_pinned_on_the_real_224_index(
+    config: EvalConfig, live_snapshot, bge_224
 ) -> None:
-    embedder, index, count, ids = bge_222
-    assert count == 222
+    embedder, index, count, ids = bge_224
+    assert count == 224
     retriever, _ = build_retriever(config, live_snapshot, embedder=embedder, vector_index=index)
     store = [q for q in load_questions(DEFAULT_QUESTIONS) if not q.state_key]
     paraphrase = load_question_file(PARAPHRASE_QUESTIONS, minimum=1, maximum=80)
@@ -155,10 +155,10 @@ def test_conditional_split_is_pinned_on_the_real_222_index(
     assert min(item["coverage"] for item in para_conf) == 0.0
     assert store_cond["recall_at_5"] == 0.9929
     assert store_cond["recall_at_20"] == 1.0
-    assert store_cond["mrr_at_20"] == 0.8853
+    assert store_cond["mrr_at_20"] == 0.8889
     assert para_cond["recall_at_5"] == 0.375
     assert para_cond["recall_at_20"] == 0.7
-    assert para_cond["mrr_at_20"] == 0.314
+    assert para_cond["mrr_at_20"] == 0.3123
     assert keyword_only_survival(store_cond)["ok"] is True
     assert keyword_only_survival(para_cond)["ok"] is False
     for row in store_cond["questions"] + para_cond["questions"]:
@@ -282,20 +282,20 @@ def test_evaluator_returns_separate_store_and_paraphrase_arms(config: EvalConfig
     )
     assert result["question_sets"]["store_word"]["count"] == 4
     assert result["question_sets"]["paraphrase"]["count"] == 2
-    for name in ("safe_hash", "safe_bge_173", "safe_bge_222", "safe_bge_222_rerank"):
+    for name in ("safe_hash", "safe_bge_173", "safe_bge_224", "safe_bge_224_rerank"):
         assert result["store_word"][name]["records"]["questions"] == 4
-    for name in ("safe_hash", "safe_bge_222", "safe_bge_222_rerank"):
+    for name in ("safe_hash", "safe_bge_224", "safe_bge_224_rerank"):
         assert result["paraphrase"][name]["records"]["questions"] == 2
-    for arm in (result["store_word"]["safe_hash"], result["store_word"]["safe_bge_222"]):
+    for arm in (result["store_word"]["safe_hash"], result["store_word"]["safe_bge_224"]):
         assert "lexical_only_mrr_at_20" in arm["channels"]
         assert "vector_only_mrr_at_20" in arm["channels"]
         assert "vector_only_strict_all_at_20" in arm["channels"]
     assert result["embedder"]["env"]["FASTEMBED_CACHE_PATH"] == "E:/fake/bge"
     assert result["reranker"]["env"]["FASTEMBED_CACHE_PATH"] == "E:/fake/rerank"
     reembed = result["store_word"]["reembed"]
-    assert reembed["old_only"] == 49
-    assert reembed["old_only_reembedded"] == 49
-    assert reembed["indexed"] == 222
+    assert reembed["old_only"] == 51
+    assert reembed["old_only_reembedded"] == 51
+    assert reembed["indexed"] == 224
     assert result["store_word"]["s1_check"] is None
     assert result["store_word"]["legacy_check"] is None
     assert result["decision"]["reason"]

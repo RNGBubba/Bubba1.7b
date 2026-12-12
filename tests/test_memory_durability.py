@@ -136,7 +136,10 @@ def test_a_nested_transaction_is_a_savepoint(tmp_path: Path) -> None:
                     fabric.observe("Inner record is rolled back.", kind="semantic")
                     raise RuntimeError("inner failure")
 
-        texts = [record["content"] for record in fabric.records.list_records(limit=20)]
+        texts = [
+            record["content"]
+            for record in fabric.records.list_records(limit=20, project_id="default")
+        ]
         assert any("Outer record" in text for text in texts)
         assert not any("Inner record" in text for text in texts)
     finally:

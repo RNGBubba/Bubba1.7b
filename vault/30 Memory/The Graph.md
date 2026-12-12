@@ -34,7 +34,7 @@ The graph is built from facts only: typed nodes, typed edges and a closed list o
 - An expired edge is kept and shown faded; it is not deleted.
 - A typed lookup never crosses types: a node named "Bubba" of type `model` is a different node from one of type `person`.
 - A node identity includes the project: `UNIQUE(project_id, name_key, type)`. The same name and type in two projects are two nodes.
-- A graph walk from project A reads A plus `shared`; it never reaches a B node or a B edge. `graph.node(id)` and `graph.edges()` stay low-level admin calls; the reader always passes the project.
+- A graph walk from project A reads A plus `shared`; it never reaches a B node or a B edge. Low-level `graph.node`, `graph.nodes`, `graph.edges`, `graph.edges_page`, `graph.edges_all`, `graph.neighbors`, `graph.traverse`, `graph.degree` and `graph.top_nodes` require `project_id` or an explicit `all_projects=True`; an omitted project raises. The reader always passes the project.
 
 ## What is not built
 

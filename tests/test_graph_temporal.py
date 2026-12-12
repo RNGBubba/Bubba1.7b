@@ -246,5 +246,5 @@ def test_gk18_traverse_does_not_fetch_nodes_one_by_one(tmp_path: Path, monkeypat
         raise AssertionError("traverse must not call node() per id")
 
     monkeypatch.setattr(GraphStore, "node", boom)
-    result = graph.traverse([alpha], max_hops=1)
+    result = graph.traverse([alpha], max_hops=1, all_projects=True)
     assert {node["id"] for node in result["nodes"]} == {alpha, beta}

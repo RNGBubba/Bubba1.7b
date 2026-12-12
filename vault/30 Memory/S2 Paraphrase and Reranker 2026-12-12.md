@@ -6,11 +6,15 @@ updated: 2026-12-12
 path: data/eval/memory
 ---
 
+> **Current pin (2026-12-12):** the S2 benchmark now pins to `E:/BubbaAIv2/store/memory.sqlite3`, schema **4**, **228 total rows / 224 active** (three superseded, one tombstone), **227 BGE rows** and one procedure. The active records without the current **`hashing-1024-v3`** vector are **51**; this is the old-only benchmark set, not a BGE-coverage claim. The in-memory BGE index covers all **224** active records. The pin snapshot is `d39974472541a703f038b9942fcbc76636d236d5de88a97e3eb06e948a735bdf`. The old-only query now filters `status IN ('active','disputed')`, so it no longer counts three superseded S8 correction rows. The 222/49 figures below are the historical S2/S4 measurements, not the current pin. Repinned and rerun **8 passed in 60.68 s** on 2026-12-12; no retrieval assertion was loosened.
+
 > **S4 current state (2026-12-12):** the working 222-record BGE store moved to `E:/BubbaAIv2/store/`; BGE is the live embedder. The live rule is **vector-first**, not conditional: store R@20 tied at 100%, paraphrase R@20 rose from 70% to 77.5%. The hash path still has the 49 old rows without an active vector. Expansion is rejected; the reranker is out for good. See [[S4 Live Writable Store 2026-12-12]] and [[S3 Conditional Fusion, Live 49 and Expansion 2026-12-12]].
 
 S2 did four jobs on the same store snapshot. It re-embedded all 49 old records with the real BGE model on a copy, and the one S1 failure closed **1→0**. It wrote 40 no-shared-word paraphrase questions and measured the channels separately. It measured a cross-encoder over the fused top 20 and **rejected it**: it is about 1 s per query at batch 1 (about 2 s at the first batch-20 setting) and it lowers paraphrase recall@5 and MRR. It fixed `--validate` to open one snapshot.
 
 The important result is not the reranker. On the 40 paraphrases, the BGE vector channel alone finds **31/40 at 20 (77.5%)**, but the keyword-first fused path finds **14/40 (35%)**. The rule protects 625 lexical-only slots across the 40 questions and pushes out 17 of the 31 vector hits. The store-word set does not show this because its questions use the store's own words: there lexical search is 99.29% at 20 and the fusion is harmless. The two sets are reported separately and are never averaged.
+
+**Current repin, 2026-12-12:** on the 224-record BGE index, the paraphrase fused BGE arm is **R@5 27.5%, R@20 37.5%, MRR 0.2386**, and the vector channel is **77.5% @20 / 0.3326 MRR**. The keyword-only rule still loses 0; the broader lexical-hit rule still loses the same 3 dual hits. The conditional arm is **99.29/100/0.8889 store** and **37.5/70/0.3123 paraphrase**. The earlier 222/49 values are historical.
 
 ## The run
 
@@ -135,7 +139,7 @@ The Review agent read the pass before the Doc Audit:
 ## Tests
 
 - `tests/test_memory_eval.py` + `tests/test_memory_fusion.py`: **23 passed** after S3 (15 S0/eval, 5 fusion, 2 conditional, 1 MRR); 19 at the S2 close; 1.28 s, S0 venv.
-- `tests/test_memory_s2.py`: **8 passed** after S3 (7 at the S2 close; S3 added the conditional split); 59.00 s, S1 venv. It builds the real 222-record index, pins the 40-question split and loads the real reranker. **Current state: 5 failed / 3 passed** against the 228-row live store; the 222 pin is stale, not a project-isolation failure.
+- `tests/test_memory_s2.py`: **8 passed in 60.68 s** on 2026-12-12 after the current repin, S1 venv. It builds the real **224-record active** index from the 228-row live store, pins the 40-question split and loads the real reranker. The pin is dated above; the next store change repins it once.
 - `tests/test_memory_s1.py`: **4 passed** in 43.22 s, S1 venv.
 - The S2-close mixed session was **30 passed** in 103.71 s (19 eval/fusion + 4 S1 + 7 S2). With S3 the pieces are 23 + 4 + 8 = 35; the mixed session was not rerun.
 - At S2 close the scoped memory suite (6 files, no S1/S2/S3/rows) was **71 passed** in 38.98 s. S4 later made it **80 passed** (7 files); this S2 line is historical.

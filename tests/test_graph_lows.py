@@ -38,7 +38,7 @@ def test_ml15_edges_page_reports_the_cut(tmp_path: Path) -> None:
     try:
         _chain(graph, 5)
 
-        page = graph.edges_page(limit=2)
+        page = graph.edges_page(limit=2, all_projects=True)
         assert len(page["edges"]) == 2
         assert page["truncated"] is True
         assert page["total"] == 5
@@ -51,8 +51,8 @@ def test_ml15_edges_all_returns_every_edge(tmp_path: Path) -> None:
     connection, graph = _store(tmp_path)
     try:
         _chain(graph, 5)
-        assert len(graph.edges_all()) == 5
-        assert len(graph.edges(limit=2)) == 2
+        assert len(graph.edges_all(all_projects=True)) == 5
+        assert len(graph.edges(limit=2, all_projects=True)) == 2
     finally:
         connection.close()
 
@@ -63,7 +63,7 @@ def test_ml15_edges_logs_a_warning_when_it_cuts(tmp_path: Path, monkeypatch) -> 
     monkeypatch.setattr(graph_module.LOG, "warning", lambda message, *a: warnings.append(message))
     try:
         _chain(graph, 3)
-        graph.edges(limit=1)
+        graph.edges(limit=1, all_projects=True)
         assert len(warnings) == 1
         assert "truncated" in warnings[0]
     finally:

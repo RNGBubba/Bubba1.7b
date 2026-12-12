@@ -15,7 +15,12 @@ from typing import Any
 
 from ...minhash import MinHash
 from ...util import json_dumps, new_id, normalize_text, now_iso, sha256_text
-from .config import DEFAULT_PROJECT, clean_project_id, visible_projects
+from .config import (
+    DEFAULT_PROJECT,
+    clean_project_id,
+    require_project_scope,
+    visible_projects,
+)
 
 KINDS = ("working", "episodic", "semantic", "procedural", "associative", "raw")
 STATUSES = ("active", "superseded", "disputed", "tombstoned")
@@ -139,11 +144,25 @@ class RecordStore:
             self.add_source(record_id, raw_id)
         return record_id
 
-    def get(self, record_id: str, project_id: str | None = None) -> dict[str, Any] | None:
-        if project_id is None:
+    def get(
+        self,
+        record_id: str,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
+    ) -> dict[str, Any] | None:
+        """Read one record in the default project, or a named scope.
+
+        A plain ``get(id)`` is safe: it reads the default project and shared.
+        A whole-store read by id must say ``all_projects=True``.
+        """
+
+        if all_projects:
+            if project_id is not None:
+                raise ValueError("pass project_id or all_projects, not both")
             row = self.con.execute("SELECT * FROM memory_record WHERE id = ?", (record_id,)).fetchone()
         else:
-            first, second = visible_projects(project_id)
+            first, second = visible_projects(project_id or DEFAULT_PROJECT)
             row = self.con.execute(
                 "SELECT * FROM memory_record WHERE id = ? AND project_id IN (?, ?)",
                 (record_id, first, second),
@@ -157,20 +176,26 @@ class RecordStore:
         return record
 
     def get_many(
-        self, record_ids: Iterable[str], project_id: str | None = None
+        self,
+        record_ids: Iterable[str],
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
     ) -> dict[str, dict[str, Any]]:
         """Fetch many records in two queries instead of three per record (ML-26)."""
 
         ids = [str(record_id) for record_id in record_ids]
         if not ids:
             return {}
+        if all_projects and project_id is not None:
+            raise ValueError("pass project_id or all_projects, not both")
         placeholders = ",".join("?" for _ in ids)
-        if project_id is None:
+        if all_projects:
             rows = self.con.execute(
                 f"SELECT * FROM memory_record WHERE id IN ({placeholders})", ids
             ).fetchall()
         else:
-            first, second = visible_projects(project_id)
+            first, second = visible_projects(project_id or DEFAULT_PROJECT)
             rows = self.con.execute(
                 f"SELECT * FROM memory_record WHERE id IN ({placeholders}) "
                 "AND project_id IN (?, ?)",
@@ -196,8 +221,18 @@ class RecordStore:
                 target["sources"].append(dict(row))
         return records
 
-    def require(self, record_id: str, project_id: str | None = None) -> dict[str, Any]:
-        record = self.get(record_id, project_id=project_id)
+    def require(
+        self,
+        record_id: str,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
+    ) -> dict[str, Any]:
+        record = self.get(
+            record_id,
+            project_id=project_id,
+            all_projects=all_projects,
+        )
         if record is None:
             raise KeyError(f"no memory record {record_id!r}")
         return record
@@ -210,7 +245,15 @@ class RecordStore:
         limit: int | None = 1000,
         session_id: str | None = None,
         project_id: str | None = None,
+        all_projects: bool = False,
     ) -> list[dict[str, Any]]:
+        """List records in one project plus shared, or the whole store by name.
+
+        A caller must pass ``project_id`` or ``all_projects=True``. An omitted
+        project is not a shortcut to every project.
+        """
+
+        scope = require_project_scope(project_id, all_projects)
         statuses = tuple(statuses)
         if not statuses:
             raise ValueError("statuses must not be empty")
@@ -223,8 +266,8 @@ class RecordStore:
         if session_id is not None:
             clauses.append("session_id = ?")
             parameters.append(session_id)
-        if project_id is not None:
-            first, second = visible_projects(project_id)
+        if scope is not None:
+            first, second = visible_projects(scope)
             clauses.append("project_id IN (?, ?)")
             parameters.extend((first, second))
         sql = (
@@ -311,7 +354,7 @@ class RecordStore:
         reason: str = "edit",
         actor: str = "system",
     ) -> int:
-        current = self.require(record_id)
+        current = self.require(record_id, all_projects=True)
         if current["kind"] == "raw":
             raise ValueError("raw records are immutable; append a new raw record instead")
         if current["tombstoned"]:
@@ -395,8 +438,8 @@ class RecordStore:
     def supersede(self, old_id: str, new_id: str, reason: str = "superseded") -> None:
         if old_id == new_id:
             raise ValueError("a record cannot supersede itself")
-        old = self.require(old_id)
-        new = self.require(new_id)
+        old = self.require(old_id, all_projects=True)
+        new = self.require(new_id, all_projects=True)
         revision = int(old["revision"]) + 1
         self.con.execute(
             "UPDATE memory_record SET status = 'superseded', updated_at = ?, "
@@ -435,7 +478,7 @@ class RecordStore:
         )
 
     def tombstone(self, record_id: str, reason: str = "forget") -> None:
-        record = self.require(record_id)
+        record = self.require(record_id, all_projects=True)
         timestamp = now_iso()
         self.con.execute("DELETE FROM doc WHERE record_id = ?", (record_id,))
         self.con.execute("DELETE FROM record_signature WHERE record_id = ?", (record_id,))
@@ -497,15 +540,22 @@ class RecordStore:
             ),
         )
 
-    def signatures(self, project_id: str | None = None) -> list[dict[str, Any]]:
-        if project_id is None:
+    def signatures(
+        self,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
+    ) -> list[dict[str, Any]]:
+        if all_projects:
+            if project_id is not None:
+                raise ValueError("pass project_id or all_projects, not both")
             rows = self.con.execute(
                 "SELECT s.record_id, s.signature, s.bands, r.kind, r.content, r.confidence, "
                 "r.project_id FROM record_signature s JOIN memory_record r ON r.id = s.record_id "
                 "WHERE r.tombstoned = 0 AND r.status IN ('active','disputed')"
             ).fetchall()
         else:
-            project = clean_project_id(project_id)
+            project = clean_project_id(project_id or DEFAULT_PROJECT)
             rows = self.con.execute(
                 "SELECT s.record_id, s.signature, s.bands, r.kind, r.content, r.confidence, "
                 "r.project_id FROM record_signature s JOIN memory_record r ON r.id = s.record_id "
@@ -635,14 +685,20 @@ class RecordStore:
         return procedure
 
     def procedure(
-        self, procedure_id: str, project_id: str | None = None
+        self,
+        procedure_id: str,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
     ) -> dict[str, Any] | None:
-        if project_id is None:
+        if all_projects:
+            if project_id is not None:
+                raise ValueError("pass project_id or all_projects, not both")
             row = self.con.execute(
                 "SELECT * FROM procedure WHERE id = ?", (str(procedure_id),)
             ).fetchone()
         else:
-            first, second = visible_projects(project_id)
+            first, second = visible_projects(project_id or DEFAULT_PROJECT)
             row = self.con.execute(
                 "SELECT * FROM procedure WHERE id = ? AND project_id IN (?, ?)",
                 (str(procedure_id), first, second),
@@ -765,7 +821,7 @@ class RecordStore:
         )
 
     def mark_procedure_stale(self, procedure_id: str, reason: str) -> dict[str, Any]:
-        procedure = self.procedure(procedure_id)
+        procedure = self.procedure(procedure_id, all_projects=True)
         if procedure is None:
             raise KeyError(f"no procedure {procedure_id!r}")
         self.con.execute(
@@ -775,7 +831,7 @@ class RecordStore:
         self._set_record_superseded(
             procedure.get("record_id"), stale=True, reason=str(reason)
         )
-        return self.procedure(procedure_id) or procedure
+        return self.procedure(procedure_id, all_projects=True) or procedure
 
     def supersede_procedure(
         self,
@@ -785,7 +841,7 @@ class RecordStore:
         stale: bool,
         reason: str,
     ) -> None:
-        old = self.procedure(old_id)
+        old = self.procedure(old_id, all_projects=True)
         if old is None:
             raise KeyError(f"no procedure {old_id!r}")
         self.con.execute(
@@ -802,13 +858,20 @@ class RecordStore:
         )
         self._set_record_superseded(old.get("record_id"), stale=stale, reason=reason)
 
-    def procedures(self, project_id: str | None = None) -> list[dict[str, Any]]:
-        if project_id is None:
+    def procedures(
+        self,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
+    ) -> list[dict[str, Any]]:
+        if all_projects:
+            if project_id is not None:
+                raise ValueError("pass project_id or all_projects, not both")
             rows = self.con.execute(
                 "SELECT * FROM procedure ORDER BY name, version DESC"
             ).fetchall()
         else:
-            first, second = visible_projects(project_id)
+            first, second = visible_projects(project_id or DEFAULT_PROJECT)
             rows = self.con.execute(
                 "SELECT * FROM procedure WHERE project_id IN (?, ?) "
                 "ORDER BY name, version DESC",
@@ -817,15 +880,20 @@ class RecordStore:
         return [self._decode_procedure(row) for row in rows]
 
     def current_procedures(
-        self, project_id: str | None = None
+        self,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
     ) -> list[dict[str, Any]]:
-        if project_id is None:
+        if all_projects:
+            if project_id is not None:
+                raise ValueError("pass project_id or all_projects, not both")
             rows = self.con.execute(
                 "SELECT * FROM procedure WHERE stale = 0 AND superseded_by IS NULL "
                 "ORDER BY confidence DESC, updated_at DESC"
             ).fetchall()
         else:
-            first, second = visible_projects(project_id)
+            first, second = visible_projects(project_id or DEFAULT_PROJECT)
             rows = self.con.execute(
                 "SELECT * FROM procedure WHERE stale = 0 AND superseded_by IS NULL "
                 "AND project_id IN (?, ?) ORDER BY confidence DESC, updated_at DESC",
@@ -898,5 +966,5 @@ class RecordStore:
             "by_kind": by_kind,
             "disputed": int(disputed),
             "sessions": int(sessions),
-            "procedures": len(self.procedures()),
+            "procedures": len(self.procedures(all_projects=True)),
         }

@@ -138,9 +138,19 @@ def test_graph_aliases_temporal_validity_and_bounds(fabric: MemoryFabric) -> Non
         valid_to="2021-01-01",
         source_record=record["record_id"],
     )
-    assert len(fabric.graph.traverse([alice], as_of="2020-06-01")["edges"]) == 1
-    assert len(fabric.graph.traverse([alice], as_of="2022-01-01")["edges"]) == 0
-    bounded = fabric.graph.traverse([alice], max_hops=0, max_nodes=1, max_edges=0)
+    assert len(
+        fabric.graph.traverse(
+            [alice], as_of="2020-06-01", all_projects=True
+        )["edges"]
+    ) == 1
+    assert len(
+        fabric.graph.traverse(
+            [alice], as_of="2022-01-01", all_projects=True
+        )["edges"]
+    ) == 0
+    bounded = fabric.graph.traverse(
+        [alice], max_hops=0, max_nodes=1, max_edges=0, all_projects=True
+    )
     assert len(bounded["nodes"]) == 1
     assert bounded["edges"] == []
     assert fabric.graph.stats() == {"nodes": 2, "edges": 1}

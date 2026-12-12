@@ -150,7 +150,7 @@ def graph_store_to_data(
     max_edges: int = 800,
 ) -> GraphData:
     """Export a real ``GraphStore`` subgraph without importing the GNN there."""
-    nodes = graph.nodes(limit=max_nodes)
+    nodes = graph.nodes(limit=max_nodes, all_projects=True)
     node_ids = [node["id"] for node in nodes]
     index = {node_id: position for position, node_id in enumerate(node_ids)}
     types = sorted({str(node["type"]) for node in nodes}) or ["unknown"]
@@ -159,7 +159,7 @@ def graph_store_to_data(
     edges = []
     relation_names: set[str] = set()
     relation_rows: list[str] = []
-    for edge in graph.edges(limit=max_edges):
+    for edge in graph.edges(limit=max_edges, all_projects=True):
         src = index.get(edge["src"])
         dst = index.get(edge["dst"])
         if src is None or dst is None or src == dst:

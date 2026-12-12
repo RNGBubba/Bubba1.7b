@@ -24,7 +24,7 @@ class IntegrityService:
     # -- individual checks --------------------------------------------------
 
     def provenance(self, limit: int | None = None) -> dict[str, Any]:
-        rows = self.fabric.records.list_records(limit=limit)
+        rows = self.fabric.records.list_records(limit=limit, all_projects=True)
         missing = [
             {"record_id": record["id"], "kind": record["kind"]}
             for record in rows
@@ -76,7 +76,7 @@ class IntegrityService:
         }
 
     def deletion_audit(self, record_id: str) -> dict[str, Any]:
-        record = self.fabric.records.get(record_id)
+        record = self.fabric.records.get(record_id, all_projects=True)
         if record is None:
             raise KeyError(f"no record {record_id!r}")
         doc_present = self.fabric.lexical.contains(record_id)

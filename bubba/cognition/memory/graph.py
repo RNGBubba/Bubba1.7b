@@ -20,7 +20,12 @@ from typing import Any
 
 from ...log import get_logger
 from ...util import new_id, now_iso
-from .config import DEFAULT_PROJECT, clean_project_id, visible_projects
+from .config import (
+    DEFAULT_PROJECT,
+    clean_project_id,
+    require_project_scope,
+    visible_projects,
+)
 from .normalize import normalize_name, normalize_relation
 from .retrieval import EvidenceItem
 
@@ -142,7 +147,7 @@ class GraphStore:
     def add_alias(
         self, node_id: str, alias: str, *, project_id: str | None = None
     ) -> None:
-        node = self.node(node_id)
+        node = self.node(node_id, all_projects=True)
         if node is None:
             raise KeyError(f"no node {node_id!r}")
         project = clean_project_id(project_id or node.get("project_id"))
@@ -175,7 +180,7 @@ class GraphStore:
         )
 
     def _drop_alias_from_json(self, node_id: str, key: str) -> None:
-        node = self.node(node_id)
+        node = self.node(node_id, all_projects=True)
         if node is None:
             return
         kept = [alias for alias in node["aliases"] if normalize_name(alias) != key]
@@ -218,8 +223,8 @@ class GraphStore:
 
         if source_id == target_id:
             raise ValueError("cannot merge a node into itself")
-        source = self.node(source_id)
-        target = self.node(target_id)
+        source = self.node(source_id, all_projects=True)
+        target = self.node(target_id, all_projects=True)
         if source is None or target is None:
             raise KeyError("both nodes must exist")
         if source.get("project_id") != target.get("project_id"):
@@ -276,14 +281,21 @@ class GraphStore:
         return {"edges_moved": moved, "aliases_moved": len(alias_rows)}
 
     def node(
-        self, node_id: str, project_id: str | None = None
+        self,
+        node_id: str,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
     ) -> dict[str, Any] | None:
-        if project_id is None:
+        """Read one node in one project, or the whole store by explicit name."""
+
+        scope = require_project_scope(project_id, all_projects)
+        if scope is None:
             row = self.con.execute(
                 "SELECT * FROM graph_node WHERE id = ?", (node_id,)
             ).fetchone()
         else:
-            first, second = visible_projects(project_id)
+            first, second = visible_projects(scope)
             row = self.con.execute(
                 "SELECT * FROM graph_node WHERE id = ? AND project_id IN (?, ?)",
                 (node_id, first, second),
@@ -373,14 +385,19 @@ class GraphStore:
         return alias["id"] if alias is not None else None
 
     def nodes(
-        self, limit: int = 500, project_id: str | None = None
+        self,
+        limit: int = 500,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
     ) -> list[dict[str, Any]]:
-        if project_id is None:
+        scope = require_project_scope(project_id, all_projects)
+        if scope is None:
             rows = self.con.execute(
                 "SELECT * FROM graph_node ORDER BY updated_at DESC LIMIT ?", (limit,)
             ).fetchall()
         else:
-            first, second = visible_projects(project_id)
+            first, second = visible_projects(scope)
             rows = self.con.execute(
                 "SELECT * FROM graph_node WHERE project_id IN (?, ?) "
                 "ORDER BY updated_at DESC LIMIT ?",
@@ -410,8 +427,8 @@ class GraphStore:
         status: str = "asserted",
         project_id: str = DEFAULT_PROJECT,
     ) -> str:
-        src_node = self.node(src)
-        dst_node = self.node(dst)
+        src_node = self.node(src, all_projects=True)
+        dst_node = self.node(dst, all_projects=True)
         if src_node is None or dst_node is None:
             raise KeyError("both edge endpoints must exist")
         if src_node.get("project_id") != dst_node.get("project_id"):
@@ -548,17 +565,18 @@ class GraphStore:
         return sources
 
     def _edge_where(
-        self, as_of: str | None, project_id: str | None = None
+        self, as_of: str | None, project_id: str | None, all_projects: bool
     ) -> tuple[str, list[Any]]:
         # Filter on validity and project in SQL, before LIMIT (GK-09).
+        scope = require_project_scope(project_id, all_projects)
         clauses: list[str] = []
         parameters: list[Any] = []
         if as_of is not None:
             clauses.append("(valid_from IS NULL OR valid_from <= ?)")
             clauses.append("(valid_to IS NULL OR valid_to >= ?)")
             parameters.extend((as_of, as_of))
-        if project_id is not None:
-            first, second = visible_projects(project_id)
+        if scope is not None:
+            first, second = visible_projects(scope)
             clauses.append("project_id IN (?, ?)")
             parameters.extend((first, second))
         return (" WHERE " + " AND ".join(clauses) if clauses else ""), parameters
@@ -573,14 +591,16 @@ class GraphStore:
         self,
         as_of: str | None = None,
         limit: int = 2000,
+        *,
         project_id: str | None = None,
+        all_projects: bool = False,
     ) -> dict[str, Any]:
         """Edges plus an explicit ``truncated`` flag (ML-15)."""
 
         limit = int(limit)
         if limit < 1:
             raise ValueError("limit must be at least 1")
-        where, parameters = self._edge_where(as_of, project_id)
+        where, parameters = self._edge_where(as_of, project_id, all_projects)
         total = int(
             self.con.execute(f"SELECT COUNT(*) AS n FROM graph_edge{where}", parameters).fetchone()[
                 "n"
@@ -602,11 +622,18 @@ class GraphStore:
         self,
         as_of: str | None = None,
         limit: int = 2000,
+        *,
         project_id: str | None = None,
+        all_projects: bool = False,
     ) -> list[dict[str, Any]]:
         """The newest ``limit`` edges. A cut is logged, never silent (ML-15)."""
 
-        page = self.edges_page(as_of, limit, project_id=project_id)
+        page = self.edges_page(
+            as_of,
+            limit,
+            project_id=project_id,
+            all_projects=all_projects,
+        )
         if page["truncated"]:
             LOG.warning(
                 "graph edges truncated at %d of %d; use edges_all() for the full set",
@@ -616,25 +643,37 @@ class GraphStore:
         return page["edges"]
 
     def edges_all(
-        self, as_of: str | None = None, project_id: str | None = None
+        self,
+        as_of: str | None = None,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
     ) -> list[dict[str, Any]]:
         """Every edge, for the canvas and the full associative view (ML-15)."""
 
-        where, parameters = self._edge_where(as_of, project_id)
+        where, parameters = self._edge_where(as_of, project_id, all_projects)
         total = int(
             self.con.execute(f"SELECT COUNT(*) AS n FROM graph_edge{where}", parameters).fetchone()[
                 "n"
             ]
         )
-        return self.edges_page(as_of, limit=max(1, total), project_id=project_id)["edges"]
+        return self.edges_page(
+            as_of,
+            limit=max(1, total),
+            project_id=project_id,
+            all_projects=all_projects,
+        )["edges"]
 
     def neighbors(
         self,
         node_id: str,
         relation: str | None = None,
         as_of: str | None = None,
+        *,
         project_id: str | None = None,
+        all_projects: bool = False,
     ) -> list[dict[str, Any]]:
+        scope = require_project_scope(project_id, all_projects)
         parameters: list[Any] = [node_id, node_id]
         # A resolved contradiction must stop asserting the losing side (GK-02).
         sql = (
@@ -644,8 +683,8 @@ class GraphStore:
         if relation:
             sql += " AND relation = ?"
             parameters.append(relation)
-        if project_id is not None:
-            first, second = visible_projects(project_id)
+        if scope is not None:
+            first, second = visible_projects(scope)
             sql += " AND project_id IN (?, ?)"
             parameters.extend((first, second))
         rows = self.con.execute(sql, parameters).fetchall()
@@ -657,14 +696,21 @@ class GraphStore:
                 result.append(edge)
         return result
 
-    def degree(self, node_id: str, project_id: str | None = None) -> int:
-        if project_id is None:
+    def degree(
+        self,
+        node_id: str,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
+    ) -> int:
+        scope = require_project_scope(project_id, all_projects)
+        if scope is None:
             row = self.con.execute(
                 "SELECT COUNT(*) AS n FROM graph_edge WHERE src = ? OR dst = ?",
                 (node_id, node_id),
             ).fetchone()
         else:
-            first, second = visible_projects(project_id)
+            first, second = visible_projects(scope)
             row = self.con.execute(
                 "SELECT COUNT(*) AS n FROM graph_edge WHERE (src = ? OR dst = ?) "
                 "AND project_id IN (?, ?)",
@@ -679,12 +725,15 @@ class GraphStore:
         max_nodes: int = 200,
         max_edges: int = 400,
         as_of: str | None = None,
+        *,
         project_id: str | None = None,
+        all_projects: bool = False,
     ) -> dict[str, list[dict[str, Any]]]:
+        scope = require_project_scope(project_id, all_projects)
         if max_hops < 0:
             raise ValueError("max_hops must be >= 0")
         seed_list = list(dict.fromkeys(seed_ids))
-        existing = self._existing_ids(seed_list, project_id=project_id)
+        existing = self._existing_ids(seed_list, project_id=scope)
         seeds = [seed for seed in seed_list if seed in existing]
         visited: list[str] = []
         seen: set[str] = set()
@@ -699,7 +748,12 @@ class GraphStore:
             visited.append(node_id)
             if depth >= max_hops:
                 continue
-            for edge in self.neighbors(node_id, as_of=as_of, project_id=project_id):
+            for edge in self.neighbors(
+                node_id,
+                as_of=as_of,
+                project_id=scope,
+                all_projects=scope is None,
+            ):
                 if len(collected_edges) >= max_edges:
                     break
                 if edge["id"] not in edge_seen:
@@ -709,7 +763,7 @@ class GraphStore:
                 if other not in seen and len(visited) + len(queue) < max_nodes:
                     queue.append((other, depth + 1))
         # One query for the whole neighbourhood instead of one per node (GK-18).
-        nodes = self._nodes_by_ids(visited, project_id=project_id)
+        nodes = self._nodes_by_ids(visited, project_id=scope)
         return {"nodes": nodes, "edges": collected_edges}
 
     def remove_record_mentions(self, record_id: str) -> dict[str, int]:
@@ -737,8 +791,8 @@ class GraphStore:
         removed_nodes = 0
         candidates = {row["src"] for row in edges} | {row["dst"] for row in edges}
         for node_id in candidates:
-            degree = self.degree(node_id)
-            node = self.node(node_id)
+            degree = self.degree(node_id, all_projects=True)
+            node = self.node(node_id, all_projects=True)
             if degree == 0 and node is not None and node.get("source_record") == record_id:
                 self.con.execute("DELETE FROM graph_alias WHERE node_id = ?", (node_id,))
                 self.con.execute("DELETE FROM graph_node WHERE id = ?", (node_id,))
@@ -746,16 +800,21 @@ class GraphStore:
         return {"edges": removed_edges, "nodes": removed_nodes}
 
     def top_nodes(
-        self, limit: int = 50, project_id: str | None = None
+        self,
+        limit: int = 50,
+        *,
+        project_id: str | None = None,
+        all_projects: bool = False,
     ) -> list[dict[str, Any]]:
-        if project_id is None:
+        scope = require_project_scope(project_id, all_projects)
+        if scope is None:
             rows = self.con.execute(
                 "SELECT n.*, (SELECT COUNT(*) FROM graph_edge e WHERE e.src = n.id OR e.dst = n.id) "
                 "AS degree FROM graph_node n ORDER BY degree DESC, n.confidence DESC LIMIT ?",
                 (int(limit),),
             ).fetchall()
         else:
-            first, second = visible_projects(project_id)
+            first, second = visible_projects(scope)
             rows = self.con.execute(
                 "SELECT n.*, (SELECT COUNT(*) FROM graph_edge e WHERE e.src = n.id OR e.dst = n.id) "
                 "AS degree FROM graph_node n WHERE n.project_id IN (?, ?) "

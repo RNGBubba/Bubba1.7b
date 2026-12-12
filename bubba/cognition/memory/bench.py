@@ -368,11 +368,13 @@ def run_benchmark(keep: bool = False, reports_dir: Path | None = None) -> dict[s
             checks["contradiction_resolved"] = resolved["status"] == "resolved"
             checks["contradiction_queue_empty"] = not fabric.contradictions()
 
-        graph_nodes = fabric.graph.nodes(limit=500)
+        graph_nodes = fabric.graph.nodes(limit=500, all_projects=True)
         bubba_node = fabric.graph.resolve("Bubba")
         checks["graph_entities"] = bubba_node is not None and len(graph_nodes) >= 5
         if bubba_node:
-            subgraph = fabric.graph.traverse([bubba_node], max_hops=2)
+            subgraph = fabric.graph.traverse(
+                [bubba_node], max_hops=2, all_projects=True
+            )
             names = {node["name"] for node in subgraph["nodes"]}
             details["graph_names"] = sorted(names)
             checks["graph_multihop"] = "SQLite" in names

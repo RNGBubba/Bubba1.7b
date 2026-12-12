@@ -94,7 +94,7 @@ def test_an_unchanged_file_check_adds_a_date_not_a_version(fabric: MemoryFabric)
     assert current["meta"]["check_status"] == "verified"
     assert current["meta"]["checked_at"]
     assert current["meta"]["changed_since"] is False
-    assert len(fabric.records.list_records()) == 1
+    assert len(fabric.records.list_records(project_id="default")) == 1
 
 
 def test_an_unchecked_record_keeps_a_plain_mark(fabric: MemoryFabric) -> None:
@@ -171,14 +171,14 @@ def test_a_superseded_record_cannot_start_a_second_correction(fabric: MemoryFabr
     assert fabric.records.require(first["record_id"])["status"] == "active"
     assert sum(
         1
-        for record in fabric.records.list_records()
+        for record in fabric.records.list_records(project_id="default")
         if record["status"] == "active" and not record["tombstoned"]
     ) == 1
 
 
 def test_a_failed_correction_rolls_back(fabric: MemoryFabric, monkeypatch: pytest.MonkeyPatch) -> None:
     old = _old(fabric)
-    before = len(fabric.records.list_records())
+    before = len(fabric.records.list_records(project_id="default"))
 
     def fail(*args, **kwargs):
         raise RuntimeError("write failed")
@@ -191,7 +191,7 @@ def test_a_failed_correction_rolls_back(fabric: MemoryFabric, monkeypatch: pytes
             source="README.md",
             source_kind="file",
         )
-    assert len(fabric.records.list_records()) == before
+    assert len(fabric.records.list_records(project_id="default")) == before
     assert fabric.records.require(old["id"])["status"] == "active"
 
 
@@ -228,7 +228,7 @@ def test_a_procedure_without_a_source_is_marked_unverified(fabric: MemoryFabric)
 
 def test_a_model_guess_cannot_be_the_live_correction(fabric: MemoryFabric) -> None:
     old = _old(fabric)
-    before = len(fabric.records.list_records())
+    before = len(fabric.records.list_records(project_id="default"))
     with pytest.raises(ValueError, match="file, code or tool"):
         fabric.verify_record(
             old["id"],
@@ -236,7 +236,7 @@ def test_a_model_guess_cannot_be_the_live_correction(fabric: MemoryFabric) -> No
             source="model guess",
             source_kind="model",
         )
-    assert len(fabric.records.list_records()) == before
+    assert len(fabric.records.list_records(project_id="default")) == before
     assert fabric.records.require(old["id"])["status"] == "active"
 
 
@@ -453,7 +453,7 @@ def test_a_turn_corrects_a_second_file_change(
     assert fabric.records.require(first_current["record_id"])["status"] == "superseded"
     active = [
         record
-        for record in fabric.records.list_records()
+        for record in fabric.records.list_records(project_id="default")
         if record["status"] == "active" and not record["tombstoned"]
     ]
     assert [record["id"] for record in active] == [second_current["record_id"]]

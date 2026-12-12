@@ -301,7 +301,7 @@ def _node_rows(seed_ids: list[str], graph, depth: dict[str, int], prefixes: dict
     for node_id in seed_ids:
         if not _ID.fullmatch(str(node_id)):
             continue
-        node = graph.node(node_id)
+        node = graph.node(node_id, all_projects=True)
         if node is None:
             continue
         source = node.get("source_record")
@@ -527,7 +527,13 @@ def _collect(
         seed_ids = modules["seed_nodes"](
             graph, text, [hit.record_id for hit in hits[: graphrag_mod.SEED_RECORDS]]
         )
-        walk = graph.traverse(seed_ids, max_hops=hops, max_nodes=60, max_edges=100)
+        walk = graph.traverse(
+            seed_ids,
+            max_hops=hops,
+            max_nodes=60,
+            max_edges=100,
+            all_projects=True,
+        )
         nodes = {node["id"]: node for node in walk["nodes"]}
         edges = {edge["id"]: edge for edge in walk["edges"]}
         depth = _hop_depths(seed_ids, walk["edges"], hops)

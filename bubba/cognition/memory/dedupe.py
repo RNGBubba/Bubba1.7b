@@ -85,8 +85,8 @@ class DuplicateDetector:
     ) -> dict[str, Any]:
         if keep_id == duplicate_id:
             raise ValueError("cannot merge a record with itself")
-        keep = self.records.require(keep_id)
-        duplicate = self.records.require(duplicate_id)
+        keep = self.records.require(keep_id, all_projects=True)
+        duplicate = self.records.require(duplicate_id, all_projects=True)
         if keep["tombstoned"] or duplicate["tombstoned"]:
             raise ValueError("cannot merge a tombstoned record")
         if keep["project_id"] != duplicate["project_id"]:
@@ -139,8 +139,16 @@ class DuplicateDetector:
             if group["left"] in superseded or group["right"] in superseded:
                 continue
             group_project = str(group.get("project_id") or "")
-            left = self.records.get(group["left"], project_id=group_project or None)
-            right = self.records.get(group["right"], project_id=group_project or None)
+            left = self.records.get(
+                group["left"],
+                project_id=group_project or None,
+                all_projects=group_project is None,
+            )
+            right = self.records.get(
+                group["right"],
+                project_id=group_project or None,
+                all_projects=group_project is None,
+            )
             if left is None or right is None:
                 continue
             if right["confidence"] > left["confidence"]:

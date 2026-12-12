@@ -273,7 +273,7 @@ class VaultMirror:
             extracted = _unquote_block(text[start + len(CONTENT_START) : end])
             if not extracted.strip():
                 continue
-            record = self.fabric.records.get(record_id)
+            record = self.fabric.records.get(record_id, all_projects=True)
             if record is None or record["tombstoned"]:
                 continue
             # A renamed record leaves an old note behind. Importing it would
@@ -326,7 +326,7 @@ class VaultMirror:
                     node_ids.append(node_id)
         links = []
         for node_id in node_ids[:20]:
-            node = self.fabric.graph.node(node_id)
+            node = self.fabric.graph.node(node_id, all_projects=True)
             if node is None:
                 continue
             links.append(f"[[{self._entity_stem(node)}|{_link_text(node['name'])}]]")
@@ -334,7 +334,7 @@ class VaultMirror:
 
     def _export_memories(self) -> int:
         changed = 0
-        records = self.fabric.records.list_records(limit=100_000)
+        records = self.fabric.records.list_records(limit=100_000, all_projects=True)
         for record in records:
             path = self.vault / "01-Memory" / f"{self._memory_stem(record)}.md"
             title = self._memory_title(record)
@@ -395,17 +395,17 @@ class VaultMirror:
     def _export_entities(self) -> int:
         changed = 0
         edges_by_node: dict[str, list[dict[str, Any]]] = {}
-        for edge in self.fabric.graph.edges(limit=100_000):
+        for edge in self.fabric.graph.edges(limit=100_000, all_projects=True):
             edges_by_node.setdefault(edge["src"], []).append(edge)
             edges_by_node.setdefault(edge["dst"], []).append(edge)
-        nodes = self.fabric.graph.nodes(limit=100_000)
+        nodes = self.fabric.graph.nodes(limit=100_000, all_projects=True)
         for node in nodes:
             path = self.vault / "02-Entities" / f"{self._entity_stem(node)}.md"
             relations = []
             mentions: dict[str, str] = {}
             for edge in edges_by_node.get(node["id"], [])[:60]:
                 other_id = edge["dst"] if edge["src"] == node["id"] else edge["src"]
-                other = self.fabric.graph.node(other_id)
+                other = self.fabric.graph.node(other_id, all_projects=True)
                 if other is None:
                     continue
                 other_link = f"[[{self._entity_stem(other)}|{_link_text(other['name'])}]]"
@@ -429,7 +429,7 @@ class VaultMirror:
                     "bubba_node": True,
                     "type": node["type"],
                     "confidence": round(float(node["confidence"]), 4),
-                    "degree": self.fabric.graph.degree(node["id"]),
+                    "degree": self.fabric.graph.degree(node["id"], all_projects=True),
                     "mentions": len(mentions),
                     "updated": node["updated_at"],
                 }
@@ -440,7 +440,7 @@ class VaultMirror:
                 "",
                 f"> [!abstract] {node['type'].title()} entity",
                 f"> Confidence {float(node['confidence']):.2f} · "
-                f"{self.fabric.graph.degree(node['id'])} relations",
+                f"{self.fabric.graph.degree(node['id'], all_projects=True)} relations",
             ]
             if attributes:
                 body.extend(["", "## Attributes", "", "| Attribute | Value |", "|---|---|"])
@@ -455,7 +455,7 @@ class VaultMirror:
             if mentions:
                 body.extend(["", "## Mentioned by", ""])
                 for record_id in list(mentions)[:40]:
-                    record = self.fabric.records.get(record_id)
+                    record = self.fabric.records.get(record_id, all_projects=True)
                     if record is None or record["tombstoned"]:
                         continue
                     stem = self._memory_stem(record)
@@ -474,7 +474,11 @@ class VaultMirror:
             short = session["id"].split("_")[-1][:8]
             label = session.get("label") or f"Session {short}"
             path = self.vault / "03-Sessions" / f"ses-{safe_filename(label.lower(), 40)}-{short}.md"
-            rows = self.fabric.records.list_records(limit=500, session_id=session["id"])
+            rows = self.fabric.records.list_records(
+                limit=500,
+                session_id=session["id"],
+                all_projects=True,
+            )
             front = _frontmatter(
                 {
                     "title": label,
@@ -539,7 +543,9 @@ class VaultMirror:
             body.append(f"> {row['subject']} · `{row['predicate']}` · **{row['status']}**")
             body.extend(["", "| Side | Value | Polarity | Record |", "|---|---|---|---|"])
             for assertion in assertions:
-                record = self.fabric.records.get(assertion["record_id"])
+                record = self.fabric.records.get(
+                    assertion["record_id"], all_projects=True
+                )
                 link = (
                     f"[[{self._memory_stem(record)}|{_link_text(self._memory_title(record))}]]"
                     if record is not None and not record["tombstoned"]
@@ -673,8 +679,11 @@ views:
         return 1 if self._write(self.vault / "Memory.base", base) else 0
 
     def _write_canvas(self) -> int:
-        nodes_raw = self.fabric.graph.nodes(limit=200)
-        degree = {node["id"]: self.fabric.graph.degree(node["id"]) for node in nodes_raw}
+        nodes_raw = self.fabric.graph.nodes(limit=200, all_projects=True)
+        degree = {
+            node["id"]: self.fabric.graph.degree(node["id"], all_projects=True)
+            for node in nodes_raw
+        }
         top = sorted(nodes_raw, key=lambda node: degree[node["id"]], reverse=True)[:40]
         included = {node["id"] for node in top}
         node_ids: dict[str, str] = {}
@@ -695,7 +704,7 @@ views:
             )
         canvas_edges = []
         seen: set[str] = set()
-        for edge in self.fabric.graph.edges(limit=2000):
+        for edge in self.fabric.graph.edges(limit=2000, all_projects=True):
             if edge["src"] not in included or edge["dst"] not in included:
                 continue
             if edge["id"] in seen:
@@ -874,7 +883,7 @@ views:
             record_id = str(fields.get("bubba_id") or "")
             if not record_id:
                 continue
-            record = self.fabric.records.get(record_id)
+            record = self.fabric.records.get(record_id, all_projects=True)
             if record is None or record["tombstoned"]:
                 path.unlink(missing_ok=True)
                 continue
@@ -883,5 +892,5 @@ views:
         for path in (self.vault / "02-Entities").glob("*.md"):
             fields, _ = _parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
             node_id = str(fields.get("bubba_id") or "")
-            if node_id and self.fabric.graph.node(node_id) is None:
+            if node_id and self.fabric.graph.node(node_id, all_projects=True) is None:
                 path.unlink(missing_ok=True)

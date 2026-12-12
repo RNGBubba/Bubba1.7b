@@ -49,7 +49,7 @@ The result is `data/eval/memory/project_migration.json`; `changed_counts` is emp
 
 ## 3. Tests
 
-`tests/test_memory_projects.py` was written before the implementation. The first run failed at import with `ImportError: cannot import name 'DEFAULT_PROJECT'`; the run is the fail-first record. The audit then added correction, dedupe, consolidation and shared-alias regression cases. The file now has **16 passed in 11.16 s**. It covers:
+`tests/test_memory_projects.py` was written before the implementation. The first run failed at import with `ImportError: cannot import name 'DEFAULT_PROJECT'`; the run is the fail-first record. The audit then added correction, dedupe, consolidation and shared-alias regression cases. The file now has **20 passed in 14.12 s**; the added cases cover the low-level record list, graph node, graph edges and the other graph read paths. It covers:
 
 - A and B with near-identical text: A's search never returns B's record, and B's never returns A's.
 - The graph walk from A reaches A's node and not B's node when both use the same name and relation.
@@ -64,7 +64,7 @@ The result is `data/eval/memory/project_migration.json`; `changed_counts` is emp
 - A derived associative record keeps the edge's project and does not fall into `default`.
 - The migration test builds an old v1-like store, migrates it, keeps table counts, and finds every row in `default`.
 
-The wider scoped memory group without the stale S2 pins is **168 passed in 149.31 s**. That group is `test_memory`, projects, durability, eval, fusion, honesty, index, integrity, lows, procedures, readiness, real-store, S1, S3, writable and graph-temporal.
+The wider scoped memory group is **172 passed in 149.00 s**. That group is `test_memory`, projects, durability, eval, fusion, honesty, index, integrity, lows, procedures, readiness, real-store, S1, S3, writable and graph-temporal.
 
 ## 4. The live proof
 
@@ -90,11 +90,11 @@ The earlier S8 turn check added **33.0 ms median** to a warm search and **0.903 
 
 ## 5. What remains open
 
-- The S2 tests that pin the old 222-record baseline fail against the current 228-row live store (`old_only` is 54, not 49; **5 failed / 3 passed**). That is a stale benchmark pin, not a project-isolation failure; the S2 tests are not part of the 16 project tests or the 168 passing scoped group.
+- The S2 benchmark is repinned to the current store: schema **4**, 228 total / 224 active, 227 BGE rows, **51** active records without the current `hashing-1024-v3` vector (the old-only benchmark set) and a 224-record index. It is **8 passed in 60.68 s** on 2026-12-12; the dated pin and snapshot hash are in [[S2 Paraphrase and Reranker 2026-12-12]]. No retrieval assertion was loosened.
 - The original five scenarios were written before the implementation and failed first at import with the missing `DEFAULT_PROJECT` name. The later correction, dedupe, consolidation and shared-alias cases were added after the Review agent found the gaps; they are regression tests, not demonstrated fail-first cases.
-- Low-level admin reads (`records.list_records`, `graph.node`, `graph.edges`) still accept no project and return the whole store. The normal reader, serving path and `MemoryFabric` procedure reads pass the project; these are maintenance calls.
-- The site Memory page is the site owner's and was not edited. The site still reports the old count until that owner updates it.
-- Vault mirror export is still a whole-store maintenance view; it does not filter by project. The normal reader and serving path do.
+- Low-level admin reads are closed: `records.list_records`, `graph.node`, `graph.edges`, `graph.edges_page`, `graph.edges_all`, `graph.nodes`, `graph.neighbors`, `graph.traverse`, `graph.degree` and `graph.top_nodes` require `project_id` or an explicit `all_projects=True`. The added project tests prove the refusal and the A/B split. By-id record and procedure reads now default to the default project; a whole-store `get`/`require`/procedure read must pass `all_projects=True`. The normal reader and serving path pass the project.
+- The site Memory page and `/api/chat/graph` are the site owner's and were not edited. The endpoint still returns the whole store with `per_project:false`; the exact required response and page display are in [[Graph Endpoint Project Scope Note 2026-12-12]].
+- Vault mirror export is still a whole-store maintenance view; it now calls the low-level readers with the explicit `all_projects=True`, so it is an explicit admin view. The normal reader and serving path pass the project.
 - No push was done. The project work is a local commit.
 
 Linked: [[30 Memory]], [[Store Layout and Honesty]], [[S8 Memory Honesty 2026-12-12]], [[Retrieval]], [[60 Testing]].

@@ -334,7 +334,7 @@ class MemoryFabric:
                 project_id=project_id,
             )
             vector_text = text if not summary else f"{text}\n{summary}"
-            record = self.records.require(record_id)
+            record = self.records.require(record_id, all_projects=True)
             vector_rows_before = int(self.vector.stats()["rows"])
             try:
                 vector = embed_documents(self.embedder, [vector_text])[0]
@@ -475,7 +475,7 @@ class MemoryFabric:
         project_id: str = DEFAULT_PROJECT,
     ) -> str:
         if value.startswith("nod_"):
-            node = self.graph.node(value)
+            node = self.graph.node(value, project_id=project_id)
             if node is None or node.get("project_id") != project_id:
                 raise KeyError(f"no graph node {value!r} in project {project_id!r}")
             return value
@@ -642,7 +642,7 @@ class MemoryFabric:
                         source_kind=source_kind,
                         confidence=float(hit.confidence),
                     )
-                    hit.meta = dict(self.records.require(record_id).get("meta") or {})
+                    hit.meta = dict(self.records.require(record_id, all_projects=True).get("meta") or {})
                 else:
                     corrected = self.verify_record(
                         record_id,
@@ -652,7 +652,7 @@ class MemoryFabric:
                         confidence=float(hit.confidence),
                     )
                     hits[index] = self._hit_for_record(
-                        hit, self.records.require(corrected["record_id"])
+                        hit, self.records.require(corrected["record_id"], all_projects=True)
                     )
             except Exception as exc:  # noqa: BLE001 - the mark is the product
                 reason = f"live check could not run: {exc}"
@@ -660,7 +660,7 @@ class MemoryFabric:
                     self.mark_record_unverified(record_id, reason)
                 except Exception:  # noqa: BLE001 - keep the hit usable
                     pass
-                updated = self.records.get(record_id)
+                updated = self.records.get(record_id, all_projects=True)
                 if updated is not None:
                     hit.meta = dict(updated.get("meta") or {})
         return hits
@@ -831,7 +831,10 @@ class MemoryFabric:
 
         created = 0
         skipped = 0
-        edges = self.graph.edges(project_id=project_id)
+        edges = self.graph.edges(
+            project_id=project_id,
+            all_projects=project_id is None,
+        )
         for edge in edges:
             edge_project = clean_project_id(str(edge.get("project_id") or DEFAULT_PROJECT))
             src = self.graph.node(edge["src"], project_id=edge_project)
@@ -873,7 +876,7 @@ class MemoryFabric:
                 },
                 extractor_version=self.config.extractor_version,
             )
-            record = self.records.require(record_id)
+            record = self.records.require(record_id, all_projects=True)
             self.vector.upsert(
                 record_id,
                 embed_documents(self.embedder, [content])[0],
@@ -935,7 +938,7 @@ class MemoryFabric:
         actor: str = "human",
     ) -> dict[str, Any]:
         with self.transaction():
-            before = self.records.require(record_id)
+            before = self.records.require(record_id, all_projects=True)
             revision = self.records.edit(
                 record_id,
                 content=content,
@@ -945,7 +948,7 @@ class MemoryFabric:
                 reason=reason,
                 actor=actor,
             )
-            after = self.records.require(record_id)
+            after = self.records.require(record_id, all_projects=True)
             changed = normalize_text(after["content"]) != normalize_text(before["content"])
             if changed:
                 self.vector.upsert(
@@ -1082,7 +1085,7 @@ class MemoryFabric:
                 "forget requires explicit confirmation (confirm=True); nothing was deleted"
             )
         with self.transaction():
-            record = self.records.require(record_id)
+            record = self.records.require(record_id, all_projects=True)
             raw_ids = [source["raw_id"] for source in record.get("sources", [])]
             if record.get("raw_id") and record["raw_id"] not in raw_ids:
                 raw_ids.append(record["raw_id"])
@@ -1129,7 +1132,7 @@ class MemoryFabric:
         object_type: str = "concept",
     ) -> dict[str, Any]:
         with self.transaction():
-            record = self.records.require(record_id)
+            record = self.records.require(record_id, all_projects=True)
             project_id = str(record.get("project_id") or DEFAULT_PROJECT)
             assertion_id = add_assertion(
                 self.con,
@@ -1216,7 +1219,7 @@ class MemoryFabric:
         self, record_id: str, project_id: str | None = None
     ) -> list[dict[str, Any]]:
         if project_id is None:
-            record = self.records.get(record_id)
+            record = self.records.get(record_id, all_projects=True)
             project_id = str(record.get("project_id")) if record else None
         return assertions_for(self.con, record_id, project_id=project_id)
 
@@ -1299,7 +1302,7 @@ class MemoryFabric:
             raise ValueError("live_value must not be empty")
         if not 0.0 <= float(confidence) <= 1.0:
             raise ValueError("confidence must be in [0, 1]")
-        old = self.records.require(str(record_id))
+        old = self.records.require(str(record_id), all_projects=True)
         record_project = clean_project_id(str(old.get("project_id") or DEFAULT_PROJECT))
         if project_id is not None and clean_project_id(project_id) != record_project:
             raise ValueError(
@@ -1406,7 +1409,7 @@ class MemoryFabric:
     def mark_record_unverified(self, record_id: str, reason: str) -> dict[str, Any]:
         """Keep a current record but mark that its live source could not be checked."""
 
-        old = self.records.require(str(record_id))
+        old = self.records.require(str(record_id), all_projects=True)
         if old["tombstoned"]:
             raise ValueError(f"record {record_id} is tombstoned")
         clean_reason = str(reason or "").strip()

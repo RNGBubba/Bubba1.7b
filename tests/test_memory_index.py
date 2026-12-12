@@ -225,10 +225,12 @@ def test_gk08_merge_moves_edges_and_aliases(tmp_path: Path) -> None:
 
         result = graph.merge_nodes(duplicate, keep)
         assert result["edges_moved"] == 1
-        assert graph.node(duplicate) is None
+        assert graph.node(duplicate, all_projects=True) is None
         assert graph.resolve("A. Lovelace", "person") == keep
         assert graph.resolve("Countess of Lovelace", "person") == keep
-        assert [edge["relation"] for edge in graph.neighbors(keep)] == ["worked_on"]
+        assert [
+            edge["relation"] for edge in graph.neighbors(keep, all_projects=True)
+        ] == ["worked_on"]
     finally:
         connection.close()
 
@@ -254,7 +256,9 @@ def test_gk09_expired_edges_are_filtered_before_the_limit(tmp_path: Path) -> Non
             "UPDATE graph_edge SET created_at = ? WHERE id = ?",
             ("2025-01-01T00:00:00Z", live),
         )
-        edges = graph.edges(as_of="2026-06-01T00:00:00Z", limit=1)
+        edges = graph.edges(
+            as_of="2026-06-01T00:00:00Z", limit=1, all_projects=True
+        )
         assert [edge["id"] for edge in edges] == [live]
     finally:
         connection.close()

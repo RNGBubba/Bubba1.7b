@@ -56,4 +56,4 @@ The live writer proof and the served proof are in [[S6 Procedural Memory 2026-12
 
 - A semantic matcher for procedure triggers. The current reader is by name or exact normalized trigger.
 - A background stale scheduler. Staleness is applied by `expire_stale_procedures` on the read/search path; the age threshold is stored in both memory configs.
-- A per-project graph view in the site. The memory reader graph is project-scoped, but the site's `/api/chat/graph` still returns the whole store and says `per_project:false`; that page is the site owner's.
+- A per-project graph view in the site. The memory reader graph is project-scoped, but the site's `/api/chat/graph` still returns the whole store and says `per_project:false`; that page is the site owner's. The required response and page display are in [[Graph Endpoint Project Scope Note 2026-12-12]].

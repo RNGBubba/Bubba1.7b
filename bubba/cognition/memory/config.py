@@ -38,6 +38,27 @@ def clean_project_id(value: object | None) -> str:
     return text
 
 
+def require_project_scope(
+    project_id: object | None, all_projects: bool
+) -> str | None:
+    """Resolve an explicit read scope, or refuse the ambiguous call.
+
+    A low-level read must name one project or ask for the whole store by name.
+    Passing neither is a bug, not a default to the shared scope.
+    """
+
+    if all_projects:
+        if project_id is not None:
+            raise ValueError("pass project_id or all_projects, not both")
+        return None
+    if project_id is None:
+        raise ValueError(
+            "project_id is required for this read; pass all_projects=True only "
+            "for an explicit whole-store admin read"
+        )
+    return clean_project_id(project_id)
+
+
 def visible_projects(project_id: object | None = DEFAULT_PROJECT) -> tuple[str, str]:
     """The requested project and the one shared scope.
 
