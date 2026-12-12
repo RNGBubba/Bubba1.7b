@@ -593,6 +593,50 @@ def verify_export(path: Path | str) -> tuple[bool, str]:
     return result
 
 
+def verify_trusted_model(path: Path | str, expected: str) -> tuple[bool, str]:
+    """Check a vendor base against the sha256 its trust record names.
+
+    A trust record says "I trust this folder". It is a gate only when it is tied
+    to the bytes: the weight file must hash to the value the record names. A
+    record with no hash, a missing file, or a file that changed since the record
+    was written all refuse, and the message names the file.
+    """
+
+    folder = Path(path)
+    wanted = str(expected or "").strip().lower()
+    if len(wanted) != 64 or any(char not in "0123456789abcdef" for char in wanted):
+        return False, (
+            f"the trust record for {folder.name} holds no model.safetensors sha256, "
+            "so it cannot prove which weights it trusts"
+        )
+    weights = folder / "model.safetensors"
+    target = weights if weights.is_file() else folder / "model.safetensors.index.json"
+    if not target.is_file():
+        return False, f"{folder.name} holds no model.safetensors or index to check"
+    try:
+        stat = target.stat()
+    except OSError as exc:
+        return False, f"cannot stat {target.name}: {exc}"
+    key = (str(target.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
+    cached = _HASH_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        actual = sha256_file(target)
+    except OSError as exc:
+        return False, f"cannot read {target.name}: {exc}"
+    if actual == wanted:
+        result = (True, f"{target.name} sha256 matches the trust record")
+    else:
+        result = (
+            False,
+            f"{target.name} changed: the trust record says {wanted[:12]}…, "
+            f"the file is {actual[:12]}…",
+        )
+    _HASH_CACHE[key] = result
+    return result
+
+
 def require_verified_export(path: Path | str, *, allow_unverified: bool = False) -> str:
     """Raise unless the export's weights match its manifest.
 

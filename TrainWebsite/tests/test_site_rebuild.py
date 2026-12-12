@@ -7,6 +7,7 @@ test-only stand-in child; no real trainer is started.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -127,7 +128,10 @@ def _wait(api: TestClient, run_id: str, wanted: set[str], timeout: float = 10.0)
         if last.get("state") in wanted:
             return last
         time.sleep(0.15)
-    raise AssertionError(f"{run_id} stayed in {last.get('state')}; wanted {sorted(wanted)}")
+    raise AssertionError(
+        f"{run_id} stayed in {last.get('state')}; wanted {sorted(wanted)}; "
+        f"terminal={last.get('terminal')}; error={last.get('error')}"
+    )
 
 
 # The page surface itself is not a defect; it is the gate for every page.
@@ -290,7 +294,7 @@ def test_d11_a_missing_engine_config_is_a_plain_refusal(client, monkeypatch, tmp
     assert response.status_code == 503
     body = response.json()["error"]
     assert body["code"] == "llama_not_ready"
-    assert str(broken) in json.dumps(body)
+    assert "serving.json" in body["action"]
     assert "llama-server is not at" in body["message"]
     assert client.get("/api/v2/serve/status").json()["running"] is False
 
@@ -560,18 +564,85 @@ def test_d36g_a_vendor_base_needs_a_trust_record(client, monkeypatch, tmp_path):
     refused = client.post("/api/v2/train/runs", headers=HEADERS, json=body)
     assert refused.status_code == 409, refused.text
     assert refused.json()["error"]["code"] == "unverified_model"
+    model = next(item for item in site_models.scan() if item["id"] == "m1")
+    weights = Path(model["path"]) / "model.safetensors"
     marker = tmp_path / "site" / "models.d" / "m1.json"
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(
-        json.dumps({"trusted": True, "trust_reason": "the test trust record"}), encoding="utf-8"
+        json.dumps(
+            {
+                "trusted": True,
+                "trust_reason": "the test trust record",
+                "model_sha256": hashlib.sha256(weights.read_bytes()).hexdigest(),
+            }
+        ),
+        encoding="utf-8",
     )
     started = client.post("/api/v2/train/runs", headers=HEADERS, json={**body, "stand_in": True})
     assert started.status_code == 202, started.text
     job = site_jobs.load(started.json()["id"])
     assert job["env"] == {"TRAINWEBSITE_ALLOW_UNVERIFIED": "1"}
-    assert any("UNVERIFIED" in text for text in job["warnings"])
+    assert any("trusted by record" in text for text in job["warnings"])
     stopped = client.post(f"/api/v2/train/runs/{job['id']}/stop", headers=HEADERS)
     assert stopped.status_code == 200, stopped.text
+
+
+def test_d36h_a_changed_base_is_refused_by_the_trust_record(client, monkeypatch, tmp_path):
+    """A trust record is a gate: flip one byte and the run is refused by name."""
+
+    monkeypatch.setattr(config, "DATA", tmp_path)
+    model = next(item for item in site_models.scan() if item["id"] == "m1")
+    weights = Path(model["path"]) / "model.safetensors"
+    original = weights.read_bytes()
+    record = tmp_path / "site" / "models.d" / "m1.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(
+        json.dumps(
+            {
+                "trusted": True,
+                "trust_reason": "the test trust record",
+                "model_sha256": hashlib.sha256(original).hexdigest(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    try:
+        ok, reason = config.verify_trusted_model(model["path"], json.loads(record.read_text())["model_sha256"])
+        assert ok is True, reason
+        tampered = bytearray(original)
+        tampered[0] ^= 0x01
+        weights.write_bytes(bytes(tampered))
+        refused = client.post(
+            "/api/v2/train/runs",
+            headers=HEADERS,
+            json={"model_id": "m1", "dataset_id": _dataset_id(client), "context": 8192},
+        )
+        assert refused.status_code == 409, refused.text
+        error = refused.json()["error"]
+        assert error["code"] == "trusted_model_changed"
+        assert "model.safetensors" in error["message"]
+    finally:
+        weights.write_bytes(original)
+
+
+def test_d36i_a_trust_record_with_no_hash_refuses(client, monkeypatch, tmp_path):
+    """A promise with no hash behind it is not a gate."""
+
+    monkeypatch.setattr(config, "DATA", tmp_path)
+    record = tmp_path / "site" / "models.d" / "m1.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(
+        json.dumps({"trusted": True, "trust_reason": "no hash here"}), encoding="utf-8"
+    )
+    refused = client.post(
+        "/api/v2/train/runs",
+        headers=HEADERS,
+        json={"model_id": "m1", "dataset_id": _dataset_id(client), "context": 8192},
+    )
+    assert refused.status_code == 409, refused.text
+    error = refused.json()["error"]
+    assert error["code"] == "trusted_model_changed"
+    assert "sha256" in error["message"]
 
 
 def test_d36e_the_supervisor_keeps_the_trainer_result(site_env):

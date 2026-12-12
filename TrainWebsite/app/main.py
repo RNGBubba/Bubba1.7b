@@ -383,14 +383,6 @@ def create_run(body: RunConfig, request: Request) -> dict[str, Any]:
     model_path, model = config.resolve_model(body.model)
     dataset = datasets.by_id(body.dataset_id)
     payload = body.model_dump()
-    # A 7B Mixture-of-Experts in bf16 is 14 GB, and this card holds 12 GB. The
-    # experts go to int8 and the run trains the attention, which is the only
-    # shape that fits. The choice is recorded in the run config, not hidden.
-    if not payload.get("expert_lora_r") and int(model.get("params") or 0) >= 6_000_000_000:
-        payload["expert_lora_r"] = 0
-        payload["expert_lora_alpha"] = 0
-        payload["expert_lora_int8"] = True
-        payload["expert_host_quantise"] = True
     payload.update(
         {
             "model_path": str(model_path),

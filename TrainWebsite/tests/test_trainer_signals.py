@@ -1,7 +1,8 @@
-"""The trainer's step signals: expert load, update size, stability, areas.
+"""The trainer's step signals: update size, stability and areas.
 
-Nothing here needs a GPU: the accumulator and the summaries take plain CPU
-tensors, and the loop's decisions are pure functions.
+Nothing here needs a GPU: the summaries take plain CPU tensors, and the loop's
+decisions are pure functions. The expert-load signal went with the expert arm
+in the Phase 2b cut; this trainer has no expert path to measure.
 """
 
 from __future__ import annotations
@@ -10,56 +11,7 @@ import math
 
 import pytest
 import torch
-from trainer import expert_kernel, train
-
-
-@pytest.fixture(autouse=True)
-def _clean_accumulator():
-    """Each test starts with an empty expert accumulator."""
-
-    expert_kernel._EXPERT_COUNTS.clear()
-    yield
-    expert_kernel._EXPERT_COUNTS.clear()
-
-
-# ------------------------------------------------------------------ expert load
-def test_the_expert_accumulator_sums_layers_and_normalises():
-    expert_kernel.note_expert_counts("layer-0", torch.tensor([1, 3, 0, 4], dtype=torch.int64))
-    expert_kernel.note_expert_counts("layer-1", torch.tensor([2, 1, 0, 5], dtype=torch.int64))
-
-    share = expert_kernel.take_expert_counts()
-
-    assert share is not None
-    assert len(share) == 4
-    assert sum(share) == pytest.approx(1.0, abs=1e-4)
-    # 3 + 1 = 4 of 16 routed slots for expert 1.
-    assert share[1] == pytest.approx(0.25, abs=1e-4)
-    assert share[2] == pytest.approx(0.0)
-
-
-def test_taking_the_counts_clears_them():
-    expert_kernel.note_expert_counts("layer-0", torch.tensor([1, 1], dtype=torch.int64))
-    assert expert_kernel.take_expert_counts() is not None
-    assert expert_kernel.take_expert_counts() is None
-
-
-def test_no_route_means_no_field():
-    assert expert_kernel.take_expert_counts() is None
-
-
-def test_expert_summary_says_how_uneven_the_load_is():
-    share = [0.5, 0.3, 0.001, 0.0]
-
-    summary = expert_kernel.expert_summary(share, near_zero=0.002)
-
-    assert summary is not None
-    assert summary["experts"] == 4
-    assert summary["max_share"] == pytest.approx(0.5)
-    assert summary["max_ratio"] == pytest.approx(2.0)
-    # 0.001 and 0.0 are both under the near-zero share.
-    assert summary["near_zero"] == 2
-    assert summary["zero"] == 1
-    assert expert_kernel.expert_summary(None) is None
+from trainer import train
 
 
 # ------------------------------------------------------------------ stability

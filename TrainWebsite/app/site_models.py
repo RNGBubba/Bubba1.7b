@@ -256,6 +256,9 @@ def _record(folder: Path, root: Path, root_id: str) -> dict[str, Any]:
         # run then starts with the log saying UNVERIFIED. It is never automatic.
         "trusted": bool(override.get("trusted")),
         "trust_reason": override.get("trust_reason"),
+        # The hash the record trusts. Without it the record proves nothing, and
+        # a changed weight file refuses before the trainer starts.
+        "trust_sha256": str(override.get("model_sha256") or ""),
         "usable": usable,
         "servable": status == "ready",
         "dtype": dtype,

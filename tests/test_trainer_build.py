@@ -497,35 +497,67 @@ def _write_config(folder: Path, model: Path, dataset: Path, steps: int = 1) -> P
     return folder / "config.json"
 
 
-def test_the_moe_flag_is_refused_on_this_base(tmp_path: Path) -> None:
-    """LFM3 has no expert block, so the one MoE flag must refuse, not no-op."""
+def test_the_expert_arm_is_removed() -> None:
+    """One code path: no expert training branch, keys or flag survives."""
 
-    if not (MODEL / "config.json").is_file():
-        pytest.skip("no LFM3 model folder")
-    shards = Path(os.environ.get("BUBBA_LFM3_DATA") or r"F:/bubba-cache/scratch/lfm3-gate/data")
-    if not shards.is_dir():
-        pytest.skip("no sample shards")
-    run = tmp_path / "run-moe"
-    config = _write_config(run, MODEL, shards)
-    import train
-    from runresult import RunResult
+    assert not (TRAINER / "expert_kernel.py").exists()
+    for name in ("train.py", "lora.py", "export.py", "merge_stream.py"):
+        text = (TRAINER / name).read_text(encoding="utf-8")
+        for marker in ("ExpertLoRA", "expert_lora", "legacy_moe", "expert_kernel"):
+            assert marker not in text, f"{name} still mentions {marker}"
+    web = str(ROOT / "TrainWebsite")
+    if web not in sys.path:
+        sys.path.insert(0, web)
+    from app import schemas  # noqa: PLC0415
 
-    payload = json.loads(config.read_text(encoding="utf-8"))
-    payload.update({"legacy_moe_adapters": True, "load_in_4bit": False})
-    config.write_text(json.dumps(payload), encoding="utf-8")
-    try:
-        with pytest.raises(RuntimeError, match="legacy_moe_adapters"):
-            train._run(config, RunResult(run, config))
+    fields = set(schemas.RunConfig.model_fields)
+    assert not {field for field in fields if field.startswith("expert_")}
+    assert "legacy_moe_adapters" not in fields
 
-        payload["legacy_moe_adapters"] = False
-        payload["expert_lora_r"] = 8
-        config.write_text(json.dumps(payload), encoding="utf-8")
-        with pytest.raises(RuntimeError, match="expert adapters are off"):
-            train._run(config, RunResult(run, config))
-    finally:
-        # train.py imports kvgen as a top-level module; leave no second copy.
-        sys.modules.pop("train", None)
-        sys.modules.pop("kvgen", None)
+
+def test_save_load_and_merge_still_work(tmp_path: Path) -> None:
+    """The kept path: save the adapter, load it back, fold it into weights."""
+
+    torch = pytest.importorskip("torch")
+    import hashlib
+
+    import export
+    from lora import inject_lora, load_adapter_into, save_adapter
+
+    class Block(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.proj = torch.nn.Linear(8, 6, bias=False)
+
+    torch.manual_seed(0)
+    source = Block()
+    info = inject_lora(source, r=2, alpha=4, dropout=0.0)
+    assert info["modules"] == 1
+    with torch.no_grad():
+        source.proj.lora_A.normal_(0.0, 0.1)
+        source.proj.lora_B.normal_(0.0, 0.1)
+    meta = save_adapter(source, tmp_path / "checkpoint", "unit-test", step=7)
+    assert meta["step"] == 7
+    assert meta["modules"] == ["proj"]
+
+    target = Block()
+    inject_lora(target, r=2, alpha=4, dropout=0.0)
+    load_adapter_into(target, tmp_path / "checkpoint")
+    assert torch.allclose(target.proj.lora_A, source.proj.lora_A)
+    assert torch.allclose(target.proj.lora_B, source.proj.lora_B)
+
+    adapter_meta, modules, scaling = export.load_adapter(tmp_path / "checkpoint")
+    assert adapter_meta["step"] == 7
+    assert set(modules) == {"proj"}
+
+    def digest() -> str:
+        weight = target.proj.base.weight.detach().numpy().tobytes()
+        return hashlib.sha256(weight).hexdigest()
+
+    before = digest()
+    assert scaling > 0
+    assert export.apply_adapter(target, modules, scaling) == 1
+    assert digest() != before, "merge did not change the weight"
 
 
 def test_a_failed_run_still_leaves_a_result_file(tmp_path: Path) -> None:

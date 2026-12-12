@@ -31,7 +31,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # The block is split by the sys.path bootstrap above, so isort must not merge it.
 from compat import patch_quantizer_parallel_plan  # noqa: E402, I001
 from data import estimate_steps, make_batches, prefetched, token_cache_dir  # noqa: E402
-from expert_kernel import take_expert_counts  # noqa: E402
 import kvgen  # noqa: E402
 from baseguard import check_unchanged, combined, hash_folder  # noqa: E402
 from lora import inject_lora, load_adapter_into, save_adapter, trainable_parameters  # noqa: E402
@@ -51,28 +50,6 @@ STOP = "STOP"
 
 
 # --------------------------------------------------------------------- status
-def host_quantised_experts(model: torch.nn.Module) -> list[torch.nn.Module]:
-    """The stock-MoE expert blocks that hold their experts as 3-D tensors.
-
-    The expert block keeps ``gate_up_proj`` and ``down_proj`` as one parameter
-    each, so it is a candidate for int8 storage. The check reads the shape, not
-    the class name, so a sibling checkpoint works the same way.
-    """
-
-    found: list[torch.nn.Module] = []
-    for _, module in model.named_modules():
-        gate_up = getattr(module, "gate_up_proj", None)
-        down = getattr(module, "down_proj", None)
-        if (
-            isinstance(gate_up, torch.nn.Parameter)
-            and isinstance(down, torch.nn.Parameter)
-            and gate_up.dim() == 3
-            and down.dim() == 3
-        ):
-            found.append(module)
-    return found
-
-
 ACTIVE_STATES = {"queued", "starting", "running", "stopping"}
 
 
@@ -677,25 +654,6 @@ def _run(config_path: Path, result: RunResult) -> int:
             profile.max_position_embeddings,
         )
     result.note(layer_types=list(profile.layer_types), layer_counts=profile.counts_by_type())
-    # Expert adapters belong to a stock Mixture-of-Experts base whose experts
-    # are 3-D tensors. LFM3 has no expert block, so every expert key here is
-    # dead. One flag guards them, it is off by default, and this base refuses it
-    # so a stray config cannot half-enable a path the model cannot run.
-    legacy_moe = bool(config.get("legacy_moe_adapters"))
-    expert_keys = ("expert_lora_r", "expert_lora_int8", "expert_host_quantise")
-    expert_wanted = any(config.get(key) not in (None, False, "") for key in expert_keys)
-    if expert_wanted and not legacy_moe:
-        raise RuntimeError(
-            "expert adapters are off: set legacy_moe_adapters true only for a stock MoE base. "
-            "LFM3 has no expert block, so no run here can use " + ", ".join(expert_keys) + "."
-        )
-    if legacy_moe and profile.model_type == "lfm3":
-        raise RuntimeError(
-            "legacy_moe_adapters is not allowed for this base (model_type lfm3): "
-            "LFM3 has conv and attention layers and no expert block. Leave the flag false."
-        )
-    if legacy_moe:
-        LOG.warning("legacy_moe_adapters is on: the expert adapters are for a stock MoE base")
     # Hash the frozen base before anything loads it. The same hash is taken
     # after the last checkpoint and a difference stops the run.
     base_hash_before = hash_folder(model_path)
@@ -771,18 +729,15 @@ def _run(config_path: Path, result: RunResult) -> int:
         if hasattr(model, "model"):
             model.model.gradient_checkpointing = True
     model.train()
-    # Loading a stock MoE to int8 passes through a bf16 copy of the experts, which
-    # pushes the reserved figure to the card limit (12.94 GB of 12.88 measured).
-    # The cached blocks are dead weight from then on: every step would spill into
-    # shared memory. Release them before the first step, and say what is left.
+    # The load leaves cached blocks behind. They are dead weight from here on:
+    # every step would spill into shared memory. Release them before the first
+    # step, and say what is left.
     torch.cuda.synchronize()
     gc.collect()
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats()
-    # This is the load transient, not the footprint: the experts are bf16 here
-    # and become int8 further down. The footprint is logged after that store.
     LOG.info(
-        "after load: %.2f GB allocated, %.2f GB reserved (experts still bf16)",
+        "after load: %.2f GB allocated, %.2f GB reserved",
         torch.cuda.memory_allocated() / 1e9,
         torch.cuda.memory_reserved() / 1e9,
     )
@@ -826,79 +781,20 @@ def _run(config_path: Path, result: RunResult) -> int:
         next(model.parameters()).device,
     )
 
-    # A stock MoE keeps its routed experts in one 3-D tensor, not in `nn.Linear`,
-    # so the expert block takes its own adapter. The three keys below let a run
-    # ask for it, and keep every other run on attention only.
-    expert_r = config.get("expert_lora_r")
-    # Storing the experts as int8 is what makes a 7B MoE fit. Done on the card,
-    # the block is materialised in bf16 first and the load peak is the whole
-    # model twice over (13.98 GB measured on a 12 GB card). So the expert blocks
-    # step out to the host one at a time, are quantised there, and come back as
-    # int8: the card never holds the bf16 experts and the int8 copy together.
-    offloaded: list[Any] = []
-    if (
-        expert_r
-        and bool(config.get("expert_lora_int8"))
-        and bool(config.get("expert_host_quantise"))
-    ):
-        for module in host_quantised_experts(model):
-            module.to("cpu")
-            offloaded.append(module)
-        if offloaded:
-            LOG.info("expert blocks off to the host for int8 storage: %s", len(offloaded))
     lora_info = inject_lora(
         model,
         r=int(config.get("lora_r") or 16),
         alpha=int(config.get("lora_alpha") or 32),
         dropout=float(config.get("lora_dropout") or 0.05),
-        expert_r=(int(expert_r) if expert_r not in (None, "") else None),
-        expert_alpha=(
-            int(config["expert_lora_alpha"]) if config.get("expert_lora_alpha") else None
-        ),
-        expert_int8=bool(config.get("expert_lora_int8")),
-        expert_kernel=bool(config.get("expert_kernel", False)),
     )
-    for module in offloaded:
-        # The quantised weights are plain int8 tensors on the host; moving them
-        # back is what the step needs, and the bf16 originals are gone.
-        module.to(device)
-    if expert_r and bool(config.get("expert_lora_int8")):
-        # The bf16 transient is gone once the int8 buffers are in place, but the
-        # allocator keeps its pool. Give it back and state the one-copy figure.
+    # The load leaves a reserved pool behind. Holding it starves the first batch:
+    # 12.9 GB reserved against 7.1 GB live is why batch 4 died at 16.6 GB on a
+    # 12 GB card. Give it back, then take a clean figure for the run record.
+    if torch.cuda.is_available():
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats()
         LOG.info(
-            "one copy live: %.2f GB allocated, %.2f GB reserved",
-            torch.cuda.memory_allocated() / 1e9,
-            torch.cuda.memory_reserved() / 1e9,
-        )
-    elif not expert_r:
-        # Attention-only runs leave the experts as they loaded them, so nothing
-        # quantises the load transient away. The pool is still held; without this
-        # the first batch of an attention-only run asks for memory that is free
-        # and gets an OOM at 15.43 GB on a 12 GB card.
-        torch.cuda.empty_cache()
-        torch.cuda.reset_peak_memory_stats()
-        LOG.info(
-            "attention only, load transient freed: %.2f GB allocated, %.2f GB reserved",
-            torch.cuda.memory_allocated() / 1e9,
-            torch.cuda.memory_reserved() / 1e9,
-        )
-    if offloaded:
-        torch.cuda.empty_cache()
-        LOG.info(
-            "experts as int8: %.2f GB allocated, %.2f GB reserved; load transient peaked at %.2f GB",
-            torch.cuda.memory_allocated() / 1e9,
-            torch.cuda.memory_reserved() / 1e9,
-            torch.cuda.max_memory_allocated() / 1e9,
-        )
-        # The bf16 transient leaves a large reserved pool behind. Holding it
-        # starves a bigger batch: 12.9 GB reserved against 7.1 GB live is why
-        # batch 4 died at 16.6 GB. Give it back, then take a clean peak.
-        torch.cuda.empty_cache()
-        torch.cuda.reset_peak_memory_stats()
-        LOG.info(
-            "one copy live: %.2f GB allocated, %.2f GB reserved",
+            "load transient freed: %.2f GB allocated, %.2f GB reserved",
             torch.cuda.memory_allocated() / 1e9,
             torch.cuda.memory_reserved() / 1e9,
         )
@@ -940,14 +836,6 @@ def _run(config_path: Path, result: RunResult) -> int:
         lora_info["alpha"],
         lora_info["scaling"],
     )
-    if lora_info["expert_modules"]:
-        LOG.info(
-            "expert LoRA: %s modules, %.2fM params (attention %.2fM, int8 %s)",
-            lora_info["expert_modules"],
-            lora_info["expert_parameters"] / 1e6,
-            lora_info["attention_parameters"] / 1e6,
-            lora_info["expert_int8"],
-        )
     if not params:
         raise RuntimeError("LoRA injection produced no trainable parameters")
 
@@ -1118,7 +1006,7 @@ def _run(config_path: Path, result: RunResult) -> int:
     profiler = None
     last_metrics: dict[str, Any] = {}
     # Step signals. One CPU read every ``signal_steps`` steps, never per step:
-    # expert load and the weight-update size are both cheap to keep and
+    # The weight-update size and the loss spike are both cheap to keep and
     # expensive to read.
     signal_steps = max(1, int(config.get("signal_steps") or 50))
     named_adapter = [
@@ -1282,9 +1170,6 @@ def _run(config_path: Path, result: RunResult) -> int:
                 current["loss_by_area"] = area_summary(seen_areas)
                 seen_areas = {}
             if (step + 1) % signal_steps == 0 or (step + 1) == total_steps:
-                experts = take_expert_counts()
-                if experts:
-                    current["expert_counts"] = experts
                 size = update_size(update_before, named_adapter)
                 if size is not None:
                     current["update_norm"] = round(size[0], 6)

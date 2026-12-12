@@ -46,10 +46,6 @@ Every key in a run config, with its default and its effect; the schema is `RunCo
 | `lora_r` | 16 | Rank of the low-rank update. |
 | `lora_alpha` | 32 | Scale numerator; effective scale is `alpha / r`. |
 | `lora_dropout` | 0.05 | Dropout on the low-rank input. |
-| `expert_lora_r` | none | Expert-block adapter rank for a stock MoE. None leaves experts alone. |
-| `expert_lora_alpha` | 0 | Expert adapter scale. |
-| `expert_lora_int8` | false | Store experts as int8 to fit a 7B MoE on 12 GB. |
-| `expert_host_quantise` | false | Quantise experts on the host before the move to the card. |
 
 ## Memory and speed
 
@@ -59,8 +55,6 @@ Every key in a run config, with its default and its effect; the schema is `RunCo
 | `gradient_checkpointing` | true | Trade compute for memory. |
 | `ram_percent` | 60 | Real process RAM cap, 0 to 60. 0 means no cap. |
 | `train_mode` | `fast` | `full`, `fast` or `core`. On a stock model with no bus, every value is the same. |
-| `expert_kernel` | true | One grouped multiply over experts instead of a Python loop. It does nothing when the base has no experts. |
-| `legacy_moe_adapters` | false | The one flag for the expert keys. Off by default; refused when the base is LFM3. See `expert_lora_r`, `expert_lora_int8`, `expert_host_quantise`. |
 | `resume_from` | none | Path to a checkpoint folder to continue from. May point at another run's checkpoint; the log says so and the shapes are checked on load. |
 | `answer_check` | false | After the final checkpoint, generate two short answers with the adapter, cache off, and record them in `result.json`. |
 | `answer_prompts` | two prompts | The prompts the answer check uses. |

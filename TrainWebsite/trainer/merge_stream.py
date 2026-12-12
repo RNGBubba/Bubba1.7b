@@ -4,7 +4,7 @@
 7B model, and the host ran out of memory at a 512 MB concat inside transformers.
 This script never loads the base as a model: it opens each shard, adds the
 adapter delta to the few tensors the adapter touched, and writes fresh shards.
-Peak memory is one expert tensor, not the whole model.
+Peak memory is one delta tensor, not the whole model.
 
     python trainer/merge_stream.py --run-dir runs/<id> --base exports/<folder> --out <staging>
 
@@ -63,51 +63,17 @@ def newest_checkpoint(run_dir: Path, name: str | None = None) -> Path:
 def adapter_targets(modules: dict, meta: dict[str, Any]) -> dict[str, tuple]:
     """``{base tensor name: (A, B, scale, dtype)}`` — the delta is built on use.
 
-    A whole-expert delta in fp32 is 1.07 GB, and sixteen of them do not fit in
-    RAM next to the base shard. So each delta is computed on demand, in the
-    block's own dtype, and dropped as soon as it is added.
+    A delta in fp32 is built on demand, in the block's own dtype, and dropped as
+    soon as it is added, so peak memory is one delta and not the whole model.
     """
 
     import torch
 
     scaling = float(meta.get("scaling") or 1.0)
-    expert_scaling = meta.get("expert_scaling")
-    out: dict[str, tuple] = {}
-    for name, pair in modules.items():
-        a = pair["A"]
-        b = pair["B"]
-        if "::" in name:
-            # The base keeps one tensor per expert (Mixtral style), so a delta
-            # for the whole stack becomes one entry per expert tensor.
-            module_name, _, suffix = name.rpartition("::")
-            scale = float(scaling if expert_scaling is None else expert_scaling)
-            for index in range(a.shape[0]):
-                if suffix == "down":
-                    out[f"{module_name}.{index}.down_proj.weight"] = (
-                        a[index],
-                        b[index],
-                        scale,
-                        torch.bfloat16,
-                    )
-                    continue
-                # The block keeps gate_proj and up_proj apart, and its gate_up_proj
-                # is the two stacked, so the delta rows split the same way.
-                half = b.shape[1] // 2
-                out[f"{module_name}.{index}.gate_proj.weight"] = (
-                    a[index],
-                    b[index][:half],
-                    scale,
-                    torch.bfloat16,
-                )
-                out[f"{module_name}.{index}.up_proj.weight"] = (
-                    a[index],
-                    b[index][half:],
-                    scale,
-                    torch.bfloat16,
-                )
-        else:
-            out[f"{name}.weight"] = (a, b, scaling, torch.float32)
-    return out
+    return {
+        f"{name}.weight": (pair["A"], pair["B"], scaling, torch.float32)
+        for name, pair in modules.items()
+    }
 
 
 def weight_map(base: Path) -> dict[str, str]:
@@ -149,7 +115,7 @@ def merge(run_dir: Path, base: Path, out: Path, checkpoint: Path) -> dict[str, A
             a, b, scale, dtype = target
             a = a.to(dtype)
             b = b.to(dtype)
-            delta = (torch.bmm(b, a) if a.dim() == 3 else b @ a) * scale
+            delta = (b @ a) * scale
             if tuple(delta.shape) != tuple(tensor.shape):
                 raise SystemExit(
                     f"shape {tuple(delta.shape)} does not match {key} {tuple(tensor.shape)}"

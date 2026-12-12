@@ -4,8 +4,8 @@
 Two outputs:
 
 ``merged``
-    The full Bubba export with the LoRA deltas folded into bf16 weights. Every
-    sidecar and MoE tensor is preserved, so this is the faithful model.
+    The full export with the LoRA deltas folded into bf16 weights. Every sidecar
+    tensor the base carries is preserved, so this is the faithful model.
 
 ``gguf``
     A **core-only** GGUF. llama.cpp has no Bubba architecture: it cannot express
@@ -45,6 +45,28 @@ from app.config import require_verified_export  # noqa: E402
 EXPORTS = ROOT / "exports"
 RUNS = ROOT / "runs"
 LLAMA_CPP = ROOT / "tools" / "llama.cpp"
+
+
+def llama_cpp_root() -> Path:
+    """The llama.cpp checkout: ``llama_cpp_path`` from configs/paths.json first.
+
+    The release build's converter can live outside this tree, on E: or F:, so the
+    path is configuration, not a constant. ``tools/llama.cpp`` stays the
+    fallback for a checkout made inside the project.
+    """
+
+    try:
+        payload = read_json(PROJECT / "configs" / "paths.json")
+    except Exception:  # noqa: BLE001 - a bad config falls back, it does not crash
+        payload = {}
+    configured = str(payload.get("llama_cpp_path") or "").strip()
+    if configured:
+        path = Path(configured)
+        if not path.is_absolute():
+            path = PROJECT / path
+        if path.is_dir():
+            return path
+    return LLAMA_CPP
 
 TOKENIZER_FILES = (
     "tokenizer.json",
@@ -121,6 +143,19 @@ def inside(path: Path, root: Path) -> bool:
         return True
     except ValueError:
         return False
+
+
+def _lexically_inside(path: Path, root: Path) -> bool:
+    """Is ``path`` under ``root`` without following a junction?
+
+    A model root may hold a junction to the shared cache instead of the weights.
+    Resolving that junction would leave the root the owner declared for it, so
+    this check reads the path as written.
+    """
+
+    child = os.path.normcase(os.path.abspath(path))
+    parent = os.path.normcase(os.path.abspath(root))
+    return child == parent or child.startswith(parent + os.sep)
 
 
 def human_bytes(value: int) -> str:
@@ -209,24 +244,11 @@ def load_adapter(checkpoint: Path) -> tuple[dict[str, Any], dict[str, dict[str, 
         if "A" not in pair or "B" not in pair:
             raise ExportError(f"adapter module {name} is missing A or B")
         a, b = pair["A"], pair["B"]
-        # ``name::gate_up`` marks a routed-expert pair: the experts stay one 3-D
-        # tensor, so the pair is (experts, r, in) and (experts, out, r).
-        expert = "::" in name
-        # The experts may train at a different rank from the attention modules,
-        # so their own rank is checked against ``expert_r``.
-        wanted_rank = int(meta.get("expert_r") or rank) if expert else rank
-        expected_dim = 3 if expert else 2
-        if a.dim() != expected_dim or b.dim() != expected_dim:
-            kind = "3-D expert" if expert else "2-D"
-            raise ExportError(f"adapter module {name} is not a {kind} low-rank pair")
-        rank_ok = (
-            (a.shape[1] == wanted_rank and b.shape[2] == wanted_rank)
-            if expert
-            else (a.shape[0] == wanted_rank and b.shape[1] == wanted_rank)
-        )
-        if not rank_ok:
+        if a.dim() != 2 or b.dim() != 2:
+            raise ExportError(f"adapter module {name} is not a 2-D low-rank pair")
+        if a.shape[0] != rank or b.shape[1] != rank:
             raise ExportError(
-                f"adapter module {name} rank mismatch: A{a.shape} B{b.shape} r={wanted_rank}"
+                f"adapter module {name} rank mismatch: A{a.shape} B{b.shape} r={rank}"
             )
     if not modules:
         raise ExportError("adapter.safetensors contains no A::/B:: tensors")
@@ -271,17 +293,18 @@ def resolve_base_model(meta: dict[str, Any], run_config: dict[str, Any]) -> Path
         candidates.append(f"exports/{model}")
 
     for candidate in candidates:
-        path = Path(candidate).expanduser()
-        if not path.is_absolute():
-            path = (PROJECT / path).resolve()
-        else:
-            path = path.resolve()
+        raw = Path(candidate).expanduser()
+        if not raw.is_absolute():
+            raw = PROJECT / raw
+        # Keep the path the owner wrote: the base folder is a junction to the
+        # cache, and resolving it would leave the declared model root.
+        path = Path(os.path.abspath(raw))
         # A base is any folder holding weight shards: one ``model.safetensors``
         # or a ``*.safetensors`` shard set with its index, which is what a stock
         # pretrained model ships as.
         sharded = bool(list(path.glob("*.safetensors"))) if path.is_dir() else False
         if sharded:
-            if not any(inside(path, root) for root in model_roots()):
+            if not any(_lexically_inside(path, root) for root in model_roots()):
                 listed = ", ".join(str(root) for root in model_roots())
                 raise ExportError(f"base model must live under a model folder ({listed}): {path}")
             return path
@@ -423,41 +446,12 @@ def apply_adapter(
     model,
     modules: dict[str, dict[str, Any]],
     scaling: float,
-    expert_scaling: float | None = None,
 ) -> int:
-    """Fold ``scaling * B @ A`` into every targeted weight. Returns the count.
-
-    A routed-expert pair carries its own scaling when the adapter trained the
-    experts at a different rank from the attention modules.
-    """
+    """Fold ``scaling * B @ A`` into every targeted weight. Returns the count."""
     import torch
 
     applied = 0
     for name, pair in sorted(modules.items()):
-        if "::" in name:
-            module_name, _, suffix = name.rpartition("::")
-            parameter_name = {"gate_up": "gate_up_proj", "down": "down_proj"}.get(suffix)
-            if parameter_name is None:
-                raise ExportError(f"unknown expert adapter suffix in {name}")
-            module, resolved = _find_module(model, module_name)
-            weight = getattr(module, parameter_name, None)
-            if weight is None and hasattr(module, "base"):
-                # The model may already carry the adapter wrapper; the 3-D
-                # experts live on the frozen base module inside it.
-                weight = getattr(module.base, parameter_name, None)
-            if weight is None:
-                raise ExportError(f"module {resolved} has no {parameter_name}")
-            a = pair["A"].to(torch.float32)
-            b = pair["B"].to(torch.float32)
-            delta = torch.bmm(b, a) * (scaling if expert_scaling is None else expert_scaling)
-            if tuple(delta.shape) != tuple(weight.shape):
-                raise ExportError(
-                    f"expert delta shape {tuple(delta.shape)} does not match {resolved} "
-                    f"{parameter_name} {tuple(weight.shape)}"
-                )
-            weight.data.add_(delta.to(weight.dtype))
-            applied += 1
-            continue
         module, resolved = _find_module(model, name)
         weight = getattr(module, "weight", None)
         if weight is None and hasattr(module, "base"):
@@ -542,7 +536,7 @@ def merge_checkpoint(
     out.mkdir(parents=True, exist_ok=True)
 
     model = load_base_model(base)
-    applied = apply_adapter(model, modules, scaling, meta.get("expert_scaling"))
+    applied = apply_adapter(model, modules, scaling)
     # A checkpoint can name a sidecar this model does not have (an older run on
     # a small export). Closing it would be a claim about a graph that is not
     # there, and the sidecar check would fail on a folder that is correct.
@@ -846,21 +840,23 @@ def build_llama_dir(merged: Path, work: Path, base: Path) -> dict[str, Any]:
 
 
 def find_converter() -> Path:
-    converter = LLAMA_CPP / "convert_hf_to_gguf.py"
+    root = llama_cpp_root()
+    converter = root / "convert_hf_to_gguf.py"
     if not converter.is_file():
         raise ExportError(
             "llama.cpp converter not found at "
-            f"{converter}. Run .\\setup.ps1 -LlamaCpp (or clone "
-            "https://github.com/ggml-org/llama.cpp into "
-            f"{LLAMA_CPP}) before exporting GGUF."
+            f"{converter}. Set llama_cpp_path in configs/paths.json to a llama.cpp "
+            "checkout, or clone https://github.com/ggml-org/llama.cpp into "
+            f"{LLAMA_CPP} before exporting GGUF."
         )
     return converter
 
 
 def find_quantizer() -> Path | None:
+    root = llama_cpp_root()
     names = ("llama-quantize.exe", "llama-quantize", "quantize.exe", "quantize")
     for name in names:
-        found = sorted(LLAMA_CPP.rglob(name))
+        found = sorted(root.rglob(name))
         if found:
             preferred = [p for p in found if "release" in str(p).lower()]
             return (preferred or found)[0]

@@ -46,24 +46,12 @@ class RunConfig(BaseModel):
     token_cache: bool = True
     # Copy batches into page-locked memory so the copy to the card can overlap.
     pin_memory: bool = True
-    # One grouped multiply over all experts instead of a Python loop per expert.
-    expert_kernel: bool = True
     packing: bool = True
     # full = every sidecar (slow at long context), fast = skip the two
     # per-token sequential sidecars (liquid/recurrent), core = dense core only.
     train_mode: Literal["full", "fast", "core"] = "fast"
     resume_from: str | None = Field(default=None, max_length=300)
-    # Expert adapters. Missing (None) leaves the expert blocks untouched. 0
-    # stores the experts as int8 and trains attention only, which is what makes
-    # a 7B Mixture-of-Experts fit on a 12 GB card.
-    expert_lora_r: int | None = Field(default=None, ge=0, le=256)
-    expert_lora_alpha: int = Field(default=0, ge=0, le=2048)
-    expert_lora_int8: bool = False
-    expert_host_quantise: bool = False
-    # The expert keys above belong to a stock MoE base. They do nothing on LFM3,
-    # so this one flag guards them, it is off by default, and the trainer refuses
-    # it on this base.
-    legacy_moe_adapters: bool = False
+
 
     @model_validator(mode="after")
     def _needs_a_stop_condition(self) -> RunConfig:

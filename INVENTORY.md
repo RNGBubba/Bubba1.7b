@@ -30,7 +30,6 @@ Files: **54**
 - `TrainWebsite/tests/test_estimate.py`
 - `TrainWebsite/tests/test_eval_page.py`
 - `TrainWebsite/tests/test_evalscope.py`
-- `TrainWebsite/tests/test_expert_lora.py`
 - `TrainWebsite/tests/test_export_base_roots.py`
 - `TrainWebsite/tests/test_export_log.py`
 - `TrainWebsite/tests/test_fixed_eval.py`
@@ -211,7 +210,6 @@ Files: **13**
 - `TrainWebsite/trainer/compat.py`
 - `TrainWebsite/trainer/data.py`
 - `TrainWebsite/trainer/doctor.py`
-- `TrainWebsite/trainer/expert_kernel.py`
 - `TrainWebsite/trainer/export.py`
 - `TrainWebsite/trainer/internals.py`
 - `TrainWebsite/trainer/lora.py`

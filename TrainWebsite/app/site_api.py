@@ -450,11 +450,31 @@ def train_create(request: Request, payload: dict[str, Any] | None = Body(default
                 ),
             )
     if not verified and model.get("trusted"):
+        if is_standin:
+            trust_detail = "the stand-in loads no weights"
+        else:
+            trusted_now, trust_detail = config.verify_trusted_model(
+                str(model["path"]), str(model.get("trust_sha256") or "")
+            )
+            if not trusted_now:
+                # The record is a promise; the hash is the gate. A base that
+                # changed since the record was written is refused here.
+                raise SiteError(
+                    409,
+                    "trusted_model_changed",
+                    f"The trust record does not match {model['folder']}: {trust_detail}.",
+                    field="model_id",
+                    action=(
+                        "Put the base back as the record saw it, or write a new record in "
+                        f"{config.DATA / 'site' / 'models.d'}<id>.json after you check the "
+                        "new weights."
+                    ),
+                )
         job_env["TRAINWEBSITE_ALLOW_UNVERIFIED"] = "1"
         reason = str(model.get("trust_reason") or "the model record says trusted")
         warnings.append(
-            "This folder records no export hash that matches its weights, so the "
-            f"run starts UNVERIFIED. Reason on record: {reason}."
+            f"This folder is trusted by record, not by a manifest ({trust_detail}). "
+            f"Reason on record: {reason}."
         )
     if site_jobs.blocking():
         holder = site_jobs.blocking() or {}

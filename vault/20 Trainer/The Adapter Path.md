@@ -55,9 +55,9 @@ The site starts `trainer/train.py` under the interpreter named by `trainer_pytho
 
 When the process ends, the supervisor writes its own `result.json` (state, exit code, reason, status) and keeps the trainer's file under the `trainer` key. A finished run therefore has the loss curve, the base hash and the adapter path in the same file the page reads.
 
-## The expert keys are off for this base
+## The expert arm is gone
 
-`expert_lora_r`, `expert_lora_int8` and `expert_host_quantise` belong to a stock Mixture-of-Experts base whose experts are 3-D tensors. LFM3 has none. One flag, `legacy_moe_adapters`, guards them: it is false by default, and the trainer refuses it when `model_type` is `lfm3`, and refuses any expert key without it. The error names the flag and the base. A test proves both refusals on the real base file, before any weight loads.
+The expert LoRA branch, its kernel file, the four `expert_lora_*`/`expert_host_quantise` keys and the `legacy_moe_adapters` flag were cut on 2026-12-12: no accepted base can reach them, so they were dead code. The save, load and merge path stays and has no expert suffix or scaling left. A test asserts that no trainer file mentions the old names and that `train.py`, `lora.py`, `export.py` and `merge_stream.py` carry no branch for them.
 
 ## The result file
 
@@ -106,4 +106,4 @@ The schema and the Train page accept up to 32,768, and the page warns above 8,19
 
 `tests/test_trainer_build.py` covers the geometry read, the old-base refusals, the adapter coverage refusal, the per-type rates, the hash guard, the result file on success and on failure, the repeat-loop guard, the rollback, and the answer check run end to end. The real-model tests need `BUBBA_LFM3_MODEL` (default `F:/bubba-cache/lfm3`) and a CUDA card, and skip without them.
 
-The cache test generates 24 tokens, so it meets the "at least 20" rule, and it asserts the cached arm really loops. The trainer also refuses to start when any trainable tensor is not an adapter tensor, so a frozen base is checked at run time as well as in the tests. The MoE test proves the flag and the expert keys refuse on this base.
+The cache test generates 24 tokens, so it meets the "at least 20" rule, and it asserts the cached arm really loops. The trainer also refuses to start when any trainable tensor is not an adapter tensor, so a frozen base is checked at run time as well as in the tests. `test_save_load_and_merge_still_work` proves the kept path end to end, and `test_the_expert_arm_is_removed` proves the cut.
