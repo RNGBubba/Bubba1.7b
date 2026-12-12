@@ -8,6 +8,7 @@ path: vault/90 Log
 
 One dated note per change pass, newest first, so a reader can see what changed, why, and what broke.
 
+- [[2026-12-12 Release Check]]: `scripts/check_release.py` is the publish gate; the clean tree passes, a fake key and a missing README section fail with the right message, and the guard workflow runs it as a second job.
 - [[2026-12-12 README Rebuild]]: the root README is the front door again: six sections, about two screens, 30 relative vault links and 0 broken, every command run; the long test, site, serving and memory histories stay in their notes.
 - [[2026-12-12 Public Repo]]: the public repo exists; the guard covers weights, runs, the store, the memory mirror and machine files; the scan found a home-folder path in two committed proof files, so the push stopped before anything left the machine.
 - [[2026-12-12 Continued Training]]: a merged checkpoint is a base for the next run; the config and result carry `continued_from`, `base_step` and `base_tokens` (the result adds `merged_from`), the lineage carries `run_id` and `merged`, the preflight accepts the merged folder's own manifest when the vendor record is stale, a merge now writes a manifest even for the real LFM3 base (no `bubba_export.json`) and a CLI merge is read from `export.json`, a rollback keeps the merged run id, and `recover.py` writes `interrupted`; the site recovery scan/tests now accept `interrupted` (cross-owner, on the coordinator's instruction), the four states are in [[Recovery States]], and the card proof is open because Chat 3's serving held the card.
