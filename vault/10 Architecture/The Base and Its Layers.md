@@ -24,7 +24,7 @@ Estimate: 1.7B parameters, about 3.4 GB in bf16 and about 0.9 to 1.1 GB in 4-bit
 
 - `TrainWebsite/trainer/train.py` loads the folder with `AutoModelForCausalLM.from_pretrained(..., trust_remote_code=True)`. It asks for 4-bit NF4 with double quantisation and a bf16 compute dtype when CUDA is present.
 - `bubba/serving/backend.py` is the `TransformersBackend`. It loads a folder, keeps one model in memory and generates token by token.
-- The site can also drive llama.cpp (`TrainWebsite/app/llamacpp.py`), which is the path the release will use.
+- The site can also drive llama.cpp through `python -m bubba.serving --engine llamacpp --config configs/serving-llamacpp.json`; the site's `site_llamacpp.command` builds that command. The older `TrainWebsite/app/llamacpp.py` is unused dead code and is not the start path.
 
 ## Why the base stays frozen
 

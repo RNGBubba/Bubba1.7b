@@ -38,4 +38,4 @@ Back to [[50 Website]].
 
 - The doctor job is not built: `POST /doctor` returns `503 doctor_not_built`. The card says so.
 - The newest snapshot can be an old-home snapshot because the configured snapshot root is `F:\Snapshots`; it is real, not invented.
-- No model folder exists in the new home, so the first-run chat cannot answer yet.
+- LFM3 is present at `F:/bubba-models/lfm3` and Serve loads it; the first-run chat can answer, but it has no trained adapter.

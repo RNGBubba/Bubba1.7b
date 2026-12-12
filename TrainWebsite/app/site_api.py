@@ -13,6 +13,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Iterable
@@ -1275,6 +1276,134 @@ def _chat_load(session_id: str) -> dict[str, Any]:
     return payload
 
 
+# One live stream per conversation.  The stop route finds it by session id, so
+# a page reload (a new browser request) can still stop the generation.
+_ACTIVE_STREAMS: dict[str, dict[str, Any]] = {}
+_STREAMS_LOCK = threading.Lock()
+
+
+def _stream_begin(session_id: str) -> dict[str, Any]:
+    with _STREAMS_LOCK:
+        if session_id in _ACTIVE_STREAMS:
+            raise SiteError(
+                409,
+                "stream_running",
+                "This conversation is still answering. Stop it or wait for it to end.",
+                action="Press Stop, then send the next message.",
+            )
+        row = {
+            "id": os.urandom(6).hex(),
+            "stop": threading.Event(),
+            "finished": threading.Event(),
+            "started_at": now_iso(),
+        }
+        _ACTIVE_STREAMS[session_id] = row
+        return row
+
+
+def _stream_end(session_id: str, row: dict[str, Any]) -> None:
+    with _STREAMS_LOCK:
+        if _ACTIVE_STREAMS.get(session_id) is row:
+            _ACTIVE_STREAMS.pop(session_id, None)
+    row["finished"].set()
+
+
+def _chat_save(
+    record: dict[str, Any],
+    messages: list[dict[str, Any]],
+    text: str,
+    *,
+    trail: list[dict[str, Any]] | None = None,
+    stopped: bool = False,
+    server: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Write one assistant message, complete or stopped, onto the transcript."""
+
+    answer: dict[str, Any] = {
+        "role": "assistant",
+        "content": str(text),
+        "created_at": now_iso(),
+    }
+    if trail:
+        answer["tool_steps"] = list(trail)
+    if stopped:
+        answer["stopped"] = True
+        answer["stop_reason"] = "Stopped from the Chat page"
+    record["messages"] = list(messages) + [answer]
+    if server:
+        record["model_id"] = server.get("model_id")
+    record["updated_at"] = now_iso()
+    write_json(_chat_path(str(record["id"])), record)
+    return answer
+
+
+def _plain_events(
+    messages: list[dict[str, Any]],
+    server: dict[str, Any],
+    *,
+    max_tokens: int,
+    temperature: float,
+    stop: threading.Event,
+) -> Iterable[tuple[str, Any]]:
+    """The no-tools path as a real stream, so Stop closes the model call too."""
+
+    port = int(server.get("port") or 8000)
+    finish_reasons: list[str] = []
+    usage: dict[str, Any] = {}
+    try:
+        with httpx.stream(
+            "POST",
+            f"http://127.0.0.1:{port}/v1/chat/completions",
+            json={
+                "model": server.get("model_id"),
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "stream": True,
+            },
+            timeout=httpx.Timeout(120.0, connect=10.0),
+        ) as response:
+            if response.status_code >= 400:
+                body = response.read().decode("utf-8", "replace")[:1000]
+                raise SiteError(
+                    503,
+                    "server_error",
+                    f"The model server returned {response.status_code}.",
+                    action="Check the Serve log.",
+                    details={"body": body},
+                )
+            for line in response.iter_lines():
+                if stop.is_set():
+                    yield "stopped", None
+                    return
+                line = line.strip()
+                if not line.startswith("data: "):
+                    continue
+                data = line[6:]
+                if data == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                except ValueError:
+                    continue
+                usage = chunk.get("usage") or usage
+                choice = (chunk.get("choices") or [{}])[0]
+                delta = choice.get("delta") or {}
+                piece = delta.get("content")
+                if piece:
+                    yield "token", str(piece)
+                if choice.get("finish_reason"):
+                    finish_reasons.append(str(choice["finish_reason"]))
+    except httpx.HTTPError as exc:
+        raise SiteError(
+            503,
+            "server_unreachable",
+            f"The model server did not answer: {type(exc).__name__}: {exc}",
+            action="Check the Serve page's log.",
+        ) from None
+    yield "done", {"answer": "", "steps": [], "finish_reasons": finish_reasons, "usage": usage}
+
+
 @router.get("/chat/sessions")
 def chat_sessions(limit: int = Query(50, ge=1, le=200), cursor: str = "") -> dict[str, Any]:
     root = site_root() / "chat"
@@ -1518,6 +1647,20 @@ def chat_message(session_id: str, request: Request, payload: dict[str, Any] | No
     return JSONResponse(status_code=201, content=_chat_reply(record, _body(payload)))
 
 
+@router.get("/chat/sessions/{session_id}/stream")
+def chat_stream_status(session_id: str) -> dict[str, Any]:
+    """Whether a reloaded page can still stop a generation for this session."""
+
+    _chat_load(session_id)
+    with _STREAMS_LOCK:
+        row = _ACTIVE_STREAMS.get(session_id)
+        return {
+            "active": bool(row),
+            "stream_id": row.get("id") if row else None,
+            "started_at": row.get("started_at") if row else None,
+        }
+
+
 @router.post("/chat/sessions/{session_id}/stream")
 def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
     _mutation(request)
@@ -1533,39 +1676,42 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
     context = prepared["context"]
     server = prepared["server"]
     tools = prepared["tools"]
+    active = _stream_begin(session_id)
 
     def events() -> Iterable[str]:
+        completed = False
+        pieces: list[str] = []
+        trail: list[dict[str, Any]] = []
         try:
+            # The user's turn is kept even if the answer fails or is stopped.
+            record["messages"] = messages
+            record["model_id"] = server.get("model_id")
+            record["updated_at"] = now_iso()
+            write_json(_chat_path(str(record["id"])), record)
             if tools:
-                # The user's turn is kept even if the loop fails after this point.
-                record["messages"] = messages
-                record["model_id"] = server.get("model_id")
-                record["updated_at"] = now_iso()
-                write_json(_chat_path(str(record["id"])), record)
-                trail: list[dict[str, Any]] = []
                 for kind, value in site_tools.stream_events(
                     site_tools.question(messages[:-1], content),
                     server=server,
                     max_tokens=max_tokens,
                     temperature=temperature,
+                    stop=active["stop"],
                 ):
                     if kind == "token":
+                        pieces.append(str(value))
                         yield f"event: token\ndata: {json.dumps({'text': value})}\n\n"
                     elif kind == "tools":
                         trail = value
                         yield f"event: tools\ndata: {json.dumps({'steps': value})}\n\n"
                     elif kind == "done":
                         trail = value.get("steps") or trail
-                        answer = {
-                            "role": "assistant",
-                            "content": str(value.get("answer") or ""),
-                            "created_at": now_iso(),
-                        }
-                        if trail:
-                            answer["tool_steps"] = trail
-                        record["messages"] = messages + [answer]
-                        record["updated_at"] = now_iso()
-                        write_json(_chat_path(str(record["id"])), record)
+                        answer = _chat_save(
+                            record,
+                            messages,
+                            str(value.get("answer") or "".join(pieces)),
+                            trail=trail,
+                            server=server,
+                        )
+                        completed = True
                         yield (
                             "event: done\ndata: "
                             + json.dumps(
@@ -1573,16 +1719,87 @@ def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | Non
                             )
                             + "\n\n"
                         )
+                        return
+                    elif kind == "stopped":
+                        answer = _chat_save(
+                            record,
+                            messages,
+                            "".join(pieces),
+                            trail=trail,
+                            stopped=True,
+                            server=server,
+                        )
+                        completed = True
+                        yield f"event: stopped\ndata: {json.dumps({'message': answer, 'context': context})}\n\n"
+                        return
                     elif kind == "error":
                         raise SiteError(502, "tool_loop_failed", str(value))
                 return
-            result = _chat_reply(record, body)
-            text = str(result["message"]["content"])
-            for index in range(0, len(text), 80):
-                yield f"event: token\ndata: {json.dumps({'text': text[index:index + 80]})}\n\n"
-            yield f"event: done\ndata: {json.dumps(result)}\n\n"
+            for kind, value in _plain_events(
+                messages,
+                server,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                stop=active["stop"],
+            ):
+                if kind == "token":
+                    pieces.append(str(value))
+                    yield f"event: token\ndata: {json.dumps({'text': value})}\n\n"
+                elif kind == "stopped":
+                    answer = _chat_save(
+                        record,
+                        messages,
+                        "".join(pieces),
+                        stopped=True,
+                        server=server,
+                    )
+                    completed = True
+                    yield f"event: stopped\ndata: {json.dumps({'message': answer, 'context': context})}\n\n"
+                    return
+                elif kind == "done":
+                    answer = _chat_save(
+                        record,
+                        messages,
+                        "".join(pieces),
+                        server=server,
+                    )
+                    completed = True
+                    yield (
+                        "event: done\ndata: "
+                        + json.dumps(
+                            {
+                                "message": answer,
+                                "tool_steps": [],
+                                "context": context,
+                                "usage": value.get("usage") or {},
+                            }
+                        )
+                        + "\n\n"
+                    )
+                    return
+            # A stream that ends without a done event is not a clean save.  The
+            # page's guard shows "did not finish"; the server leaves the user
+            # turn in place and writes no assistant message.
+        except GeneratorExit:
+            active["stop"].set()
+            if not completed:
+                try:
+                    _chat_save(
+                        record,
+                        messages,
+                        "".join(pieces),
+                        trail=trail,
+                        stopped=True,
+                        server=server,
+                    )
+                except OSError:
+                    pass
+            raise
         except SiteError as exc:
             yield f"event: error\ndata: {json.dumps(os_error(exc))}\n\n"
+        finally:
+            active["stop"].set()
+            _stream_end(session_id, active)
 
     return StreamingResponse(events(), media_type="text/event-stream")
 
@@ -1593,9 +1810,22 @@ def os_error(exc: SiteError) -> dict[str, Any]:
 
 @router.post("/chat/sessions/{session_id}/stop")
 def chat_stop(session_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    """Stop the one live generation for this session, even from a new page."""
+
     _mutation(request)
     _chat_load(session_id)
-    raise SiteError(404, "unknown_stream", "That stream is not running.")
+    with _STREAMS_LOCK:
+        row = _ACTIVE_STREAMS.get(session_id)
+    if row is None:
+        raise SiteError(404, "unknown_stream", "That stream is not running.")
+    row["stop"].set()
+    finished = bool(row["finished"].wait(15))
+    return {
+        "stopped": True,
+        "stream_id": row["id"],
+        "finished": finished,
+        "message": "The generation is stopped; the partial reply is saved." if finished else "Stop requested; the stream is closing.",
+    }
 
 
 @router.get("/chat/tools")
@@ -2068,9 +2298,37 @@ def _eval_defaults() -> dict[str, Any]:
     models = _model_list()
     servable = next((item for item in models if item.get("servable")), None)
     server = serve_status()
+    facts = site_llamacpp.facts()
+    gguf = str(server.get("gguf") or facts.get("gguf") or "")
+    gguf_name = Path(gguf).name if gguf else "GGUF model"
+    gguf_model = {
+        "id": str(server.get("model_id") or facts.get("alias") or "gguf"),
+        "display_name": f"{gguf_name} (llama.cpp)",
+        "status": "ready" if facts.get("ready") else "not ready",
+        "usable": bool(facts.get("ready") and facts.get("gguf_exists")),
+        "transport": "llamacpp",
+        "gguf": gguf or None,
+    }
+    transport = str(server.get("engine") or ("pytorch" if servable else "llamacpp"))
     return {
         "models": models,
         "default_model": servable["id"] if servable else None,
+        "gguf_model": gguf_model,
+        "transport": transport,
+        "transports": [
+            {
+                "id": "llamacpp",
+                "label": "llama.cpp (GGUF)",
+                "ready": bool(facts.get("ready") and facts.get("gguf_exists")),
+                "model": gguf_model,
+            },
+            {
+                "id": "pytorch",
+                "label": "PyTorch",
+                "ready": bool(servable),
+                "models": models,
+            },
+        ],
         "suites": ["fixed", "evalscope"],
         "limits": [100, 500, 1000, 5000],
         "contexts": [4096, 8192, 16384, 32768, 65536, 131072, 256000],
@@ -2087,39 +2345,105 @@ def eval_defaults() -> dict[str, Any]:
 @router.post("/eval/preview")
 def eval_preview(payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
     body = _body(payload)
-    model_id = str(body.get("model_id") or "").strip()
-    if not model_id:
-        raise SiteError(400, "missing_model", "Choose a model.", field="model_id")
-    model = _model_or_error(model_id)
     suite = str(body.get("suite") or "fixed")
     if suite not in {"fixed", "evalscope"}:
         raise SiteError(400, "invalid_suite", "Suite must be fixed or evalscope.", field="suite")
     server = serve_status()
-    same = bool(server.get("running") and server.get("model_id") == model["id"])
-    block = site_jobs.blocking()
-    blocking = []
-    if not model.get("usable"):
+    transport = str(body.get("transport") or server.get("engine") or "")
+    if not transport:
+        transport = "pytorch" if _model_list(servable=True) else "llamacpp"
+    if transport not in {"llamacpp", "pytorch"}:
+        raise SiteError(400, "invalid_transport", "Transport must be llamacpp or pytorch.", field="transport")
+    facts = site_llamacpp.facts()
+    gguf = str(server.get("gguf") or facts.get("gguf") or "")
+    if transport == "llamacpp":
+        model_id = str(body.get("model_id") or server.get("model_id") or facts.get("alias") or "gguf").strip()
+        model_ready = bool(facts.get("ready") and facts.get("gguf_exists"))
+        model = {"id": model_id, "usable": model_ready, "display_name": Path(gguf).name if gguf else "GGUF model"}
+        same = bool(server.get("running") and server.get("engine") == "llamacpp")
+    else:
+        model_id = str(body.get("model_id") or "").strip()
+        if not model_id:
+            raise SiteError(400, "missing_model", "Choose a model.", field="model_id")
+        model = _model_or_error(model_id)
+        model_ready = bool(model.get("usable"))
+        same = bool(server.get("running") and server.get("model_id") == model["id"])
+    blocking: list[str] = []
+    if not model_ready:
         blocking.append("model is not ready")
     if not server.get("running"):
         blocking.append("no model server is running")
     elif not same:
-        blocking.append("the running server is a different model")
+        blocking.append(
+            f"the running server is not this model on {transport}"
+            if transport == "pytorch"
+            else "the running server is not llama.cpp"
+        )
+    block = site_jobs.blocking()
     if block and block.get("kind") in {"train", "capture"}:
         blocking.append(f"the card is held by {block.get('kind')}")
+    limit = int(body.get("limit") or 100)
+    if suite == "fixed":
+        limit = max(1, min(limit, 300))
     return {
         "model_id": model["id"],
+        "transport": transport,
+        "transport_label": "llama.cpp (GGUF)" if transport == "llamacpp" else "PyTorch",
+        "gguf": gguf or None,
         "suite": suite,
-        "limit": int(body.get("limit") or 100),
+        "limit": limit,
         "ctx": int(body.get("ctx") or 8192),
         "batch_size": int(body.get("batch_size") or 1),
         "seed": int(body.get("seed") or 42),
-        "model_ready": bool(model.get("usable")),
+        "model_ready": model_ready,
         "server_ready": bool(server.get("running")),
         "same_model": same,
         "card_busy": bool(block),
         "blocking": blocking,
         "can_start": not blocking,
     }
+
+
+def _eval_view(job: dict[str, Any]) -> dict[str, Any]:
+    view = site_jobs.job_view(job)
+    folder = Path(str(view["folder"]))
+    result = read_json(folder / "result.json", None)
+    if isinstance(result, dict):
+        view["result"] = result
+    job_config = read_json(folder / "config.json", None)
+    if isinstance(job_config, dict):
+        view["config"] = job_config
+    return view
+
+
+def _eval_finalize(
+    job_id: str, folder: Path, report_path: Path, transport: str, model_id: str, gguf: str | None
+) -> None:
+    """Wait for the child, then write the transport beside its score."""
+
+    job: dict[str, Any] = {}
+    deadline = time.monotonic() + 3600
+    while time.monotonic() < deadline:
+        try:
+            job = site_jobs.load(job_id)
+        except SiteError:
+            return
+        if job.get("state") in {"finished", "failed", "stopped"}:
+            break
+        time.sleep(0.5)
+    report = read_json(report_path, None)
+    result = {
+        "transport": transport,
+        "model_id": model_id,
+        "gguf": gguf,
+        "state": job.get("state"),
+        "exit_code": (job.get("terminal") or {}).get("exit_code"),
+        "score": (report or {}).get("score") if isinstance(report, dict) else None,
+        "total": (report or {}).get("total") if isinstance(report, dict) else None,
+        "summary": (report or {}).get("summary") if isinstance(report, dict) else None,
+        "report": str(report_path) if report_path.is_file() else None,
+    }
+    write_json(folder / "result.json", result)
 
 
 @router.post("/eval/jobs")
@@ -2133,16 +2457,54 @@ def eval_create(request: Request, payload: dict[str, Any] | None = Body(default=
             "Start the chosen model on the Serve page. The eval does not start a model of its own.",
             action="Open Serve, start the model, then try the eval again.",
         )
-    raise SiteError(
-        503, "eval_not_built",
-        "The fixed eval runner is not built in this pass. Nothing was run.",
-        action="Use the old Eval page until the eval workstream lands.",
-    )
+    if not preview["can_start"]:
+        raise SiteError(409, "eval_blocked", "; ".join(preview["blocking"]), action="Clear the blocking item and preview again.")
+    if preview["suite"] != "fixed":
+        raise SiteError(
+            503, "eval_not_built",
+            "The EvalScope suite is not built in this pass. Nothing was run.",
+            action="Choose the fixed suite.",
+        )
+    job_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.urandom(2).hex()}"
+    folder = site_root() / "jobs" / job_id
+    report_path = folder / "report.json"
+    server = serve_status()
+    base_url = str(server.get("proxy_url") or f"http://127.0.0.1:{server.get('port')}")
+    fixed = config.PROJECT / "data" / "eval" / "fixed_v2.jsonl"
+    command = [
+        sys.executable,
+        str(config.PROJECT / "scripts" / "run_eval.py"),
+        "--base-url", base_url,
+        "--eval", str(fixed),
+        "--limit", str(preview["limit"]),
+        "--greedy",
+        "--out", str(report_path),
+    ]
+    config_payload = {
+        "model_id": preview["model_id"],
+        "transport": preview["transport"],
+        "gguf": preview["gguf"],
+        "suite": "fixed",
+        "limit": preview["limit"],
+        "ctx": preview["ctx"],
+        "batch_size": preview["batch_size"],
+        "seed": preview["seed"],
+        "report": str(report_path),
+    }
+    job = site_jobs.create("eval", job_id=job_id, config_payload=config_payload, command=command)
+    site_jobs.start(job_id)
+    threading.Thread(
+        target=_eval_finalize,
+        args=(job_id, folder, report_path, preview["transport"], preview["model_id"], preview["gguf"]),
+        daemon=True,
+        name=f"eval-result-{job_id}",
+    ).start()
+    return JSONResponse(status_code=202, content=_eval_view(site_jobs.load(job_id)))
 
 
 @router.get("/eval/jobs")
 def eval_jobs(limit: int = Query(50, ge=1, le=200), cursor: str = "") -> dict[str, Any]:
-    rows = [site_jobs.job_view(row) for row in site_jobs.list_jobs("eval", limit)]
+    rows = [_eval_view(row) for row in site_jobs.list_jobs("eval", limit)]
     return {"items": rows}
 
 
@@ -2151,7 +2513,7 @@ def eval_job(job_id: str) -> dict[str, Any]:
     job = site_jobs.load(job_id)
     if job.get("kind") != "eval":
         raise SiteError(404, "unknown_eval", f"No eval job {job_id!r}.")
-    return site_jobs.job_view(job)
+    return _eval_view(job)
 
 
 @router.post("/eval/jobs/{job_id}/stop")
@@ -2160,7 +2522,7 @@ def eval_stop(job_id: str, request: Request) -> dict[str, Any]:
     job = site_jobs.load(job_id)
     if job.get("kind") != "eval":
         raise SiteError(404, "unknown_eval", f"No eval job {job_id!r}.")
-    return site_jobs.job_view(site_jobs.stop(job_id))
+    return _eval_view(site_jobs.stop(job_id))
 
 
 @router.get("/eval/dashboard")

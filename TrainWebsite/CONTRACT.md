@@ -998,6 +998,7 @@ The eight rebuilt pages use `/api/v2`. The old `/api` table above is kept for th
 | PATCH | `/api/v2/chat/sessions/{session_id}` |
 | DELETE | `/api/v2/chat/sessions/{session_id}` |
 | POST | `/api/v2/chat/sessions/{session_id}/messages` |
+| GET | `/api/v2/chat/sessions/{session_id}/stream` |
 | POST | `/api/v2/chat/sessions/{session_id}/stream` |
 | POST | `/api/v2/chat/sessions/{session_id}/stop` |
 | GET | `/api/v2/chat/tools` |

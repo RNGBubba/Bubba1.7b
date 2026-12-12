@@ -273,9 +273,17 @@ B.pages.chat = async function chatPage() {
   const session = await B.api('/chat/sessions/' + encodeURIComponent(B.chatSession));
   B.chatState.session = session;
   const messages = session.messages || [];
-  B.$('#messages').innerHTML = messages.length ? messages.map((message) => `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span><div class="body">${B.esc(message.content || '')}</div>${message.role === 'assistant' ? B.renderToolSteps(message.tool_steps) : ''}</div>`).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
+  B.$('#messages').innerHTML = messages.length ? messages.map((message) => `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span><div class="body">${B.esc(message.content || '')}</div>${message.stopped ? `<div class="note warn" style="margin-top:8px">Stopped${message.stop_reason ? ': ' + B.esc(message.stop_reason) : ''}. The partial reply was kept.</div>` : ''}${message.role === 'assistant' ? B.renderToolSteps(message.tool_steps) : ''}</div>`).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
   const box = B.$('#messages');
   box.scrollTop = box.scrollHeight;
+  // A reload is a new page but not a new server stream.  If one is still
+  // live, this page must be able to stop it with the same button.
+  const live = await B.safe(() => B.api('/chat/sessions/' + encodeURIComponent(B.chatSession) + '/stream'), { active: false });
+  if (live && live.active) {
+    const meta = B.$('#chat-meta');
+    if (meta) meta.textContent = 'A reply is still generating on the server. Press Stop to keep its partial text.';
+    B.$$('[data-chat-stop]', root).forEach((button) => { button.disabled = false; });
+  }
   const text = B.$('#chat-text');
   const send = async () => {
     const content = text.value.trim();
@@ -303,6 +311,7 @@ B.pages.chat = async function chatPage() {
       let answer = '';
       let steps = [];
       let saved = false;
+      let stopped = false;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -327,6 +336,11 @@ B.pages.chat = async function chatPage() {
             answer = payload.message.content || answer;
             steps = payload.tool_steps || steps;
             saved = true;
+          } else if (kind === 'stopped' && payload && payload.message) {
+            answer = payload.message.content || answer;
+            steps = payload.message.tool_steps || steps;
+            stopped = true;
+            saved = true;
           } else if (kind === 'error') {
             throw new Error((payload && payload.error && payload.error.message) || 'The model did not answer.');
           }
@@ -337,10 +351,11 @@ B.pages.chat = async function chatPage() {
       if (pending) {
         pending.removeAttribute('id');
         pending.querySelector('.body').textContent = answer || '(empty reply)';
+        if (stopped) pending.insertAdjacentHTML('beforeend', '<div class="note warn" style="margin-top:8px">Stopped. The partial reply is saved.</div>');
         const box = B.$('#pending-tools');
         if (box) { box.innerHTML = B.renderToolSteps(steps); box.removeAttribute('id'); }
       }
-      B.toast('Reply saved in this chat.');
+      B.toast(stopped ? 'Stopped. The partial reply is saved.' : 'Reply saved in this chat.');
       await B.safe(() => B.pages.chat(), null);
     } catch (error) {
       const pending = B.$('#pending-reply');
@@ -354,7 +369,22 @@ B.pages.chat = async function chatPage() {
   };
   B.$$('[data-chat-send]', root).forEach((button) => button.addEventListener('click', send));
   text?.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } });
-  B.$$('[data-chat-stop]', root).forEach((button) => button.addEventListener('click', () => { if (B.chatState.abort) B.chatState.abort.abort(); }));
+  B.$$('[data-chat-stop]', root).forEach((button) => button.addEventListener('click', async () => {
+    if (!B.chatSession) return;
+    button.disabled = true;
+    try {
+      const result = await B.post('/chat/sessions/' + encodeURIComponent(B.chatSession) + '/stop');
+      B.toast((result && result.message) || 'Stop requested.');
+      await B.safe(() => B.pages.chat(), null);
+    } catch (error) {
+      if (/not running|unknown_stream/i.test(error.message || '')) {
+        B.toast('The reply already ended.');
+        await B.safe(() => B.pages.chat(), null);
+      } else {
+        B.toast(error.message, true);
+      }
+    }
+  }));
   B.$('#chat-tools')?.addEventListener('change', async (event) => {
     try {
       const state = await B.put('/chat/tools', { enabled: event.target.checked });
@@ -511,38 +541,44 @@ B.pages.eval = async function evalPage() {
     B.safe(() => B.api('/eval/dashboard'), { running: false }),
   ]);
   const models = defaults.models || [];
-  const selected = B.evalModel && models.some((model) => model.id === B.evalModel) ? B.evalModel : (defaults.default_model || (models[0] || {}).id || '');
+  const transports = defaults.transports || [];
+  const transportIds = transports.map((item) => item.id);
+  const transport = B.evalTransport && transportIds.includes(B.evalTransport) ? B.evalTransport : (defaults.transport || (transports[0] || {}).id || 'pytorch');
+  B.evalTransport = transport;
+  const modelsFor = transport === 'llamacpp' ? (defaults.gguf_model ? [defaults.gguf_model] : []) : models;
+  const selected = B.evalModel && modelsFor.some((model) => model.id === B.evalModel) ? B.evalModel : ((transport === 'llamacpp' ? (modelsFor[0] || {}).id : defaults.default_model) || (modelsFor[0] || {}).id || '');
   B.evalModel = selected;
   const root = B.$('#app');
   root.innerHTML = `
     <div class="spread" style="margin-bottom:18px"><div class="badge-row"><span class="pill ${defaults.server && defaults.server.running ? 'good' : 'warn'}">${defaults.server && defaults.server.running ? 'server running' : 'server required'}</span><span class="pill">${jobs.items.length} eval jobs</span><span class="pill">${dashboard.running ? 'dashboard running' : 'dashboard stopped'}</span></div><button class="btn small" type="button" data-eval-refresh>Refresh</button></div>
     <div class="grid two">
       <article class="card"><div class="spread"><h3>Plan an eval</h3><span class="pill">one form</span></div><form id="eval-form" class="stack" style="margin-top:14px">
-        <div class="form-grid"><div class="field wide"><label for="eval-model">Model</label><select class="select" id="eval-model">${models.length ? models.map((model) => `<option value="${B.esc(model.id)}" ${model.id === selected ? 'selected' : ''}>${B.esc(model.display_name)} - ${B.esc(model.status)}</option>`).join('') : '<option>No model</option>'}</select></div>
+        <div class="form-grid"><div class="field"><label for="eval-transport">Transport</label><select class="select" id="eval-transport">${transports.length ? transports.map((item) => `<option value="${B.esc(item.id)}" ${item.id === transport ? 'selected' : ''}>${B.esc(item.label)}${item.ready ? '' : ' - not ready'}</option>`).join('') : '<option value="pytorch">PyTorch</option>'}</select><span class="hint">GGUF is the llama.cpp server we serve. PyTorch is the development engine.</span></div><div class="field wide"><label for="eval-model">Model</label><select class="select" id="eval-model">${modelsFor.length ? modelsFor.map((model) => `<option value="${B.esc(model.id)}" ${model.id === selected ? 'selected' : ''}>${B.esc(model.display_name)} - ${B.esc(model.status || (model.usable ? 'ready' : 'not ready'))}</option>`).join('') : '<option>No model</option>'}</select></div>
         <div class="field"><label for="eval-suite">Suite</label><select class="select" id="eval-suite"><option value="fixed">Fixed set</option><option value="evalscope">EvalScope</option></select></div><div class="field"><label for="eval-limit">Limit</label><input class="input" id="eval-limit" type="number" min="1" value="100"></div>
         <div class="field"><label for="eval-ctx">Context</label><input class="input" id="eval-ctx" type="number" min="4096" max="256000" value="8192"></div><div class="field"><label for="eval-batch">Batch</label><input class="input" id="eval-batch" type="number" min="1" value="1"></div>
         <div class="field"><label for="eval-seed">Seed</label><input class="input" id="eval-seed" type="number" value="42"></div></div>
-        <div class="note">The eval reuses the running server. It never starts a second model or takes the card from training. Start the chosen model on Serve first.</div>
-        <div class="row"><button class="btn" type="button" data-eval-preview>Preview</button><button class="btn primary" type="submit" ${!models.length ? 'disabled' : ''}>Start eval</button></div>
+        <div class="note">The eval reuses the running server. It never starts a second model or takes the card from training. Start the chosen transport's model on Serve first.</div>
+        <div class="row"><button class="btn" type="button" data-eval-preview>Preview</button><button class="btn primary" type="submit" ${!modelsFor.length ? 'disabled' : ''}>Start eval</button></div>
         <div id="eval-preview"></div>
       </form></article>
       <article class="card"><div class="spread"><h3>EvalScope dashboard</h3><span class="pill">${dashboard.running ? 'running' : 'stopped'}</span></div><p style="margin-top:10px">The dashboard is its own job with a saved pid. It is not built in this pass; no process is started or claimed stopped.</p><div class="row" style="margin-top:12px"><button class="btn" type="button" data-dashboard-start>Start dashboard</button><button class="btn danger" type="button" data-dashboard-stop>Stop dashboard</button></div><div id="eval-dashboard-box" style="margin-top:10px"></div><hr class="subtle-hr"><p class="small faint">Feature 50 is open: there is no separate EvalScope command form. The one suite choice above is the whole form.</p></article>
     </div>
-    <section class="section"><div class="section-head"><div><h2>Eval jobs</h2><p>Only real job records. A missing runner is a plain error.</p></div></div>${jobs.items.length ? `<div class="table-wrap"><table><thead><tr><th>Id</th><th>State</th><th>Suite</th><th>Created</th><th></th></tr></thead><tbody>${jobs.items.map((job) => `<tr><td class="mono">${B.esc(job.id)}</td><td>${B.pill(job.state)}</td><td>${B.esc((job.config || {}).suite || '-')}</td><td>${B.ago(job.created_at)}</td><td>${['running','starting','adopted'].includes(job.state) ? `<button class="btn small" type="button" data-eval-stop="${B.esc(job.id)}">Stop</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>No eval job.</strong><p>The fixed runner is not built in this pass; the form still previews honestly.</p></div>'}</section>`;
+    <section class="section"><div class="section-head"><div><h2>Eval jobs</h2><p>Only real job records. A score and its transport come from the result file.</p></div></div>${jobs.items.length ? `<div class="table-wrap"><table><thead><tr><th>Id</th><th>State</th><th>Transport</th><th>Suite</th><th>Score</th><th>Created</th><th></th></tr></thead><tbody>${jobs.items.map((job) => `<tr><td class="mono">${B.esc(job.id)}</td><td>${B.pill(job.state)}</td><td>${B.esc(((job.config || {}).transport) || '-')}</td><td>${B.esc((job.config || {}).suite || '-')}</td><td>${job.result && job.result.score !== null && job.result.score !== undefined ? `${B.esc(job.result.score)}/${B.esc(job.result.total)}` : '-'}</td><td>${B.ago(job.created_at)}</td><td>${['running','starting','adopted'].includes(job.state) ? `<button class="btn small" type="button" data-eval-stop="${B.esc(job.id)}">Stop</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>No eval job.</strong><p>Preview a tiny fixed run against the running server; the result records its transport.</p></div>'}</section>`;
   const preview = async () => {
     const box = B.$('#eval-preview');
     box.innerHTML = '<div class="loading"><span class="spinner"></span> Checking the plan...</div>';
     try {
-      const result = await B.post('/eval/preview', { model_id: B.$('#eval-model').value, suite: B.$('#eval-suite').value, limit: Number(B.$('#eval-limit').value), ctx: Number(B.$('#eval-ctx').value), batch_size: Number(B.$('#eval-batch').value), seed: Number(B.$('#eval-seed').value) });
-      box.innerHTML = `<div class="note ${result.can_start ? '' : 'warn'}" style="margin-top:10px"><strong>${result.can_start ? 'Ready to start.' : 'Blocked.'}</strong> ${B.esc(result.blocking.join('; ') || 'The server and model match.')}</div>`;
+      const result = await B.post('/eval/preview', { model_id: B.$('#eval-model').value, transport: B.$('#eval-transport').value, suite: B.$('#eval-suite').value, limit: Number(B.$('#eval-limit').value), ctx: Number(B.$('#eval-ctx').value), batch_size: Number(B.$('#eval-batch').value), seed: Number(B.$('#eval-seed').value) });
+      box.innerHTML = `<div class="note ${result.can_start ? '' : 'warn'}" style="margin-top:10px"><strong>${result.can_start ? 'Ready to start.' : 'Blocked.'}</strong> ${B.esc(result.blocking.join('; ') || `The server and model match on ${result.transport_label}.`)}</div>`;
     } catch (error) { box.innerHTML = B.errorHtml(error); }
   };
   B.$$('[data-eval-preview]', root).forEach((button) => button.addEventListener('click', preview));
   B.$$('[data-eval-refresh]', root).forEach((button) => button.addEventListener('click', () => B.pages.eval()));
+  B.$('#eval-transport')?.addEventListener('change', (event) => { B.evalTransport = event.target.value; B.evalModel = null; B.pages.eval(); });
   B.$('#eval-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
-      await B.post('/eval/jobs', { model_id: B.$('#eval-model').value, suite: B.$('#eval-suite').value, limit: Number(B.$('#eval-limit').value), ctx: Number(B.$('#eval-ctx').value), batch_size: Number(B.$('#eval-batch').value), seed: Number(B.$('#eval-seed').value) });
+      await B.post('/eval/jobs', { model_id: B.$('#eval-model').value, transport: B.$('#eval-transport').value, suite: B.$('#eval-suite').value, limit: Number(B.$('#eval-limit').value), ctx: Number(B.$('#eval-ctx').value), batch_size: Number(B.$('#eval-batch').value), seed: Number(B.$('#eval-seed').value) });
       B.toast('Eval job started.'); B.pages.eval();
     } catch (error) { B.toast(error.message, true); }
   });

@@ -14,27 +14,29 @@ Eval plans a run against a served model. It is live at `/eval`.
 
 ## What the page shows
 
-- One form with a suite choice: `fixed` or `evalscope`.
-- Model, limit, context and seed.
-- A preview with the plan, the estimate and the preflight: model ready, server ready, same model and card free.
-- Start, stop, job history, score rows with correct/total, noise band, set size and seeds.
-- The EvalScope dashboard card.
+- One form with a **Transport** choice: `llama.cpp (GGUF)` or `PyTorch`. The GGUF choice shows the same served model the Serve page uses. On the 2026-12-12 run it showed `LFM3-1.7B-F16.gguf (llama.cpp) - ready`; the serving config later moved to `LFM3-1.7B-Q4_K_M.gguf`, so the page follows the config, not a fixed file.
+- Model, suite (`fixed` or `evalscope`), limit, context, batch and seed.
+- A preview with the plan and the preflight: model ready, server ready, same model and transport. A mismatch is refused before a job starts.
+- Start, stop, job history, and score rows with correct/total and the transport that produced them. The transport and score come from `result.json`, not from the form.
+- The EvalScope dashboard card. The second EvalScope command form is still not built.
 
 ## Calls
 
-`GET /api/v2/eval/defaults`, `/eval/jobs`, `/eval/dashboard`; `POST /eval/preview`, `/eval/jobs`, `/eval/dashboard`; `POST /eval/jobs/{id}/stop`; `DELETE /eval/dashboard`.
+`GET /api/v2/eval/defaults`, `/eval/jobs`, `/eval/jobs/{id}`, `/eval/dashboard`; `POST /eval/preview`, `/eval/jobs`, `/eval/dashboard`; `POST /eval/jobs/{id}/stop`; `DELETE /eval/dashboard`. A fixed run starts `scripts/run_eval.py --base-url <running proxy> --limit <n> --greedy`; it never starts a second model.
 
 ## Tested and seen
 
 - `/eval` is served by the rebuilt page, not the old static page; `/eval` returns 200 and the shell loads.
-- An eval start with no running server returns `409 server_required`; it does not start a doomed job or a second model.
-- The suite choice and the preview are present. The runner itself returns `503 eval_not_built`.
-- No eval was run; no score is shown.
+- An eval start with no running server returns `409 server_required`; it does not start a doomed job or a second model. A GGUF preview against a PyTorch server is blocked with "not llama.cpp".
+- The GGUF transport was seen in the browser on 2026-12-12: the form showed `llama.cpp (GGUF)`, the model `LFM3-1.7B-F16.gguf (llama.cpp) - ready`, and the jobs table showed `20261212-053703-1a01`, state `finished`, transport `llamacpp`, suite `fixed`, score `1/1`. Screenshots: `proofs/eval-gguf-transport-20261212.png` and `proofs/eval-gguf-results-20261212.png`.
+- The clean run used the running server on port 8090, the then-served GGUF `F:/bubba-cache/lfm3/LFM3-1.7B-F16.gguf`, one fixed item and greedy decoding. The result names the file it used; a later run can use the Q4 file. `result.json` records `transport: llamacpp`, `score: 1`, `total: 1` and that GGUF path. This is a 1-item smoke, not the 300-item score.
+- An earlier run `20261212-053541-6ec0` also scored 1/1 but was marked `failed` before the exit-0-with-report rule; it stays in the table as the pre-fix attempt.
+- `TrainWebsite/tests/test_eval_gguf.py`: **5 passed** with no card. It covers the GGUF defaults and preview, the PyTorch-server refusal, the result sidecar, the job view config and `_finish`'s exit-0-with-report rule, and the page source for the transport selector and result columns.
 
 Back to [[50 Website]].
 
 ## Open
 
-- The fixed and EvalScope runners are not built in this pass.
-- The EvalScope dashboard is not built; its start returns a plain error.
+- The **fixed** runner is built and ran on the GGUF transport. The **EvalScope** suite still returns `503 eval_not_built`; the dashboard is not built.
+- The 300-item fixed score is not run. The 1-item smoke proves the transport and the result file, not a model comparison.
 - Feature 50, a second separate EvalScope form, is dropped because the suite choice covers both paths. It stays listed as open, not silently missing.

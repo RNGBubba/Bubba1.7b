@@ -29,10 +29,10 @@ Train is the data and run workbench. It is live at `/train`.
 ## Tested and seen
 
 - `/train` returns 200 and renders the form in the browser.
-- With no model and no dataset the selects and Start are disabled, and the page names the missing part.
-- Typing 8,193 shows the 12 GB warning while Start stays disabled only because no model or dataset exists.
-- The 47-test rebuilt suite (40 pass, 7 skip) covers the form shape, 256k request boundary, import/copy, guarded delete, run recovery and the error shape.
-- No real training run was started. mrbubba starts every real run.
+- With no model and no dataset the selects and Start are disabled, and the page names the missing part. After LFM3 and the datasets were added, both lists are no longer empty.
+- Typing 8,193 shows the warning; the value is not blocked up to 32,768.
+- `TrainWebsite/tests/test_site_rebuild.py` is **51 passed, 4 skipped**; the four skips are D05 (no live trim), D12 (export/merge worker), D17 (dashboard) and D29 (export/quantizer). It covers the form shape, the 256k request boundary, import/copy, guarded delete, run recovery and the error shape.
+- A 2-step run through this page finished on 2026-12-12; the run record and its files are the proof. No training run was started by this notes pass. mrbubba starts every real run.
 
 Back to [[50 Website]].
 
@@ -40,4 +40,4 @@ Back to [[50 Website]].
 
 - Export/merge, snapshot rollback and snapshot delete return `503 not_built`; the buttons are not presented as working.
 - The doctor job and the trainer-workstream seam are not built here.
-- The model and dataset lists are empty in this home; the form cannot start until a model folder and a dataset are added.
+- The model list has LFM3 from `F:/bubba-models/lfm3`; `/api/v2/health` reported 5 datasets on 2026-12-12, so the form has data to choose. The no-model/no-dataset state is not the current state.

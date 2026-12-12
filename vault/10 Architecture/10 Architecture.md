@@ -12,16 +12,16 @@ The parts, and what is real today:
 
 - [[The Base and Its Layers]]: LFM3-1.7B, 24 layers, 256k context. Planned; none of it is measured here yet.
 - [[The Adapter and Sidecars]]: the hand-rolled LoRA path and the sidecar bus. The adapter code exists; the LFM3 targets are not wired.
-- [[The Wrapper]]: `bubba/cognition`, the memory, graph and J-Space code. In progress; the store is empty.
-- [[Serving]]: the HTTP server and the two engines the site can drive. The server is real; the LFM3 GGUF is not built.
+- [[The Wrapper]]: `bubba/cognition`, the memory, graph and J-Space code. In progress; the live store is present at `E:/BubbaAIv2/store/memory.sqlite3` (222 memory records on 2026-12-12), J-Space capture is not built.
+- [[Serving]]: the HTTP server and the two engines the site can drive. The server is real; the LFM3 GGUF is built and served (`F:/bubba-cache/lfm3/LFM3-1.7B-F16.gguf`).
 
 ## The shape
 
 ```
 site (127.0.0.1:8765)
   -> trainer (4-bit, frozen base + adapter)
-  -> serving wrapper (127.0.0.1:8000, OpenAI-like API)
-        -> base weights (Hugging Face folder or GGUF)
+  -> bubba.serving (llama.cpp release path, proxy on 127.0.0.1:8090)
+        -> llama-server child -> GGUF base weights
         -> memory store (SQLite + vectors + graph)
 ```
 

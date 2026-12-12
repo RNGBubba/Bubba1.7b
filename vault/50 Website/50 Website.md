@@ -18,18 +18,18 @@ The website is the local console for training, serving, chatting, coding and eva
 - [[Pages/Chat|Chat]]: `/chat` - sessions, streaming, the 256k request rule, the tool switch and the visible tool steps.
 - [[Pages/Code|Code]]: `/code` - local tree, file view, save, guarded edits.
 - [[Pages/Memory|Memory]]: `/memory` - the empty store and its expected path; no invented rows.
-- [[Pages/Eval|Eval]]: `/eval` - one form with a suite choice; runner still open.
+- [[Pages/Eval|Eval]]: `/eval` - one form with a GGUF or PyTorch transport, preview, jobs, stop and score rows; the fixed runner is built, EvalScope still open.
 - [[Pages/Settings|Settings]]: `/settings` - folders, theme, process registry, legacy count.
 
 ## The state today
 
 - The new pages are live from `E:\BubbaAIv2`. `/api/health` answers; all eight pages return 200.
-- The pages call `/api/v2` (92 routes). The old `/api` remains for the carried tests.
-- The site files are **72 passed, 7 skipped, 0 failed**, including 17 no-card tool tests. The whole site test directory is **707 passed, 16 skipped, 0 failed** in 214.30 s; the path guard passed. The 16 skips include the real failed-start test (another workstream's server was recorded) and the six named defects. The site's files are clean; the fixed guard files are on [[Path Guard Known Issues]].
+- The pages call `/api/v2` (93 method routes on 2026-12-12). The old `/api` remains for the carried tests.
+- The Chat/Eval/site-rebuild group is **78 passed, 4 skipped**; the real serve file is **6 passed**. The whole site test directory is **718 passed, 14 skipped, 1 failed** in 203.73 s. The failure is the path guard on two fixed drive paths in the untracked scripts `scripts/measure_mix_lfm3.py:15` and `scripts/measure_serving_speed.py:48`, another workstream's files; no file in this pass is an offender. The 14 skips are 3 real serve tests on a stale server state (they pass on a focused rerun), 4 open defects (D05, D12, D17, D29) and 7 carried skips. [[Path Guard Known Issues]] has the open guard rows.
 - Feature parity is **17 built, 20 partial, 13 open, 1 dropped**. Chat tools are now built (feature 51); the rest of this is not a finished parity pass.
-- D05, D08, D12, D17, D18, D24, D29 and D34 are not fully closed. D10 is closed by the real serve test; D11 now checks the serving config. The rest of the 38 have a passing test or a stated reason.
+- D05, D08, D12, D17, D18 and D29 are not fully closed. D10 is closed by the real serve test; D11 checks the serving config; D24 is closed by a real eval result row; D34 is closed by the eval-stop ownership test. The rest of the 38 have a passing test or a stated reason.
 - The model is in the new home's root: `F:/bubba-models/lfm3`, a junction to `F:/bubba-cache/lfm3`. Serve answered through llama.cpp on 2026-12-12; Chat answers through that server (the base; no adapter is loaded) and now runs the tool loop.
-- The memory store is missing. The page lists `E:\BubbaAIv2\store\memory.sqlite3` and shows no rows.
+- The memory store is present at `E:\BubbaAIv2\store\memory.sqlite3`; `/memory/status` reports `available:true` and 222 memory records on 2026-12-12. Chat still sends `memory:false` and the switch stays off.
 
 ## Notes
 

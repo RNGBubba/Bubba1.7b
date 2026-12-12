@@ -25,7 +25,7 @@ The rebuilt site has eight pages and one API prefix, `/api/v2`. The old `/api` p
 
 ## The API groups, measured
 
-The app registers **209 routes** in total. The rebuilt `site_api.py` registers **92** routes under `/api/v2`; the old group keeps **100** routes under `/api`; the rest are page and asset routes. The count was measured from the FastAPI route table on 2026-12-12, after `/chat/tools` (GET and PUT) were added.
+The app registers **202 method routes** in total. The rebuilt `site_api.py` registers **93** method routes under `/api/v2`; the old group keeps **100** routes under `/api`; the rest are page and asset routes. The count was measured from the live FastAPI OpenAPI table on 2026-12-12, after the GET `/chat/sessions/{id}/stream` status route was added.
 
 | `/api/v2` group | Examples |
 | --- | --- |
@@ -47,7 +47,7 @@ Measured 2026-12-12 from the FastAPI route table. The count is a fact about this
 - Errors use one envelope: `{"error": {code, message, action, field, details}, "request_id": ...}`. Every v2 non-2xx, including query validation, uses it.
 - `POST`, `PUT`, `PATCH` and `DELETE` on v2 require `X-TrainWebsite: 1`; there is no login.
 - The server binds `127.0.0.1` only. No auth, no users.
-- One card lease: train, serve and capture are exclusive; eval is a consumer of a running server. The eval consumer path is not built yet.
+- One card lease: train, serve and capture are exclusive; eval is a consumer of a running server. The eval consumer path is built: a fixed eval starts `run_eval.py --base-url` against that server and never starts a second model.
 - The context rule is one budget: the request may reach 256,000; above it the site refuses with a plain limit message. The training form allows 4,096 to 32,768, warns above 8,192, and never blocks at 32,768. The serving window is 4,096 to 262,144; above 32,768 the Serve page warns and still starts.
 
 ## Old routes
@@ -56,9 +56,8 @@ Measured 2026-12-12 from the FastAPI route table. The count is a fact about this
 
 ## Known open parts
 
-- The doctor, export/merge, snapshot rollback/delete, GGUF, fixed eval, dashboard, J-Space, Graph RAG and code-task workers return a plain `not_built` error.
+- The doctor, export/merge, snapshot rollback/delete, GGUF export, EvalScope, dashboard, J-Space, Graph RAG and code-task workers return a plain `not_built` error.
 - The llama.cpp release path is live: a real start, a real health, one real chat answer and a real stop ran on 2026-12-12. A second start is refused, and the page shows the server's own state and command. PyTorch is selectable and untested against a real folder on this pass.
 - Chat tools are live: one switch, one folder, the serving owner's one loop and the steps on the page; a real turn read `toolbox/docs/q7-notes.txt` (31-F) on 2026-12-12. PyTorch says tools are off in one line.
-- Chat tools are built: the llama.cpp path runs the serving owner's one loop, the switch and folder are saved, and the page shows the steps. PyTorch says tools are off in one line.
-- J-Space, the GGUF export and the server-side chat Stop stay open; the page shows them as off or not built. The VRAM line is live and sourced.
-- The memory store is missing; the memory routes report that path and invent no rows.
+- Chat Stop is server-side: a fresh page can stop the live stream, the partial reply is saved with `stopped:true`, and the next turn works. The fixed eval runner is built with a GGUF/PyTorch transport; a 1-item GGUF run scored 1/1. J-Space and GGUF export stay open.
+- The memory store is present and `/memory/status` reports 222 records; Chat still sends `memory:false`, so the Chat switch stays off. The VRAM line is live and sourced.

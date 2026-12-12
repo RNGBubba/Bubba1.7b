@@ -203,7 +203,7 @@ So `auto` is allowed; the rule is not "force the first call, then auto". One luc
 
 ### One loop, and the three lines a page needs
 
-The loop is the one implementation. The page owner adds this import and does not repeat the steps. The site does not import it yet: `TrainWebsite/app` still parses `tool_calls` itself and has no `ToolLoop`; this pass does not touch the site, so that migration is the site owner's. The exact import and the three lines a page needs:
+The loop is the one implementation. The page owner adds this import and does not repeat the steps. The site now imports it: `TrainWebsite/app/site_tools.py` builds `ToolBox` and `ToolLoop`, tees the stream and saves its trail; there is no second request/run/append loop. `TrainWebsite/tests/test_chat_tools.py` (17 passed) and the real page turn that listed `docs` and read `31-F` prove it. The exact import and the three lines a page needs:
 
 ```python
 from bubba.serving.tool_loop import ToolBox, ToolLoop
@@ -215,6 +215,8 @@ answer = run.answer
 `base_url` is the loopback URL of the serving process; `folder` is the one folder the tools may read. When the page moves, this import is the only path: it must have no second copy of the request/run/append loop.
 
 What the site may rely on: a parsed call becomes a local result, the model's next turn uses that result, both paths work, a refusal or a broken tool is data, several calls in one message run in order before the next ask, bad arguments are refused before the tool, and the loop stops loudly instead of spinning. What is still unproven: parallel calls (not built), and a real model emitting arguments that break its schema (the checker is proven with a fake server; real calls so far were valid).
+
+**Open site risk:** `TrainWebsite/app/site_tools.py::_tee_loop` subclasses `bubba.serving.tool_loop.ToolLoop` and overrides its private `_open` to tee the stream. The Chat page's live tokens depend on that name. A serving refactor can rename or move `_open` and break Chat without a failing serving test. The fix belongs to serving: a public stream hook (a constructor callback or a `stream()` method) that `site_tools.py` can call. The site does not edit `bubba/serving`; the serving owner must add the hook, then the site removes the override. Named for the serving owner: `bubba/serving/tool_loop.py::ToolLoop._open` and `TrainWebsite/app/site_tools.py::_tee_loop`.
 
 ## Memory
 
@@ -334,18 +336,18 @@ The two stop tests are **2 passed**. After the group the card was 188 MiB, `task
 ### The cleanups
 
 - Live store: **closed**. The path is one config value; the copy test uses the real BGE store without touching the owner's file; the missing and unreadable store cases keep their own tests. The earlier S1 run measured the live store; the copy test is the no-write proof and skipped on the final check because another owner's server held the card.
-- `/eval` page: **not ours**. The site owner wires the page; `run_eval.py --gguf` is the ready entry point (10/10 smoke on the committed set, 18.0 s, 1.80 s/item).
+- `/eval` page: **wired on 2026-12-12**. The site's Eval page has a transport choice (llama.cpp GGUF or PyTorch) and starts `scripts/run_eval.py --base-url <running server>`; it never starts a second model. A 1-item GGUF run scored **1/1** and recorded `transport: llamacpp` and the GGUF path in `result.json` (job `20261212-053703-1a01`). The 300-item run stays mrbubba's.
 - Real model choosing `search_memory`: **closed**. 5/5 tool, 5/5 real ids, 0 invented, with the default description and one line.
 - `_chat` duplication: **open, site owner's**. The site's `site_tools.py` and Chat page are its owner's; `bubba/serving/server.py::_chat` is the Python engine's request path, not the GGUF proxy's `_complete`/`_stream`. Merging them would put an engine branch in the proxy. The serving note's one loop stays the only serving loop.
 - Meta helper duplication: **not a duplicate**. `PreparedChat.meta` and `header_meta` are one block's two views; a stream cannot carry a result object, so it cannot carry `sourced`. The proxy calls each once.
-- Local serving rules: **open, memory owner's**. `MEMORY_RULES` is the serving prompt; the memory package owns `defuse()` and the fence and has no public plain-word rules to import. A single rules owner needs a memory-package API; until then the serving copy is named here.
+- Memory evidence rules: **open request to the memory owner**. The rules text lives in `bubba/serving/memory.py` as `MEMORY_RULES`; that is a copy. The memory package owns the fence and the defusing code in `bubba/cognition/memory/retrieval.py` (`defuse()`), but it has no public function for the plain-word rules. Request: add a public `evidence_rules()` (or a public `MEMORY_RULES` constant) to `bubba/cognition/memory/retrieval.py`, next to `defuse()`, and export it from `bubba/cognition/memory/api.py`. Serving should then import that function instead of carrying its own copy. The memory owner decides the name and the wording; serving will not edit the memory package.
 
 ### What is not proven
 
 - The site's display. The result object is ready; the Chat page has not been shown rendering `bubba_memory` (the site is another owner's). The Code page's combined file-plus-memory shape is proven here; the page itself is the site owner's.
 - One evidence-rule owner. `defuse()` and the fence are the memory package's; the short serving rules are still a local copy of the evidence contract, so a later change to the memory wording does not reach serving automatically. The memory package exposes no public plain-word rules to import; changing that is the memory owner's call.
 - A stream's full result object. A stream cannot carry the JSON result; it gets `X-Bubba-Memory` with the used ids, sources, left-out count and `sourced:null`. The unsourced decision for a stream is the caller's text check; the non-stream path is the recorded one.
-- The 300-item GGUF score. It is mrbubba's to run on `/eval`, not this note's number. The `/eval` page still does not start `run_eval.py`; the script and its 10-item smoke are ready, and wiring it is the site owner's.
+- The 300-item GGUF score. It is mrbubba's to run on `/eval`, not this note's number. The page now starts `run_eval.py` against the running server with a GGUF/PyTorch transport choice; a 1-item GGUF run scored 1/1 and recorded its transport, but the 300-item number is not run.
 - The live store test is S1-only. The project's 3.15 venv cannot install ONNX Runtime (no 3.15 wheel); `E:/BubbaAIv2-s1-venv` (3.12) runs it. The 3.15 venv skips it with a plain reason.
 - The live store copy test was not rerun after its rewrite. The earlier S1 run is the live measurement; the copy test skipped on the final check because another owner's `llama-server` (PID 14220) held the card. The no-write design is unit-reviewed and the CLI path is the same, but it is not claimed as a measured final run.
 
@@ -385,7 +387,7 @@ On 2026-12-12, RTX 3060 12 GB, `LFM3-1.7B-F16.gguf`, context 4,096, greedy, the 
 
 The wall includes the app start; the report says `coding 10/10`. The run is a smoke run, not the 300-item number: 10 items are too small to compare models. It proves the path loads the shipped file, asks the committed questions through the chat template, scores them, and writes the same report. The earlier 11.5 s row was a generated set and is not comparable; it is not this set's number.
 
-The 300-item GGUF score has not been run here. It is mrbubba's to run on `/eval`, with the GGUF transport; a number from this 10-item smoke is not that score. The `/eval` page currently reads fixed-eval reports; its fixed suite does not start `run_eval.py` and has no transport selector. The page owner must add that call; `scripts/run_eval.py --gguf` is ready. That is an open site item, not an untested claim.
+The 300-item GGUF score has not been run here. It is mrbubba's to run on `/eval`, with the GGUF transport; a number from this 10-item smoke is not that score. The `/eval` page now starts this script against the running server (`--base-url`) with a GGUF/PyTorch transport choice; a 1-item GGUF run scored 1/1 and wrote its transport to `result.json`. The 300-item number is still not run.
 
 The report has `score`, `total`, `passes` (one per seed), `failures`, `collapsed`, `collapse_failures`, `wall_s`, `per_item_s`, `device`, and the template record. The 10-item run wrote `E:/BubbaAIv2-tmp/eval_fixed_v2_10_memory.json`; the 300-item command writes `reports/eval_<model>_<date>.json`.
 
@@ -399,16 +401,16 @@ The report has `score`, `total`, `passes` (one per seed), `failures`, `collapsed
 - The CLI's `--host`, `--default-max-len` and `--default-max-tokens` are not read on this path: the config's loopback host and `--max-model-len` decide.
 - The model file is F16 on `F:`. No conversion was needed; the GGUF exists and the build's converter was not run.
 - Memory defaults are 5 records and 3,000 characters. The live store now exists; the earlier S1 run read it with the maintenance flag, and the current live test copies it instead. The 3.15 venv has no ONNX Runtime and skips the live test. The temp-store tests use the hash embedder.
-- The `/eval` page does not yet start `run_eval.py`; the fixed-eval suite has no GGUF transport button. The script is ready; the page owner must wire it before mrbubba's 300-item run.
+- The `/eval` page starts `run_eval.py` with `--base-url` and a GGUF/PyTorch transport choice. A 1-item GGUF run scored 1/1 and recorded its transport; the 300-item run is mrbubba's. The page never starts a second model.
 
 ## What the site does
 
 The website owner moves the Serve page onto this CLI and passes its `/health` through; this backend does not change for that.
 
-1. The site starts `python -m bubba.serving --engine llamacpp --port <port> --max-model-len <limit>`. Its old builder at `TrainWebsite/app/llamacpp.py` and its `E:\BubbaAIv2\tools\...` path are the website owner's to remove.
-2. The site passes this server's `/health` through. It reports q8_0 KV, one slot and the exact command; the old copy says f16.
-3. The site's job runner chooses the interpreter. This backend runs in `E:\BubbaAIv2\.venv` without torch; the trainer owner owns that runner.
-4. J-space stays in the site and the Python engine. The child cannot capture hidden states, so `--jspace` is refused here. Memory now reaches this path from the configured store; the Chat page can read `bubba_memory.sourced` before it calls an answer remembered.
+1. The site starts the backend's own CLI: `site_llamacpp.command` returns `[python, "-m", "bubba.serving", "--engine", "llamacpp", "--config", <config>, "--max-model-len", <limit>, "--port", <port>]`. It holds no llama-server flags. `TrainWebsite/app/llamacpp.py` remains in the tree but nothing imports it (checked with `rg` on 2026-12-12); it is dead code, not the start path.
+2. The site passes the backend's `/health` through unchanged. This server reports q8_0 key/value cache, one slot and the exact command; the page shows those fields from that body, not an old f16 copy.
+3. The site chooses the interpreter in `site_llamacpp.python_exe`: the project `.venv` when it can import `bubba.serving.llamacpp`, else the site's own interpreter. It then starts the backend CLI above. It no longer uses the trainer's runner for this.
+4. J-space stays in the site and the Python engine. The child cannot capture hidden states, so `--jspace` is refused here. Memory reaches this path from the configured store, but the Chat page still sends `memory:false` and has not been shown rendering `bubba_memory.sourced`; that display remains open for the site owner.
 
 ## Reproduce
 

@@ -48,6 +48,10 @@ _STALE_SECONDS = 15.0
 _STOP_SIGNALLED: set[str] = set()
 _STOP_DEADLINES: dict[str, float] = {}
 _SERVE_STOP_GRACE_S = 15.0
+# The Popen handle keeps the exit code after the OS process is gone.  psutil
+# loses it, and a completed job must not read as failed because the watcher
+# polled after the process exited.
+_PROCESSES: dict[str, subprocess.Popen[bytes]] = {}
 
 
 def _signal_stop(job_id: str, job: dict[str, Any], process: psutil.Process) -> None:
@@ -231,14 +235,23 @@ def _finish(job: dict[str, Any], exit_code: int | None, reason: str = "") -> dic
         current = load(str(job["id"]))
         if current.get("state") in TERMINAL:
             return current
-        status = _read_status(_folder(str(current["id"]), str(current.get("kind") or "")))
+        folder = _folder(str(current["id"]), str(current.get("kind") or ""))
+        status = _read_status(folder)
         status_state = str(status.get("state") or "").lower()
         stopped = bool(current.get("stop_requested_at"))
         state = "failed"
         why = reason
         # A finished job must have a positive proof of exit code 0.  ``None``
         # is not proof; it means the supervisor could not read the code.
-        completed = status_state in {"completed", "finished"} and exit_code == 0
+        # The fixed-eval runner writes its report and exits 0; that report is
+        # its completed status, because the third-party script has no status
+        # protocol of its own.
+        eval_completed = (
+            current.get("kind") == "eval"
+            and exit_code == 0
+            and (folder / "report.json").is_file()
+        )
+        completed = (status_state in {"completed", "finished"} and exit_code == 0) or eval_completed
         if completed:
             state = "finished"
             why = "completed"
@@ -278,6 +291,7 @@ def _finish(job: dict[str, Any], exit_code: int | None, reason: str = "") -> dic
         _save(current)
         _STOP_SIGNALLED.discard(str(current["id"]))
         _STOP_DEADLINES.pop(str(current["id"]), None)
+        _PROCESSES.pop(str(current["id"]), None)
         release(str(current["id"]))
         return current
 
@@ -310,6 +324,16 @@ def _watch(job_id: str) -> None:
                 _finish(job, None, "no pid after start")
                 return
             if not _match_fingerprint(job):
+                handle = _PROCESSES.get(job_id)
+                code = None
+                if handle is not None:
+                    try:
+                        code = handle.poll()
+                    except OSError:
+                        code = None
+                if code is not None:
+                    _finish(job, int(code), "the process exited")
+                    return
                 _finish(job, None, "stale_pid: the process no longer matches its fingerprint")
                 return
             process = psutil.Process(int(pid))
@@ -399,6 +423,7 @@ def start(job_id: str, command: list[str] | None = None, cwd: str | None = None)
         log_handle.close()
         job["pid"] = process.pid
         job["pid_fingerprint"] = _fingerprint(process.pid, cwd=job["cwd"])
+        _PROCESSES[job_id] = process
         _save(job)
     watcher = threading.Thread(target=_watch, args=(job_id,), name=f"site-job-{job_id}", daemon=True)
     _WATCHERS[job_id] = watcher

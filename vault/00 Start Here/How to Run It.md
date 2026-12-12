@@ -48,7 +48,7 @@ E:\BubbaAI\.venv\Scripts\python.exe -m pytest
 
 Use the interpreter that runs the site. On this machine the local `.venv` holds pytest and numpy only; a fresh install with the web app in `.venv` can use `.\\.venv\\Scripts\\python.exe`.
 
-Measured on 2026-12-12: the rebuilt site files are **55 passed, 6 skipped, 0 failed**; the carried suite count and its open items are in [[Site Rebuild Results 2026-12-12]]. The old [[Test Run 2026-12-12]] count is not the site pass count.
+Measured on 2026-12-12: the Chat/Eval/site-rebuild group is **78 passed, 4 skipped**; the real serve file is **6 passed**; the whole site directory is **718 passed, 14 skipped, 1 failed** (the one failure is the path guard on two untracked scripts from another workstream). The carried suite count and its open items are in [[Site Rebuild Results 2026-12-12]]. The old [[Test Run 2026-12-12]] count is not the site pass count.
 
 ## 4. Serve a model
 

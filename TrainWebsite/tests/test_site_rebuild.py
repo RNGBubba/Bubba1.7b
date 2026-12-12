@@ -413,9 +413,21 @@ def test_d23_a_bad_preview_limit_is_a_400_with_a_field(client):
     assert response.json()["error"]["field"] == "limit"
 
 
-@pytest.mark.skip(reason="Open: the eval runner that returns result rows is not built in this pass.")
-def test_d24_eval_rows_have_correct_and_total():
-    pass
+def test_d24_eval_rows_have_correct_and_total(client, site_env):
+    job = site_jobs.create(
+        "eval",
+        config_payload={"transport": "llamacpp", "suite": "fixed"},
+        command=["python", "-c", "pass"],
+        state="finished",
+    )
+    folder = Path(site_jobs.job_view(job)["folder"])
+    report = folder / "report.json"
+    report.write_text(json.dumps({"score": 2, "total": 3}), encoding="utf-8")
+    site_api._eval_finalize(str(job["id"]), folder, report, "llamacpp", "m1", "x.gguf")
+    view = client.get(f"/api/v2/eval/jobs/{job['id']}").json()
+    assert view["result"]["score"] == 2
+    assert view["result"]["total"] == 3
+    assert view["config"]["transport"] == "llamacpp"
 
 
 def test_d25_eval_default_is_the_first_servable_registry_model(client):
@@ -505,9 +517,11 @@ def test_d33_a_chat_session_exists_before_any_stream_and_survives_a_failed_send(
     assert client.get(f"/api/v2/chat/sessions/{session_id}").status_code == 200
 
 
-@pytest.mark.skip(reason="Open: eval stop jobs are not built in this pass; the ownership guard is untested.")
-def test_d34_eval_stop_refuses_a_mismatched_job():
-    pass
+def test_d34_eval_stop_refuses_a_mismatched_job(client):
+    job = site_jobs.create("dashboard", command=["python", "-c", "pass"], state="running")
+    response = client.post(f"/api/v2/eval/jobs/{job['id']}/stop", headers=HEADERS)
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "unknown_eval"
 
 
 def test_d35_fp8_and_bf16_change_the_estimate(client):

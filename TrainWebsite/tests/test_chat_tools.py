@@ -226,7 +226,7 @@ def test_a_tool_turn_saves_the_steps_the_arguments_and_the_answer(client, monkey
 def test_the_stream_emits_the_tool_steps_before_the_done_event(client, monkeypatch) -> None:
     monkeypatch.setattr(site_api, "_running_server", lambda: _llama())
 
-    def fake_events(question, *, server, max_tokens, temperature):
+    def fake_events(question, *, server, max_tokens, temperature, stop=None):
         yield "token", "The project "
         yield "tools", STEPS
         yield "done", {"answer": "The project code is 31-F.", "steps": STEPS, "finish_reasons": ["stop"]}

@@ -47,6 +47,7 @@ The serve action puts the server in a Windows job object with `KILL_ON_JOB_CLOSE
 - `GET /api/v2/health` returned 200. `/`, `/train`, `/serve`, `/chat`, `/code`, `/memory`, `/eval` and `/settings` each returned 200.
 - From the live Serve page the real llama.cpp backend started (`llama-server` pid 8248), `/health` said ok, one chat turn answered, and a stop from the page ended it with no model port left open. The full result is in [[Site Rebuild Results 2026-12-12]].
 - A later run on 2026-12-12 started pid 4832, context 8,192; the Serve card showed the sourced VRAM line, and the Chat page streamed a real tool turn that listed `docs` and read `q7-notes.txt` (31-F). The Chat tools switch is on by default; the tool folder is `E:\BubbaAIv2\toolbox` and is editable on Chat. Screenshots: `proofs/chat-tool-call-20261212b.png` and `proofs/failed-start-20261212.png`.
+- A later live site on port 8798 (the running llama.cpp server on 8090, context 8,192; the Chat screenshots show pid 14220) proved the list refresh, the server-side Chat stop after a fresh page load, the early-end guard, and the GGUF eval transport. Screenshots: `proofs/chat-list-refresh-20261212.png`, `proofs/chat-reload-stop-20261212.png`, `proofs/chat-after-stop-turn-20261212.png`, `proofs/chat-did-not-finish-20261212b.png`, `proofs/eval-gguf-transport-20261212.png` and `proofs/eval-gguf-results-20261212.png`. The fixed eval was job `20261212-053703-1a01`, score 1/1, transport `llamacpp`.
 - A browser check on 2026-12-12 showed Start and Train. The Start card named the RTX 3060 and 12.9 GB total video memory. Train showed the no-model state and the 8,192-token warning.
 - The boot check used port 8799 with `BUBBA_SITE_DATA` pointing at `E:/BubbaAIv2-test-tmp/boot-site`; the real site still defaults to 8765.
 
@@ -65,7 +66,7 @@ TrainWebsite/logs/               server and serving logs
 
 - Loopback only. Do not bind a public address.
 - One server at a time per port.
-- A closed browser tab does not stop a job; the supervisor and heartbeat keep it honest.
+- A closed browser tab does not stop a training or serve job; the supervisor and heartbeat keep it honest. A Chat generation also keeps running after the page closes, but the server keeps it in the session registry, so a fresh page can Stop it and the partial reply is saved.
 - Stop only a process the site started and can fingerprint.
 - The llama.cpp child starts under the project `.venv` when that interpreter can import `bubba.serving.llamacpp`; it needs no torch. The PyTorch engine starts under `trainer_python`.
 - Serve and train never run together: the site lease holds one card consumer.

@@ -17,7 +17,7 @@ Serving is one HTTP server that answers like OpenAI's chat API and keeps one mod
 - `POST /v1/chat/completions`: chat, with `stream: true` for server-sent events.
 - `POST /v1/completions`: raw text completion.
 
-The site's Chat page sends a normal chat request and copies the frames through, so the page sees the server's own `memory`, `jspace`, `timings` and `usage` fields.
+The site's Chat page sends through `/api/v2/chat/sessions/{id}/stream`. For tools it runs the serving owner's `ToolLoop` through `TrainWebsite/app/site_tools.py` and shows its own `token`, `tools`, `done` and `stopped` frames; it does not copy the server's raw memory or `jspace` fields.
 
 Start it on `127.0.0.1:8000`:
 
@@ -34,7 +34,7 @@ The bind is loopback only. `BUBBA_SERVING_ALLOW_REMOTE=1` lifts that, and it is 
 | `pytorch` | `TransformersBackend`, 4-bit from a folder | Training checks and quick local runs |
 | `llamacpp` | A GGUF file through llama.cpp | The release path and 256k serving |
 
-The site picks the engine in `TrainWebsite/data/serving.json`. The engine is chosen before a start and never swapped under a live answer.
+The site picks the engine in its `/api/v2/serve/start` request (`llamacpp` or `pytorch`) and starts the backend's own CLI. The engine is chosen before a start and never swapped under a live answer.
 
 The llama.cpp path runs `llama-server` as a child, keeps its flags in `configs/serving-llamacpp.json`, and puts a loopback proxy in front so the site's chat call, its stream frames and its `timings` do not change. One server at a time, and the exact command is in `result` of `/health`. Tool calls are parsed on that path: `--jinja` turns the template's `<tool_call>` text into `tool_calls`, and `tool_choice` names or refuses the call. The request, the raw reply and the test are in [[The llama.cpp Serving Path]].
 

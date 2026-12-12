@@ -134,12 +134,15 @@ def test_dashboard_status_when_stopped():
     assert payload["url"].startswith("http://127.0.0.1:")
 
 
-def test_the_page_route_serves_the_page(client):
+def test_the_page_route_serves_the_rebuilt_page(client):
     response = client.get("/eval")
     assert response.status_code == 200
-    assert "Our eval" in response.text
-    assert "EvalScope" in response.text
+    # The old eval.html is retired from the route.  The rebuilt shell is the
+    # page contract now; its content is built by site.js/pages.js.
+    assert "BubbaAI" in response.text
+    assert "site.js" in response.text
     assert 'href="/"' in response.text
+    assert "Our eval" not in response.text
 
 
 def test_defaults_route_returns_both_forms(client):

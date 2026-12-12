@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import queue
+import socket
 import sys
 import threading
 from pathlib import Path
@@ -57,12 +58,74 @@ def _loop_module() -> dict[str, Any]:
         return _IMPORTED
 
 
-class _TeeReply:
-    """A reply that yields the same bytes and copies text deltas to a callback."""
+class _Stopped(Exception):
+    """The page asked this stream to end before the loop finished."""
 
-    def __init__(self, reply: Any, emit: Any) -> None:
+
+class _Upstream:
+    """The open response, so a stop can close the model connection from outside."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._connection: Any = None
+        self._reply: Any = None
+        self._closed = False
+
+    def set(self, connection: Any, reply: Any) -> None:
+        with self._lock:
+            self._connection = connection
+            self._reply = reply
+            if self._closed:
+                self._close_locked()
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            self._close_locked()
+
+    def _close_locked(self) -> None:
+        reply, connection = self._reply, self._connection
+        self._reply = None
+        self._connection = None
+        # shutdown wakes a read blocked in the loop; close alone can leave the
+        # model generating until the read returns on Windows.  http.client puts
+        # the socket on the connection; a response may keep its own file view.
+        socks = []
+        sock = getattr(connection, "sock", None)
+        if sock is not None:
+            socks.append(sock)
+        raw = getattr(getattr(reply, "fp", None), "raw", None)
+        sock = getattr(raw, "_sock", None)
+        if sock is not None and sock not in socks:
+            socks.append(sock)
+        for sock in socks:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        for item in (reply, connection):
+            if item is None:
+                continue
+            try:
+                item.close()
+            except Exception:  # noqa: BLE001 - a close that fails is already closed
+                pass
+
+
+class _TeeReply:
+    """A reply that yields the same bytes, copies text deltas, and can stop."""
+
+    def __init__(
+        self,
+        reply: Any,
+        emit: Any,
+        stop: threading.Event | None = None,
+        upstream: _Upstream | None = None,
+    ) -> None:
         self._reply = reply
         self._emit = emit
+        self._stop = stop
+        self._upstream = upstream
 
     @property
     def status(self) -> int:
@@ -71,8 +134,30 @@ class _TeeReply:
     def read(self, *args: Any, **kwargs: Any) -> bytes:
         return bytes(self._reply.read(*args, **kwargs))
 
+    def getheader(self, *args: Any, **kwargs: Any) -> Any:
+        return self._reply.getheader(*args, **kwargs)
+
+    def getheaders(self) -> Any:
+        return self._reply.getheaders()
+
+    def close(self) -> None:
+        if self._upstream is not None:
+            self._upstream.close()
+        else:
+            try:
+                self._reply.close()
+            except Exception:  # noqa: BLE001 - already closed
+                pass
+
+    def _check_stop(self) -> None:
+        if self._stop is not None and self._stop.is_set():
+            self.close()
+            raise _Stopped()
+
     def __iter__(self) -> Iterator[bytes]:
+        self._check_stop()
         for raw in self._reply:
+            self._check_stop()
             try:
                 self._scan(raw)
             except (UnicodeDecodeError, ValueError, TypeError, KeyError, IndexError):
@@ -80,6 +165,7 @@ class _TeeReply:
             yield raw
 
     def _scan(self, raw: bytes) -> None:
+        self._check_stop()
         line = raw.decode("utf-8", "replace").strip()
         if not line.startswith("data: "):
             return
@@ -94,12 +180,23 @@ class _TeeReply:
             self._emit(str(piece))
 
 
-def _tee_loop(base_url: str, folder: Path, *, max_tokens: int, temperature: float, emit: Any) -> Any:
+def _tee_loop(
+    base_url: str,
+    folder: Path,
+    *,
+    max_tokens: int,
+    temperature: float,
+    emit: Any,
+    stop: threading.Event | None = None,
+    upstream: _Upstream | None = None,
+) -> Any:
     """The serving owner's loop with a passive tee on the answer stream."""
 
     module = _loop_module()
     loop_class = module["ToolLoop"]
     box_class = module["ToolBox"]
+    stop = stop or threading.Event()
+    upstream = upstream or _Upstream()
 
     class TeeLoop(loop_class):  # type: ignore[misc, valid-type]
         def __init__(self) -> None:
@@ -113,7 +210,8 @@ def _tee_loop(base_url: str, folder: Path, *, max_tokens: int, temperature: floa
 
         def _open(self, payload: dict[str, Any]) -> tuple[Any, Any]:
             connection, reply = super()._open(payload)
-            return connection, _TeeReply(reply, emit)
+            upstream.set(connection, reply)
+            return connection, _TeeReply(reply, emit, stop, upstream)
 
     return TeeLoop()
 
@@ -322,14 +420,29 @@ def stream_events(
     server: dict[str, Any],
     max_tokens: int,
     temperature: float,
+    stop: threading.Event | None = None,
 ) -> Iterator[tuple[str, Any]]:
-    """Yield ``token``, ``tools``, ``done`` or ``error`` while the loop runs."""
+    """Yield ``token``, ``tools``, ``done``, ``stopped`` or ``error``.
+
+    ``stop`` is the page's cancel switch: when it is set, the open model
+    connection is closed from outside the loop and the generator ends with a
+    ``stopped`` event.  The partial text already yielded is kept by the caller.
+    """
 
     _check_ready(server)
     module = _loop_module()
     errors = (module["ToolLoopError"], module["ToolLoopExhausted"])
     base_url = str(server.get("proxy_url") or f"http://127.0.0.1:{server.get('port')}")
     events: queue.Queue[tuple[str, Any]] = queue.Queue()
+    stop = stop or threading.Event()
+    upstream = _Upstream()
+
+    def cancel() -> None:
+        stop.wait()
+        upstream.close()
+
+    watcher = threading.Thread(target=cancel, daemon=True, name="site-tool-stop")
+    watcher.start()
 
     def work() -> None:
         try:
@@ -339,13 +452,20 @@ def stream_events(
                 max_tokens=max_tokens,
                 temperature=temperature,
                 emit=lambda piece: events.put(("token", piece)),
+                stop=stop,
+                upstream=upstream,
             )
             run = loop.run(question, stream=True)
             events.put(("run", run))
+        except _Stopped:
+            events.put(("stopped", None))
         except errors as exc:
-            events.put(("error", str(exc)))
+            events.put(("stopped" if stop.is_set() else "error", None if stop.is_set() else str(exc)))
         except Exception as exc:  # noqa: BLE001 - the loop's other errors are plain text
-            events.put(("error", f"{type(exc).__name__}: {exc}"))
+            if stop.is_set():
+                events.put(("stopped", None))
+            else:
+                events.put(("error", f"{type(exc).__name__}: {exc}"))
         finally:
             events.put(("end", None))
 
@@ -353,11 +473,20 @@ def stream_events(
     worker.start()
     try:
         while True:
-            kind, value = events.get(timeout=3600)
+            if stop.is_set():
+                yield "stopped", None
+                return
+            try:
+                kind, value = events.get(timeout=0.2)
+            except queue.Empty:
+                continue
             if kind == "end":
                 break
             if kind == "token":
                 yield "token", value
+            elif kind == "stopped":
+                yield "stopped", None
+                return
             elif kind == "error":
                 yield "error", value
                 return
@@ -372,5 +501,8 @@ def stream_events(
                     "finish_reasons": list(run.finish_reasons),
                 }
     finally:
-        worker.join(timeout=30)
+        stop.set()
+        upstream.close()
+        worker.join(timeout=5)
+        watcher.join(timeout=1)
 

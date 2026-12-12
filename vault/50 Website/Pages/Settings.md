@@ -14,12 +14,11 @@ Settings holds the local configuration and the process registry. It is live at `
 
 ## What the page shows
 
-- Model roots, dataset root, snapshot root, GGUF root, converter root, EvalScope root and llama.cpp root. A page shows the label; it does not build a path.
-- Theme, token goal, merge policy, code edit limit and API bind/port.
-- Model rescan.
+- Model roots, dataset root, snapshot root, backup root, GGUF cache and token cache. A page shows the label; it does not build a path.
+- Theme, merge policy, default training context and code edit limit. The page shows the server port and the loopback address, not an API version.
+- Model rescan is a route; the page itself has no rescan button.
 - The running processes this site started, with pid, kind, job id and state. Stop is allowed only for an owned process with a matching fingerprint.
 - The legacy run count. Legacy folders are counted, not listed as current runs.
-- API version and the loopback address.
 
 ## Calls
 
@@ -36,5 +35,5 @@ Back to [[50 Website]].
 
 ## Open
 
-- The folder change UI applies the setting through the route; no restart is needed for the new pages.
+- The folder change UI applies the setting through the route; no restart is needed for the new pages. The page has no converter-root, EvalScope-root or llama.cpp-root field; those are not site settings.
 - The process list shows only jobs this site started. A process started by the console is visible through the console, not invented here.
