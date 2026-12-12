@@ -309,8 +309,22 @@ class ToolBox:
         )
 
 
+StreamOpenHook = Callable[
+    [http.client.HTTPConnection, http.client.HTTPResponse],
+    tuple[http.client.HTTPConnection, http.client.HTTPResponse],
+]
+
+
 class ToolLoop:
-    """Ask, run the calls, hand the results back, and stop on plain text."""
+    """Ask, run the calls, hand the results back, and stop on plain text.
+
+    ``stream_open_hook`` is the public stream seam: it is called once for each
+    streamed round, after the request is sent and its response is open, with
+    the connection and response. It returns the connection and the response
+    the loop must read. A caller can wrap the response to tee it without
+    subclassing the loop or overriding ``_open``. Non-stream calls never call
+    the hook. The hook must not read the response before it returns.
+    """
 
     def __init__(
         self,
@@ -321,6 +335,7 @@ class ToolLoop:
         max_tokens: int = 256,
         temperature: float = 0.0,
         timeout: float = 300.0,
+        stream_open_hook: StreamOpenHook | None = None,
     ) -> None:
         if max_rounds < 1:
             raise ValueError("max_rounds must be at least 1")
@@ -330,6 +345,7 @@ class ToolLoop:
         self.max_tokens = int(max_tokens)
         self.temperature = float(temperature)
         self.timeout = float(timeout)
+        self.stream_open_hook = stream_open_hook
 
     def run(
         self,
@@ -475,6 +491,8 @@ class ToolLoop:
     def _stream(self, payload: dict[str, Any]) -> dict[str, Any]:
         connection, reply = self._open(payload)
         try:
+            if self.stream_open_hook is not None:
+                connection, reply = self.stream_open_hook(connection, reply)
             if reply.status != 200:
                 raise ToolLoopError(f"the server answered {reply.status}: {reply.read()[:400]!r}")
             content: list[str] = []

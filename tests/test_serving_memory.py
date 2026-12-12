@@ -39,7 +39,13 @@ from bubba.serving.llamacpp import (
     LlamaServer,
     wait_for_proxy,
 )
-from bubba.serving.memory import MemoryReader, MemoryRecord, build_block, prepare_chat
+from bubba.serving.memory import (
+    MemoryReader,
+    MemoryRecord,
+    build_block,
+    prepare_chat,
+    refusal_prefix_before_fact,
+)
 from bubba.serving.tool_loop import ToolBox, ToolLoop, validate_arguments
 
 TEMP_ROOT = Path("E:/BubbaAIv2-tmp")
@@ -157,6 +163,19 @@ def test_the_block_keeps_the_order_and_counts_what_does_not_fit() -> None:
             reader.close()
     finally:
         shutil.rmtree(root, ignore_errors=True)
+
+
+def test_a_refusal_prefix_before_a_sourced_fact_is_flagged() -> None:
+    """A refusal that comes before the fact is a fail, even when the fact is right."""
+
+    answer = (
+        "I do not know, but record rec_deadbeef says the lighthouse access code is ZX-41."
+    )
+    assert refusal_prefix_before_fact(answer, "ZX-41") == "I do not know"
+    clean = "The lighthouse access code is ZX-41. Record rec_deadbeef says so."
+    assert refusal_prefix_before_fact(clean, "ZX-41") is None
+    after = "The lighthouse access code is ZX-41. I do not know why the keeper wrote it."
+    assert refusal_prefix_before_fact(after, "ZX-41") is None
 
 
 def test_a_named_record_is_sourced_and_a_plain_answer_is_not() -> None:
@@ -416,6 +435,7 @@ def test_a_memory_only_answer_names_the_record_id(memory_app) -> None:
     _record_evidence("memory", question, answer, meta)
     assert row["record_id"] in answer, answer
     assert "ZX-41" in answer, answer
+    assert refusal_prefix_before_fact(answer, "ZX-41") is None, answer
     assert meta["sourced"] is True, meta
     assert meta["used"] and meta["used"][0]["id"] == row["record_id"]
 
@@ -644,6 +664,7 @@ def test_a_long_context_with_memory_and_tools(memory_app) -> None:
         "block_chars": len(prepared.block.text),
         "budget_chars": prepared.block.budget,
         "record_id": row["record_id"],
+        "refusal_prefix": refusal_prefix_before_fact(run.answer, "ZX-41"),
         "finish_reasons": list(run.finish_reasons),
         "tools": [step.name for step in run.steps],
     }

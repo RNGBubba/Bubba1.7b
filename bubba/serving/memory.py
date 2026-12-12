@@ -349,6 +349,24 @@ _REFUSAL = re.compile(
 )
 
 
+def refusal_prefix_before_fact(answer: str | None, fact: str) -> str | None:
+    """The refusal phrase when it comes before ``fact`` in the answer.
+
+    A correct fact behind "I do not know" is still a refusal. This is the
+    text check the memory arm and the long-context test use; it is separate
+    from ``sourced``, which only asks whether a used id or source is named.
+    """
+
+    text = str(answer or "")
+    fact_at = text.lower().find(str(fact).lower())
+    if fact_at < 0:
+        return None
+    match = _REFUSAL.search(text)
+    if match is not None and match.start() < fact_at:
+        return match.group(0)
+    return None
+
+
 def sourced_answer(answer: str | None, records: tuple[MemoryRecord, ...]) -> bool:
     """True when the answer names a used record and is not a refusal."""
 
@@ -366,6 +384,7 @@ __all__ = [
     "build_block",
     "cited_records",
     "prepare_chat",
+    "refusal_prefix_before_fact",
     "safe_text",
     "sourced_answer",
 ]

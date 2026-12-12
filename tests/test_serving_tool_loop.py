@@ -6,6 +6,7 @@ fake HTTP server, so the loop's cap and the path guard run without a model.
 
 from __future__ import annotations
 
+import http.server
 import shutil
 import tempfile
 import threading
@@ -136,6 +137,113 @@ def test_two_rounds_list_the_folder_then_read_the_file(tool_app, tool_root) -> N
     assert "31-F" in run.answer
     assert "99-X" not in run.answer
     assert run.finish_reasons == ("tool_calls", "tool_calls", "stop")
+
+
+def test_a_public_stream_open_hook_sees_a_stream(tmp_path) -> None:
+    """The hook is called for a streamed reply, without a private override."""
+
+    seen = []
+    chunks = []
+
+    class Reply:
+        status = 200
+
+        def getheader(self, _name: str):
+            return None
+
+        def __iter__(self):
+            payload = (
+                'data: {"choices":[{"delta":{"content":"74-Q"}}]}\n\n'
+                'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+                'data: [DONE]\n\n'
+            ).encode("utf-8")
+            for line in payload.splitlines(keepends=True):
+                chunks.append(line)
+                yield line
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            self.rfile.read(length)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(
+                b'data: {"choices":[{"delta":{"content":"74-Q"}}]}\n\n'
+                b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+                b"data: [DONE]\n\n"
+            )
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    box = ToolBox(tmp_path)
+
+    def hook(connection, _reply):
+        seen.append(True)
+        return connection, Reply()
+
+    try:
+        run = ToolLoop(
+            f"http://127.0.0.1:{server.server_address[1]}",
+            box,
+            max_rounds=1,
+            stream_open_hook=hook,
+        ).run("Say 74-Q", stream=True)
+    finally:
+        stop_server(server, thread)
+
+    assert seen
+    assert chunks
+    assert run.streamed is True
+    assert "74-Q" in run.answer
+
+
+@pytest.mark.cuda
+@pytest.mark.slow
+def test_a_public_stream_open_hook_sees_a_real_answer(tool_app, tool_root) -> None:
+    """The public hook sees the open stream without a private override."""
+
+    seen = []
+    replies = []
+
+    class RecordingReply:
+        def __init__(self, reply) -> None:
+            self.reply = reply
+            self.chunks: list[bytes] = []
+
+        @property
+        def status(self) -> int:
+            return int(self.reply.status)
+
+        def getheader(self, name: str):
+            return self.reply.getheader(name)
+
+        def __iter__(self):
+            for raw in self.reply:
+                self.chunks.append(raw)
+                yield raw
+
+    def hook(connection, reply):
+        seen.append(reply.status)
+        wrapped = RecordingReply(reply)
+        replies.append(wrapped)
+        return connection, wrapped
+
+    run = ToolLoop(
+        tool_app.base_url,
+        _box(tool_root),
+        max_tokens=200,
+        stream_open_hook=hook,
+    ).run(QUESTION_READ, stream=True, tool_choice=_choice("read_file"))
+
+    assert seen, "the hook was never called"
+    assert replies and replies[0].chunks
+    assert run.streamed is True
+    assert "74-Q" in run.answer
 
 
 @pytest.mark.cuda
