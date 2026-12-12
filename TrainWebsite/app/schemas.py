@@ -15,7 +15,7 @@ class RunConfig(BaseModel):
     name: str = Field(default="", max_length=120)
     model: str = Field(min_length=1, max_length=120)
     dataset_id: str = Field(min_length=1, max_length=160)
-    seq_len: int = Field(default=DEFAULT_SEQ_LEN, ge=128, le=8192)
+    seq_len: int = Field(default=DEFAULT_SEQ_LEN, ge=128, le=32768)
     batch_size: int = Field(default=1, ge=1, le=8)
     grad_accum: int = Field(default=1, ge=1, le=512)
     # Share of the machine's RAM the trainer may use; 0 means no cap. The
@@ -60,6 +60,10 @@ class RunConfig(BaseModel):
     expert_lora_alpha: int = Field(default=0, ge=0, le=2048)
     expert_lora_int8: bool = False
     expert_host_quantise: bool = False
+    # The expert keys above belong to a stock MoE base. They do nothing on LFM3,
+    # so this one flag guards them, it is off by default, and the trainer refuses
+    # it on this base.
+    legacy_moe_adapters: bool = False
 
     @model_validator(mode="after")
     def _needs_a_stop_condition(self) -> RunConfig:

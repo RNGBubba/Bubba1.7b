@@ -1,0 +1,468 @@
+'use strict';
+
+/* Serve, Chat, Code, Memory, Eval and Settings.  The core helpers and the
+   Start/Train pages are in site.js.  This file only adds page renderers. */
+
+// --------------------------------------------------------------------- Serve
+B.pages.serve = async function servePage() {
+  const [models, status, settings, memory, reports] = await Promise.all([
+    B.api('/models'),
+    B.safe(() => B.api('/serve/status'), { running: false }),
+    B.safe(() => B.api('/settings'), {}),
+    B.safe(() => B.api('/memory/status'), { available: false }),
+    B.safe(() => B.api('/serve/fixed-eval-reports'), { items: [] }),
+  ]);
+  const list = models.items || [];
+  const servable = list.filter((model) => model.servable);
+  const selected = B.serveModel && list.some((model) => model.id === B.serveModel) ? B.serveModel : (servable[0] || list[0] || {}).id;
+  B.serveModel = selected;
+  const current = list.find((model) => model.id === selected) || {};
+  const modelPort = (settings.server || {}).model_port || 8000;
+  const context = B.serveContext || 8192;
+  const cache = B.serveCache || 'bf16';
+  const root = B.$('#app');
+  root.innerHTML = `
+    <div class="spread" style="margin-bottom:18px">
+      <div class="badge-row"><span class="pill ${status.running ? 'good' : ''}">${status.running ? 'server running' : 'server stopped'}</span><span class="pill">${servable.length} servable</span>${memory.available ? '<span class="pill good">memory store ready</span>' : '<span class="pill warn">memory store missing</span>'}</div>
+      <button class="btn small" type="button" data-serve-refresh>Refresh</button>
+    </div>
+    ${!list.length ? `<div class="empty" style="margin-bottom:18px"><strong>No model is ready to serve.</strong><p>Put a model folder under a model root on the Train page, then rescan. A model needs config.json, a tokenizer and weights.</p><a class="btn small" href="/train" data-nav="train">Open Train</a></div>` : ''}
+    <div class="grid two">
+      <article class="card">
+        <div class="spread"><h3>Start the model server</h3>${status.running ? B.pill((status.job || {}).state || 'running') : '<span class="pill">stopped</span>'}</div>
+        <form id="serve-form" class="stack" style="margin-top:14px">
+          <div class="field"><label for="serve-model">Model</label><select class="select" id="serve-model" ${!list.length ? 'disabled' : ''}>${list.map((model) => `<option value="${B.esc(model.id)}" ${model.id === selected ? 'selected' : ''}>${B.esc(model.display_name)} - ${B.esc(model.status)} - ${B.bytes(model.weights_bytes)}</option>`).join('')}</select></div>
+          <div class="form-grid">
+            <div class="field"><label for="serve-context">Context tokens</label><input class="input" id="serve-context" type="number" min="4096" max="256000" step="1024" value="${context}"><span class="hint">4,096 to 256,000. Above the trained window the page warns; it does not block.</span></div>
+            <div class="field"><label for="serve-cache">Cache</label><select class="select" id="serve-cache"><option value="bf16" ${cache === 'bf16' ? 'selected' : ''}>bf16 - exact, more memory</option><option value="fp8" ${cache === 'fp8' ? 'selected' : ''}>fp8 - half memory, lossy</option></select></div>
+            <div class="field"><label for="serve-engine">Engine</label><select class="select" id="serve-engine"><option value="pytorch">PyTorch</option><option value="llamacpp">llama.cpp</option></select></div>
+            <div class="field"><label for="serve-port">Port</label><input class="input" id="serve-port" type="number" min="1024" max="65535" value="${modelPort}"></div>
+          </div>
+          <label class="row small"><input type="checkbox" id="serve-jspace" ${memory.available ? '' : 'disabled'}> J-Space toggle <span class="faint">${memory.available ? 'needs the memory store' : 'not offered: memory store missing'}</span></label>
+          <div id="serve-estimate"><div class="note plain">Choose a model and press Estimate. The fit uses the model's own weights and key/value shape.</div></div>
+          <div class="row"><button class="btn" type="button" data-estimate>Estimate</button><button class="btn primary" type="submit" ${!servable.length || status.running ? 'disabled' : ''}>Start server</button>${status.running ? '<button class="btn danger" type="button" data-serve-stop>Stop server</button>' : ''}</div>
+          <p class="small faint">One model server at a time. A busy port is refused before a record is written.</p>
+        </form>
+      </article>
+      <article class="card">
+        <div class="spread"><h3>Server state</h3>${status.running ? B.pill((status.job || {}).state || 'running') : '<span class="pill">not running</span>'}</div>
+        ${status.running ? `<div class="kv" style="margin-top:12px"><dt>Model</dt><dd class="mono">${B.esc(status.model_id)}</dd><dt>Port</dt><dd>${B.esc(status.port)}</dd><dt>Context</dt><dd>${B.num(status.context)}</dd><dt>Engine</dt><dd>${B.esc(status.engine || 'pytorch')}</dd><dt>Uptime</dt><dd>${B.ago((status.job || {}).started_at)}</dd><dt>Pid</dt><dd class="mono">${B.esc((status.job || {}).pid || 'none')}</dd></div><div id="serve-log" style="margin-top:12px"><button class="btn small" type="button" data-serve-log>Read log</button></div>` : `<p style="margin-top:10px">The site can be up with no model loaded. Start a model to use Chat, Code AI or Eval.</p>${current.issues && current.issues.length ? `<div class="note warn" style="margin-top:12px">${B.esc(current.issues.join('; '))}</div>` : ''}`}
+        ${status.warning ? `<div class="note warn" style="margin-top:12px">This start is above the model's trained context. It will run, but answers may be weaker past that window.</div>` : ''}
+        <hr class="subtle-hr">
+        <h4>Fixed-eval reports</h4>
+        ${reports.items && reports.items.length ? `<div class="list">${reports.items.map((item) => `<div class="list-item"><div><strong class="mono">${B.esc(item.path.split(/[\\\\/]/).pop())}</strong><small>read-only report</small></div></div>`).join('')}</div>` : '<p class="small">No fixed-eval report on disk yet.</p>'}
+        <hr class="subtle-hr">
+        <h4>GGUF path</h4>
+        <form id="gguf-form" class="inline-form"><div class="field"><label for="gguf-path">Folder</label><input class="input" id="gguf-path" value="${B.esc((settings.paths || {}).gguf_root || '')}"></div><button class="btn small" type="submit">Save</button></form>
+        <p class="small faint" style="margin-top:8px">GGUF export is not built in this pass. The path is a setting; no C: string is assumed.</p>
+        <hr class="subtle-hr">
+        <p class="small">Features 50 and 51 are open, not built: the separate EvalScope form and the real chat tool loop. This page keeps one form and a plain line, never a fake toggle.</p>
+      </article>
+    </div>`;
+
+  const estimate = async () => {
+    const box = B.$('#serve-estimate');
+    const select = B.$('#serve-model');
+    if (!select || !select.value) return B.toast('No model is ready. Add a folder on Train first.', true);
+    const model = select.value;
+    const ctx = Number(B.$('#serve-context').value);
+    const kind = B.$('#serve-cache').value;
+    box.innerHTML = '<div class="loading"><span class="spinner"></span> Measuring the fit...</div>';
+    try {
+      const result = await B.api(`/serve/estimate?model_id=${encodeURIComponent(model)}&context=${ctx}&cache=${kind}`);
+      box.innerHTML = `<div class="grid three" style="margin-top:4px"><div><span class="kicker">Weights</span><div class="big" style="font-size:20px">${B.bytes(result.weights_bytes)}</div></div><div><span class="kicker">KV cache</span><div class="big" style="font-size:20px">${result.cache_bytes === null ? 'unknown' : B.bytes(result.cache_bytes)}</div><p class="tiny">${B.esc(result.estimate_source)}</p></div><div><span class="kicker">Total</span><div class="big" style="font-size:20px">${B.bytes(result.total_bytes)}</div></div></div>${result.warning ? `<div class="note warn" style="margin-top:10px">${B.esc(result.warning)}</div>` : '<div class="note" style="margin-top:10px">This is an estimate, not a promise. The first start tells the truth.</div>'}`;
+    } catch (error) { box.innerHTML = B.errorHtml(error); }
+  };
+  B.$$('[data-estimate]', root).forEach((button) => button.addEventListener('click', estimate));
+  B.$$('[data-serve-refresh]', root).forEach((button) => button.addEventListener('click', () => B.pages.serve()));
+  const modelSelect = B.$('#serve-model');
+  if (modelSelect) modelSelect.addEventListener('change', () => { B.serveModel = modelSelect.value; B.serveContext = Number(B.$('#serve-context').value); estimate(); });
+  const contextInput = B.$('#serve-context');
+  if (contextInput) contextInput.addEventListener('change', () => { B.serveContext = Number(contextInput.value); });
+  B.$('#serve-cache')?.addEventListener('change', (event) => { B.serveCache = event.target.value; });
+  B.$('#serve-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = event.target.querySelector('button[type=submit]');
+    button.disabled = true;
+    try {
+      await B.post('/serve/start', {
+        model_id: B.$('#serve-model').value,
+        context: Number(B.$('#serve-context').value),
+        cache: B.$('#serve-cache').value,
+        engine: B.$('#serve-engine').value,
+        port: Number(B.$('#serve-port').value),
+        jspace: B.$('#serve-jspace').checked,
+      });
+      B.toast('Model server started. The card is leased to it.');
+      B.pages.serve();
+    } catch (error) { B.toast(error.message, true); button.disabled = false; }
+  });
+  B.$$('[data-serve-stop]', root).forEach((button) => button.addEventListener('click', async () => {
+    if (!confirm('Stop the model server?')) return;
+    try { await B.post('/serve/stop'); B.toast('Stop requested.'); B.pages.serve(); } catch (error) { B.toast(error.message, true); }
+  }));
+  B.$$('[data-serve-log]', root).forEach((button) => button.addEventListener('click', async () => {
+    try { const log = await B.api('/serve/logs?lines=120'); B.$('#serve-log').innerHTML = `<pre>${B.esc(log.text || 'No log output yet.')}</pre>`; } catch (error) { B.$('#serve-log').innerHTML = B.errorHtml(error); }
+  }));
+  B.$('#gguf-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try { await B.put('/serve/gguf-path', { path: B.$('#gguf-path').value }); B.toast('GGUF folder saved.'); } catch (error) { B.toast(error.message, true); }
+  });
+};
+
+// ---------------------------------------------------------------------- Chat
+B.pages.chat = async function chatPage() {
+  const [sessions, models, server, memory] = await Promise.all([
+    B.api('/chat/sessions?limit=80'),
+    B.api('/models'),
+    B.safe(() => B.api('/serve/status'), { running: false }),
+    B.safe(() => B.api('/memory/status'), { available: false }),
+  ]);
+  const list = sessions.items || [];
+  if (!B.chatSession || !list.some((item) => item.id === B.chatSession)) B.chatSession = list[0] ? list[0].id : null;
+  const modelList = models.items || [];
+  B.chatState = { list, modelList, server, memory };
+  const root = B.$('#app');
+  root.innerHTML = `<div class="split">
+    <aside class="card flat" style="padding:12px">
+      <div class="spread" style="padding:4px 4px 10px"><h3>Conversations</h3><button class="btn primary small" type="button" data-new-chat ${!modelList.length ? 'disabled' : ''}>New</button></div>
+      <div id="session-list" class="list">${list.length ? list.map((item) => `<div class="list-item ${item.id === B.chatSession ? 'active' : ''}" data-session="${B.esc(item.id)}"><div><strong>${B.esc(item.title || 'Untitled')}</strong><small>${item.message_count || 0} messages - ${B.ago(item.updated_at)}</small></div><span class="pill">${B.esc(item.model_id || 'no model')}</span></div>`).join('') : '<div class="empty"><strong>No conversation.</strong><p>Make one after a model is served.</p></div>'}</div>
+      ${!server.running ? '<div class="note warn" style="margin-top:12px">No model server is running. Chat is read-only until Serve starts one.</div>' : `<div class="note" style="margin-top:12px">Talking to <strong>${B.esc(server.model_id)}</strong> on port ${B.esc(server.port)}.</div>`}
+      <hr class="subtle-hr"><p class="small faint">Feature 51 is open: there is no tools toggle and no tool loop. The page does not offer a demo that cannot run.</p>
+    </aside>
+    <section class="card" style="padding:0; overflow:hidden">
+      <div id="chat-head" class="spread" style="padding:14px 16px; border-bottom:1px solid var(--line-soft)">
+        <div><h3 id="chat-title">${B.esc((list.find((item) => item.id === B.chatSession) || {}).title || 'No conversation')}</h3><p id="chat-meta" class="small faint">${B.chatSession ? 'Saved on this PC' : 'Start a conversation'}</p></div>
+        <div class="row">${B.chatSession ? '<button class="btn small" type="button" data-rename-chat>Rename</button><button class="btn danger small" type="button" data-delete-chat>Delete</button>' : ''}</div>
+      </div>
+      <div class="chat">
+        <div class="messages" id="messages"><div class="empty"><strong>${B.chatSession ? 'Loading the transcript...' : 'No messages yet.'}</strong><p>${B.chatSession ? '' : 'Choose New. The model must be running to answer.'}</p></div></div>
+        <div class="composer">
+          <div class="messages-note">${memory.available ? 'Memory store is present.' : `Memory store is not present at <code>${B.esc(memory.path || 'store/memory.sqlite3')}</code>; turns cannot use it.`}</div>
+          <textarea class="textarea" id="chat-text" placeholder="${server.running ? 'Write a message...' : 'Start the model on Serve first.'}" ${!server.running || !B.chatSession ? 'disabled' : ''}></textarea>
+          <div class="row" style="justify-content:space-between">
+            <div class="row small">
+              <label>Temp <input class="input" id="chat-temp" style="width:64px;padding:4px 6px" type="number" min="0" max="2" step="0.1" value="0.7"></label>
+              <label>Max tokens <input class="input" id="chat-max" style="width:84px;padding:4px 6px" type="number" min="1" max="256000" step="1" value="1024"></label>
+              <label class="row"><input id="chat-memory" type="checkbox" disabled> use memory</label>
+            </div>
+            <div class="row"><button class="btn small" type="button" data-chat-stop disabled>Stop</button><button class="btn primary" type="button" data-chat-send ${!server.running || !B.chatSession ? 'disabled' : ''}>Send</button></div>
+          </div>
+          <p class="tiny faint" id="chat-context">The request may be up to 256,000 tokens with a warning. Above that the site refuses with the limit.</p>
+        </div>
+      </div>
+    </section>
+  </div>`;
+  B.$$('[data-session]', root).forEach((item) => item.addEventListener('click', () => { B.chatSession = item.dataset.session; B.pages.chat(); }));
+  B.$$('[data-new-chat]', root).forEach((button) => button.addEventListener('click', async () => {
+    try {
+      const record = await B.post('/chat/sessions', { title: 'New chat', model_id: (modelList.find((model) => model.servable) || {}).id || null });
+      B.chatSession = record.id; B.pages.chat();
+    } catch (error) { B.toast(error.message, true); }
+  }));
+  B.$$('[data-rename-chat]', root).forEach((button) => button.addEventListener('click', async () => {
+    const record = B.chatState.list.find((item) => item.id === B.chatSession);
+    const title = prompt('New title', record ? record.title : 'New chat');
+    if (!title) return;
+    try { await B.patch('/chat/sessions/' + encodeURIComponent(B.chatSession), { title }); B.pages.chat(); } catch (error) { B.toast(error.message, true); }
+  }));
+  B.$$('[data-delete-chat]', root).forEach((button) => button.addEventListener('click', async () => {
+    if (!confirm('Delete this conversation from this PC?')) return;
+    try { await B.api('/chat/sessions/' + encodeURIComponent(B.chatSession) + '?confirm=true', { method: 'DELETE' }); B.chatSession = null; B.toast('Chat deleted.'); B.pages.chat(); } catch (error) { B.toast(error.message, true); }
+  }));
+  if (!B.chatSession) return;
+  const session = await B.api('/chat/sessions/' + encodeURIComponent(B.chatSession));
+  B.chatState.session = session;
+  const messages = session.messages || [];
+  B.$('#messages').innerHTML = messages.length ? messages.map((message) => `<div class="msg ${message.role === 'user' ? 'user' : ''}"><span class="who">${B.esc(message.role || 'user')}</span><div class="body">${B.esc(message.content || '')}</div></div>`).join('') : '<div class="empty"><strong>No messages yet.</strong><p>Write the first one below.</p></div>';
+  const box = B.$('#messages');
+  box.scrollTop = box.scrollHeight;
+  const text = B.$('#chat-text');
+  const send = async () => {
+    const content = text.value.trim();
+    if (!content) return;
+    text.value = '';
+    B.$('#messages').insertAdjacentHTML('beforeend', `<div class="msg user"><span class="who">you</span><div class="body">${B.esc(content)}</div></div><div class="msg assistant" id="pending-reply"><span class="who">model</span><div class="body"><span class="spinner" style="width:13px;height:13px"></span></div></div>`);
+    B.$('#messages').scrollTop = B.$('#messages').scrollHeight;
+    B.chatState.abort = new AbortController();
+    B.$$('[data-chat-stop]', root).forEach((button) => { button.disabled = false; });
+    B.$$('[data-chat-send]', root).forEach((button) => { button.disabled = true; });
+    try {
+      const response = await fetch(`/api/v2/chat/sessions/${encodeURIComponent(B.chatSession)}/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-TrainWebsite': '1' },
+        body: JSON.stringify({ content, model_id: (B.chatState.server || {}).model_id || null, temperature: Number(B.$('#chat-temp').value), max_tokens: Number(B.$('#chat-max').value), memory: false }),
+        signal: B.chatState.abort.signal,
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error((data && data.error && data.error.message) || `The model did not answer (${response.status}).`);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let answer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
+        for (const event of events) {
+          const lines = event.split('\n');
+          const kind = (lines.find((line) => line.startsWith('event:')) || '').slice(6).trim();
+          const dataLine = lines.find((line) => line.startsWith('data:'));
+          let payload = null;
+          try { payload = dataLine ? JSON.parse(dataLine.slice(5).trim()) : null; } catch { payload = null; }
+          if (kind === 'token' && payload && payload.text) {
+            answer += payload.text;
+            const pending = B.$('#pending-reply .body');
+            if (pending) pending.textContent = answer;
+          } else if (kind === 'done' && payload && payload.message) {
+            answer = payload.message.content || answer;
+          } else if (kind === 'error') {
+            throw new Error((payload && payload.error && payload.error.message) || 'The model did not answer.');
+          }
+        }
+      }
+      const pending = B.$('#pending-reply');
+      if (pending) {
+        pending.removeAttribute('id');
+        pending.querySelector('.body').textContent = answer || '(empty reply)';
+      }
+      B.toast('Reply saved in this chat.');
+    } catch (error) {
+      const pending = B.$('#pending-reply');
+      if (pending) pending.remove();
+      B.toast(error.name === 'AbortError' ? 'Stopped in the browser. The server was not asked to kill a turn.' : error.message, true);
+    } finally {
+      B.chatState.abort = null;
+      B.$$('[data-chat-stop]', root).forEach((button) => { button.disabled = true; });
+      B.$$('[data-chat-send]', root).forEach((button) => { button.disabled = !B.chatState.server.running; });
+    }
+  };
+  B.$$('[data-chat-send]', root).forEach((button) => button.addEventListener('click', send));
+  text?.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } });
+  B.$$('[data-chat-stop]', root).forEach((button) => button.addEventListener('click', () => { if (B.chatState.abort) B.chatState.abort.abort(); }));
+};
+
+// ---------------------------------------------------------------------- Code
+B.codeState = { treePath: '', file: null, change: null };
+
+B.pages.code = async function codePage() {
+  const [folders, tree, changes, server] = await Promise.all([
+    B.safe(() => B.api('/code/folders'), { items: [] }),
+    B.safe(() => B.api('/code/tree?root_id=project&path=' + encodeURIComponent(B.codeState.treePath)), { items: [] }),
+    B.safe(() => B.api('/code/changes?root_id=project&limit=30'), { items: [] }),
+    B.safe(() => B.api('/serve/status'), { running: false }),
+  ]);
+  B.codeState.server = server;
+  B.codeState.tree = tree;
+  const root = B.$('#app');
+  root.innerHTML = `<div class="split">
+    <aside class="card flat" style="padding:12px">
+      <div class="spread"><h3>Files</h3><span class="pill">${B.esc((folders.items || [])[0]?.name || 'project')}</span></div>
+      <p class="small faint" style="margin:8px 0">One edit limit: ${B.esc('200,000')} bytes. Above it the file is read-only.</p>
+      <div class="tree" id="tree">${renderTree(tree.items || [], B.codeState.treePath)}</div>
+      <hr class="subtle-hr"><h4>Changes</h4><div id="changes" class="list">${(changes.items || []).length ? changes.items.map((change) => `<div class="list-item" data-change="${B.esc(change.id)}"><div><strong class="mono">${B.esc(change.path)}</strong><small>${change.added >= 0 ? '+' : ''}${change.added} lines - ${B.ago(change.created_at)}</small></div>${change.reverted ? '<span class="pill">reverted</span>' : ''}</div>`).join('') : '<p class="small faint">No saved change yet.</p>'}</div>
+    </aside>
+    <section class="card" style="min-width:0">
+      <div class="spread"><div><span class="kicker">file</span><h3 class="mono" id="file-name">${B.esc(B.codeState.file ? B.codeState.file.path : 'Choose a file')}</h3></div><div class="row">${B.codeState.file ? `<span class="pill">${B.bytes(B.codeState.file.bytes)}</span><span class="pill ${B.codeState.file.editable ? 'good' : 'warn'}">${B.codeState.file.editable ? 'editable' : 'read-only'}</span>` : ''}</div></div>
+      <div id="file-box" style="margin-top:12px">${B.codeState.file ? renderFile(B.codeState.file) : '<div class="empty"><strong>Choose a text file.</strong><p>The tree is read-only for folders the site protects.</p></div>'}</div>
+      <hr class="subtle-hr">
+      <div class="grid two">
+        <div><h4>Ask the local model</h4><p class="small faint">One-file proposal. Apply is a second, explicit click. The multi-step task and command approval are open, not built.</p><form id="propose-form" class="stack" style="margin-top:10px"><div class="field"><label for="propose-instruction">Instruction</label><textarea class="textarea" id="propose-instruction" placeholder="Make the error message plain."></textarea></div><button class="btn small" type="submit" ${server.running ? '' : 'disabled'}>Propose</button></form><div id="proposal-box" style="margin-top:10px"></div></div>
+        <div><h4>Change log</h4><div id="change-box"><p class="small faint">Open a change on the left to see its diff and revert it.</p></div></div>
+      </div>
+    </section>
+  </div>`;
+  B.$$('[data-tree-dir]', root).forEach((button) => button.addEventListener('click', () => { B.codeState.treePath = button.dataset.treeDir; B.codeState.file = null; B.pages.code(); }));
+  B.$$('[data-tree-file]', root).forEach((button) => button.addEventListener('click', () => B.openCodeFile(button.dataset.treeFile)));
+  B.$$('[data-change]', root).forEach((item) => item.addEventListener('click', () => B.openChange(item.dataset.change)));
+  B.$('#save-file')?.addEventListener('click', async () => {
+    const editor = B.$('#editor');
+    if (!editor || !B.codeState.file) return;
+    try {
+      const result = await B.put('/code/file', { root_id: 'project', path: B.codeState.file.path, text: editor.value, expected_sha256: B.codeState.file.sha256 });
+      B.toast('File saved. A change record was written.');
+      B.openCodeFile(result.path);
+    } catch (error) { B.toast(error.message, true); }
+  });
+  B.$('#propose-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!B.codeState.file) return B.toast('Open a file first.', true);
+    const box = B.$('#proposal-box');
+    box.innerHTML = '<div class="loading"><span class="spinner"></span> Waiting for the local model...</div>';
+    try {
+      const proposal = await B.post('/code/propose', { root_id: 'project', path: B.codeState.file.path, instruction: B.$('#propose-instruction').value });
+      box.innerHTML = `<div class="note">A proposal is ready. Nothing was written.</div><details style="margin-top:8px"><summary class="small">Show proposal</summary><pre>${B.esc(proposal.text || '')}</pre></details><button class="btn primary small" type="button" data-apply-proposal="${B.esc(proposal.id)}">Apply this proposal</button>`;
+      B.$('[data-apply-proposal]', box)?.addEventListener('click', async () => {
+        if (!confirm('Write this proposal to the file?')) return;
+        try { await B.post('/code/apply', { proposal_id: proposal.id, confirm: true }); B.toast('Proposal applied.'); B.pages.code(); } catch (error) { B.toast(error.message, true); }
+      });
+    } catch (error) { box.innerHTML = B.errorHtml(error); }
+  });
+};
+
+function renderTree(items, base) {
+  return items.map((item) => {
+    if (item.kind === 'dir') return `<button class="dir" type="button" data-tree-dir="${B.esc(item.path)}">/${B.esc(item.name)}</button>`;
+    return `<button class="file" type="button" data-tree-file="${B.esc(item.path)}">${B.esc(item.name)}</button>`;
+  }).join('') || '<p class="small faint">This folder is empty.</p>';
+}
+
+function renderFile(file) {
+  return `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="small mono">${B.esc(file.path)}</span><div class="row">${file.editable ? '<button class="btn primary small" type="button" id="save-file">Save</button>' : '<span class="pill warn">read-only over the edit limit</span>'}</div></div><textarea class="textarea code-editor" id="editor" ${file.editable ? '' : 'readonly'}>${B.esc(file.text)}</textarea><p class="tiny faint" style="margin-top:6px">sha256 ${B.esc(file.sha256)} - ${file.lines} lines</p>`;
+}
+
+B.openCodeFile = async function openCodeFile(path) {
+  try {
+    const file = await B.api('/code/file?root_id=project&path=' + encodeURIComponent(path));
+    B.codeState.file = file;
+    B.pages.code();
+  } catch (error) { B.toast(error.message, true); }
+};
+
+B.openChange = async function openChange(id) {
+  try {
+    const change = await B.api('/code/changes/' + encodeURIComponent(id));
+    B.codeState.change = change;
+    const box = B.$('#change-box');
+    box.innerHTML = `<div class="spread"><strong class="mono">${B.esc(change.path)}</strong>${change.reverted ? '<span class="pill">reverted</span>' : '<button class="btn danger small" type="button" data-revert="' + B.esc(change.id) + '">Revert</button>'}</div><div class="diff" style="margin-top:8px">${diffText(change.before, change.after)}</div>`;
+    B.$('[data-revert]', box)?.addEventListener('click', async () => {
+      if (!confirm('Revert this change? The file is written back to its previous text.')) return;
+      try { await B.post('/code/revert', { change_id: change.id, confirm: true }); B.toast('Change reverted.'); B.pages.code(); } catch (error) { B.toast(error.message, true); }
+    });
+  } catch (error) { B.toast(error.message, true); }
+};
+
+function diffText(before, after) {
+  const oldLines = String(before || '').split('\n');
+  const newLines = String(after || '').split('\n');
+  const max = Math.max(oldLines.length, newLines.length);
+  let html = '';
+  for (let i = 0; i < max; i += 1) {
+    if (oldLines[i] !== newLines[i]) {
+      if (oldLines[i] !== undefined) html += `<span class="del">- ${B.esc(oldLines[i])}</span>\n`;
+      if (newLines[i] !== undefined) html += `<span class="add">+ ${B.esc(newLines[i])}</span>\n`;
+    } else if (oldLines[i] !== undefined) {
+      html += `  ${B.esc(oldLines[i])}\n`;
+    }
+  }
+  return html || '<span class="faint">No line change.</span>';
+}
+
+// --------------------------------------------------------------------- Memory
+B.pages.memory = async function memoryPage() {
+  const status = await B.api('/memory/status');
+  let graph = null;
+  if (status.available) graph = await B.safe(() => B.api('/memory/graph?limit=50'), null);
+  const root = B.$('#app');
+  root.innerHTML = `
+    <div class="grid two">
+      <article class="card"><div class="spread"><h3>Store</h3>${status.available ? '<span class="pill good">available</span>' : '<span class="pill warn">not usable</span>'}</div><div class="kv" style="margin-top:12px"><dt>Path</dt><dd class="mono small">${B.esc(status.path)}</dd><dt>Integrity</dt><dd>${B.esc(status.integrity)}</dd><dt>Tables</dt><dd>${Object.keys(status.tables || {}).length ? Object.entries(status.tables).map(([name, count]) => `${B.esc(name)} (${count})`).join(', ') : 'none read'}</dd></div>${status.message ? `<div class="note warn" style="margin-top:12px">${B.esc(status.message)}</div>` : ''}</article>
+      <article class="card"><div class="spread"><h3>Graph</h3><span class="pill">read only</span></div>${graph ? (graph.items && graph.items.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Node</th><th>Type</th></tr></thead><tbody>${graph.items.map((node) => `<tr><td class="mono">${B.esc(node.id || node.name || '')}</td><td>${B.esc(node.type || node.kind || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p style="margin-top:10px">The store is readable and the graph is empty. This page shows no invented node.</p>') : `<p style="margin-top:10px">The graph is not read while the store is unavailable. The expected path is above.</p>`}</article>
+    </div>
+    <section class="section"><div class="section-head"><div><h2>What is not built</h2><p>Honest open features, not fake buttons.</p></div></div><div class="grid three"><article class="card"><h3>J-Space capture</h3><p>Not built in this pass. A capture would need the card and a saved readout; no button pretends it ran.</p></article><article class="card"><h3>Graph RAG trace</h3><p>Not built in this pass. The trace reader and cancel route are open; the page does not invent a trace.</p></article><article class="card"><h3>Memory snapshot</h3><p>Not built in this pass. The store is read directly and no backup is written by this page.</p></article></div></section>
+    <section class="section"><div class="card"><h3>Rules this page keeps</h3><p>An integrity check runs before a read. A missing or corrupt store is reported with its path and no rows. A fact is never invented to fill a table.</p></div></section>`;
+};
+
+// ----------------------------------------------------------------------- Eval
+B.pages.eval = async function evalPage() {
+  const [defaults, jobs, dashboard] = await Promise.all([
+    B.api('/eval/defaults'),
+    B.safe(() => B.api('/eval/jobs?limit=30'), { items: [] }),
+    B.safe(() => B.api('/eval/dashboard'), { running: false }),
+  ]);
+  const models = defaults.models || [];
+  const selected = B.evalModel && models.some((model) => model.id === B.evalModel) ? B.evalModel : (defaults.default_model || (models[0] || {}).id || '');
+  B.evalModel = selected;
+  const root = B.$('#app');
+  root.innerHTML = `
+    <div class="spread" style="margin-bottom:18px"><div class="badge-row"><span class="pill ${defaults.server && defaults.server.running ? 'good' : 'warn'}">${defaults.server && defaults.server.running ? 'server running' : 'server required'}</span><span class="pill">${jobs.items.length} eval jobs</span><span class="pill">${dashboard.running ? 'dashboard running' : 'dashboard stopped'}</span></div><button class="btn small" type="button" data-eval-refresh>Refresh</button></div>
+    <div class="grid two">
+      <article class="card"><div class="spread"><h3>Plan an eval</h3><span class="pill">one form</span></div><form id="eval-form" class="stack" style="margin-top:14px">
+        <div class="form-grid"><div class="field wide"><label for="eval-model">Model</label><select class="select" id="eval-model">${models.length ? models.map((model) => `<option value="${B.esc(model.id)}" ${model.id === selected ? 'selected' : ''}>${B.esc(model.display_name)} - ${B.esc(model.status)}</option>`).join('') : '<option>No model</option>'}</select></div>
+        <div class="field"><label for="eval-suite">Suite</label><select class="select" id="eval-suite"><option value="fixed">Fixed set</option><option value="evalscope">EvalScope</option></select></div><div class="field"><label for="eval-limit">Limit</label><input class="input" id="eval-limit" type="number" min="1" value="100"></div>
+        <div class="field"><label for="eval-ctx">Context</label><input class="input" id="eval-ctx" type="number" min="4096" max="256000" value="8192"></div><div class="field"><label for="eval-batch">Batch</label><input class="input" id="eval-batch" type="number" min="1" value="1"></div>
+        <div class="field"><label for="eval-seed">Seed</label><input class="input" id="eval-seed" type="number" value="42"></div></div>
+        <div class="note">The eval reuses the running server. It never starts a second model or takes the card from training. Start the chosen model on Serve first.</div>
+        <div class="row"><button class="btn" type="button" data-eval-preview>Preview</button><button class="btn primary" type="submit" ${!models.length ? 'disabled' : ''}>Start eval</button></div>
+        <div id="eval-preview"></div>
+      </form></article>
+      <article class="card"><div class="spread"><h3>EvalScope dashboard</h3><span class="pill">${dashboard.running ? 'running' : 'stopped'}</span></div><p style="margin-top:10px">The dashboard is its own job with a saved pid. It is not built in this pass; no process is started or claimed stopped.</p><div class="row" style="margin-top:12px"><button class="btn" type="button" data-dashboard-start>Start dashboard</button><button class="btn danger" type="button" data-dashboard-stop>Stop dashboard</button></div><div id="eval-dashboard-box" style="margin-top:10px"></div><hr class="subtle-hr"><p class="small faint">Feature 50 is open: there is no separate EvalScope command form. The one suite choice above is the whole form.</p></article>
+    </div>
+    <section class="section"><div class="section-head"><div><h2>Eval jobs</h2><p>Only real job records. A missing runner is a plain error.</p></div></div>${jobs.items.length ? `<div class="table-wrap"><table><thead><tr><th>Id</th><th>State</th><th>Suite</th><th>Created</th><th></th></tr></thead><tbody>${jobs.items.map((job) => `<tr><td class="mono">${B.esc(job.id)}</td><td>${B.pill(job.state)}</td><td>${B.esc((job.config || {}).suite || '-')}</td><td>${B.ago(job.created_at)}</td><td>${['running','starting','adopted'].includes(job.state) ? `<button class="btn small" type="button" data-eval-stop="${B.esc(job.id)}">Stop</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>No eval job.</strong><p>The fixed runner is not built in this pass; the form still previews honestly.</p></div>'}</section>`;
+  const preview = async () => {
+    const box = B.$('#eval-preview');
+    box.innerHTML = '<div class="loading"><span class="spinner"></span> Checking the plan...</div>';
+    try {
+      const result = await B.post('/eval/preview', { model_id: B.$('#eval-model').value, suite: B.$('#eval-suite').value, limit: Number(B.$('#eval-limit').value), ctx: Number(B.$('#eval-ctx').value), batch_size: Number(B.$('#eval-batch').value), seed: Number(B.$('#eval-seed').value) });
+      box.innerHTML = `<div class="note ${result.can_start ? '' : 'warn'}" style="margin-top:10px"><strong>${result.can_start ? 'Ready to start.' : 'Blocked.'}</strong> ${B.esc(result.blocking.join('; ') || 'The server and model match.')}</div>`;
+    } catch (error) { box.innerHTML = B.errorHtml(error); }
+  };
+  B.$$('[data-eval-preview]', root).forEach((button) => button.addEventListener('click', preview));
+  B.$$('[data-eval-refresh]', root).forEach((button) => button.addEventListener('click', () => B.pages.eval()));
+  B.$('#eval-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await B.post('/eval/jobs', { model_id: B.$('#eval-model').value, suite: B.$('#eval-suite').value, limit: Number(B.$('#eval-limit').value), ctx: Number(B.$('#eval-ctx').value), batch_size: Number(B.$('#eval-batch').value), seed: Number(B.$('#eval-seed').value) });
+      B.toast('Eval job started.'); B.pages.eval();
+    } catch (error) { B.toast(error.message, true); }
+  });
+  B.$$('[data-dashboard-start]', root).forEach((button) => button.addEventListener('click', async () => {
+    try { await B.post('/eval/dashboard'); } catch (error) { B.$('#eval-dashboard-box').innerHTML = B.errorHtml(error); }
+  }));
+  B.$$('[data-dashboard-stop]', root).forEach((button) => button.addEventListener('click', async () => {
+    try { await B.api('/eval/dashboard', { method: 'DELETE' }); } catch (error) { B.$('#eval-dashboard-box').innerHTML = B.errorHtml(error); }
+  }));
+  B.$$('[data-eval-stop]', root).forEach((button) => button.addEventListener('click', async () => {
+    try { await B.post('/eval/jobs/' + encodeURIComponent(button.dataset.evalStop) + '/stop'); B.toast('Stop requested.'); B.pages.eval(); } catch (error) { B.toast(error.message, true); }
+  }));
+};
+
+// ------------------------------------------------------------------- Settings
+B.pages.settings = async function settingsPage() {
+  const [settings, processes, health] = await Promise.all([
+    B.api('/settings'),
+    B.safe(() => B.api('/processes'), { items: [] }),
+    B.refreshHealth(),
+  ]);
+  const paths = settings.paths || {};
+  const root = B.$('#app');
+  root.innerHTML = `
+    <div class="grid two">
+      <article class="card"><div class="spread"><h3>Appearance</h3><span class="pill">saved on this PC</span></div><p style="margin-top:10px">Light or dark. The choice is a setting, not a browser-only flag.</p><div class="row" style="margin-top:12px"><button class="btn ${document.body.classList.contains('light') ? 'primary' : ''}" type="button" data-theme-set="light">Light</button><button class="btn ${document.body.classList.contains('light') ? '' : 'primary'}" type="button" data-theme-set="dark">Dark</button></div><hr class="subtle-hr"><p class="small">Server: <code>127.0.0.1:${B.esc((settings.server || {}).port || 8765)}</code>. Loopback only; no login.</p><p class="small">Merge policy: <strong>finished only</strong>. A stopped or failed run is never merged automatically.</p><p class="small">Legacy run folders: ${B.esc(health ? health.legacy_runs : 0)} hidden, not deleted.</p></article>
+      <article class="card"><div class="spread"><h3>Processes</h3><span class="pill">${(processes.items || []).length} owned</span></div><p style="margin-top:10px">Only jobs this site started. A pid from another program is never in this list and is never stopped.</p>${(processes.items || []).length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Pid</th><th>Kind</th><th>Job</th><th>State</th><th></th></tr></thead><tbody>${processes.items.map((item) => `<tr><td class="mono">${B.esc(item.pid)}</td><td>${B.esc(item.kind)}</td><td class="mono">${B.esc(item.id)}</td><td>${B.pill(item.state)}</td><td><button class="btn danger small" type="button" data-stop-pid="${B.esc(item.pid)}">Stop</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty" style="margin-top:12px"><strong>No process this site started.</strong><p>Start a run or a server; it appears here with its fingerprint.</p></div>'}</article>
+    </div>
+    <section class="section"><div class="section-head"><div><h2>Folders</h2><p>Applied live. A relative path is read from the project folder.</p></div></div><div class="grid two">${folderCard('model_roots', 'Model roots', (paths.model_roots || []).join('; '), 'One folder per model. The first root gets new exports; every root is searched.')}${folderCard('datasets_root', 'Datasets', paths.datasets_root || '', 'A managed copy and a reference can both live here.')}${folderCard('snapshots_root', 'Snapshots', paths.snapshots_root || '', 'The trainer writes snapshots here.')}${folderCard('backup_root', 'Backups', paths.backup_root || '', 'The rotating workspace backups. Keep the total under 400 GB.')}${folderCard('gguf_root', 'GGUF cache', paths.gguf_root || '', 'The llama.cpp files. Any writable root is valid; no C: string is assumed.')}${folderCard('token_cache_root', 'Token cache', paths.token_cache_root || '', 'Safe to delete; the trainer rebuilds it.')}</div></section>
+    <section class="section"><div class="grid two"><article class="card"><h3>Training</h3><div class="field" style="margin-top:10px"><label for="setting-context">Default context</label><input class="input" id="setting-context" type="number" min="4096" max="32768" value="${B.esc((settings.training || {}).context || 8192)}"><span class="hint">Default 8,192; the field on Train allows up to 32,768.</span></div><div class="row" style="margin-top:10px"><button class="btn small" type="button" data-save-training>Save context</button></div><hr class="subtle-hr"><div class="field"><label for="setting-code">Code edit limit (bytes)</label><input class="input" id="setting-code" type="number" min="1000" max="2000000" value="${B.esc((settings.code || {}).max_edit_bytes || 200000)}"></div><div class="row" style="margin-top:10px"><button class="btn small" type="button" data-save-code>Save limit</button></div></article><article class="card"><h3>Console</h3><p>The console starts and stops the site. It refuses to stop a process that is not its own.</p><pre>${B.esc('.\\TrainWebsite\\start.ps1')}</pre><p class="small mono">${B.esc(location.origin)}</p><hr class="subtle-hr"><h4>Contract lines</h4><p class="small">Feature 47: console start/stop is the one stated exception to the HTTP rule. Feature 49: the process API lists registry pids only.</p></article></div></section>`;
+  B.$$('[data-theme-set]', root).forEach((button) => button.addEventListener('click', async () => {
+    B.applyTheme(button.dataset.themeSet);
+    try { await B.patch('/settings', { ui: { theme: button.dataset.themeSet } }); B.pages.settings(); } catch (error) { B.toast(error.message, true); }
+  }));
+  B.$$('[data-folder-key]', root).forEach((button) => button.addEventListener('click', async () => {
+    const key = button.dataset.folderKey;
+    const input = B.$('#folder-' + key);
+    if (!input || !input.value.trim()) return B.toast('Give a folder.', true);
+    try {
+      if (key === 'model_roots') await B.put('/settings/folders/' + key, { roots: [{ path: input.value.trim() }] });
+      else await B.put('/settings/folders/' + key, { path: input.value.trim() });
+      B.toast('Folder saved.'); B.pages.settings();
+    } catch (error) { B.toast(error.message, true); }
+  }));
+  B.$$('[data-save-training]', root).forEach((button) => button.addEventListener('click', async () => {
+    try { await B.patch('/settings', { training: { context: Number(B.$('#setting-context').value) } }); B.toast('Training context saved.'); } catch (error) { B.toast(error.message, true); }
+  }));
+  B.$$('[data-save-code]', root).forEach((button) => button.addEventListener('click', async () => {
+    try { await B.patch('/settings', { code: { max_edit_bytes: Number(B.$('#setting-code').value) } }); B.toast('Code limit saved.'); } catch (error) { B.toast(error.message, true); }
+  }));
+  B.$$('[data-stop-pid]', root).forEach((button) => button.addEventListener('click', async () => {
+    if (!confirm('Stop this process? It is a job this site started.')) return;
+    try { await B.post('/processes/' + encodeURIComponent(button.dataset.stopPid) + '/stop'); B.toast('Stop requested.'); B.pages.settings(); } catch (error) { B.toast(error.message, true); }
+  }));
+};
+
+function folderCard(key, label, value, hint) {
+  return `<article class="card"><div class="field"><label for="folder-${key}">${B.esc(label)}</label><input class="input" id="folder-${key}" value="${B.esc(value)}"><span class="hint">${B.esc(hint)}</span></div><button class="btn small" style="margin-top:10px" type="button" data-folder-key="${key}">Save</button></article>`;
+}

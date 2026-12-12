@@ -1,0 +1,707 @@
+"""The rebuilt site's closure tests, one function per contract defect.
+
+Every test uses a temporary tree on E:.  Nothing reads or writes the owner's
+live memory store, ``data/eval`` or the old folder.  The job tests use the
+test-only stand-in child; no real trainer is started.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import sqlite3
+import sys
+import tempfile
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import psutil
+import pytest
+from fastapi.testclient import TestClient
+
+from app import config, site_api, site_jobs, site_models
+from app.main import app
+
+TEST_ROOT = Path("E:/BubbaAIv2-test-tmp/pytest-site")
+TEST_ROOT.mkdir(parents=True, exist_ok=True)
+HEADERS = {"X-TrainWebsite": "1"}
+_CURRENT_ENV = None
+
+
+def _write_model(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "config.json").write_text(
+        json.dumps(
+            {
+                "model_type": "test",
+                "max_position_embeddings": 32768,
+                "num_hidden_layers": 4,
+                "hidden_size": 128,
+                "num_attention_heads": 4,
+                "num_key_value_heads": 2,
+                "head_dim": 32,
+                "vocab_size": 1000,
+                "torch_dtype": "bfloat16",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (folder / "tokenizer.json").write_text('{"version":"1.0"}\n', encoding="utf-8")
+    (folder / "model.safetensors").write_text("weights\n", encoding="utf-8")
+
+
+@pytest.fixture()
+def site_env(monkeypatch):
+    root = Path(tempfile.mkdtemp(prefix="site-", dir=TEST_ROOT))
+    monkeypatch.setenv("BUBBA_SITE_DATA", str(root / "site"))
+    monkeypatch.setenv("BUBBA_SITE_STANDIN", "1")
+    config.RUNS = root / "runs"
+    config.RUNS.mkdir()
+    config.MODEL_ROOTS = [root / "models"]
+    config.DATASETS = root / "datasets"
+    config.DATASETS.mkdir()
+    config.SNAPSHOTS = root / "snapshots"
+    config.SNAPSHOTS.mkdir()
+    config.GGUF = root / "gguf"
+    config.GGUF.mkdir()
+    config.TOKEN_CACHE = root / "tokens"
+    config.TOKEN_CACHE.mkdir()
+    config.EVALSCOPE = root / "evalscope"
+    config.EVALSCOPE.mkdir()
+    config.BACKUP = root / "backups"
+    config.BACKUP.mkdir()
+    _write_model(root / "models" / "m1")
+    dataset = root / "dataset.jsonl"
+    dataset.write_text('{"text":"hello from the test dataset"}\n{"text":"second row"}\n', encoding="utf-8")
+    global _CURRENT_ENV
+    _CURRENT_ENV = SimpleNamespace(root=root, model=root / "models" / "m1", dataset=dataset)
+    yield _CURRENT_ENV
+    _CURRENT_ENV = None
+    shutil.rmtree(root, ignore_errors=True)
+
+
+@pytest.fixture()
+def client(site_env):
+    with TestClient(app) as api:
+        yield api
+
+
+def _dataset_id(api: TestClient) -> str:
+    response = api.get("/api/v2/datasets")
+    items = response.json()["items"]
+    if items:
+        return items[0]["id"]
+    response = api.post(
+        "/api/v2/datasets/import",
+        headers=HEADERS,
+        json={"path": str(site_env_dataset()), "mode": "reference"},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def site_env_dataset() -> Path:
+    assert _CURRENT_ENV is not None
+    return _CURRENT_ENV.dataset
+
+
+def _start(api: TestClient) -> dict:
+    dataset_id = _dataset_id(api)
+    response = api.post(
+        "/api/v2/train/runs",
+        headers=HEADERS,
+        json={"model_id": "m1", "dataset_id": dataset_id, "context": 8192, "stand_in": True},
+    )
+    assert response.status_code == 202, response.text
+    return response.json()
+
+
+def _wait(api: TestClient, run_id: str, wanted: set[str], timeout: float = 10.0) -> dict:
+    deadline = time.monotonic() + timeout
+    last = {}
+    while time.monotonic() < deadline:
+        last = api.get(f"/api/v2/train/runs/{run_id}").json()
+        if last.get("state") in wanted:
+            return last
+        time.sleep(0.15)
+    raise AssertionError(f"{run_id} stayed in {last.get('state')}; wanted {sorted(wanted)}")
+
+
+# The page surface itself is not a defect; it is the gate for every page.
+def test_the_eight_pages_and_health_surface_are_live():
+    with TestClient(app) as api:
+        for path in ("/", "/train", "/serve", "/chat", "/code", "/memory", "/eval", "/settings"):
+            response = api.get(path)
+            assert response.status_code == 200, path
+            assert "site.js" in response.text and "BubbaAI" in response.text
+        health = api.get("/api/v2/health")
+        assert health.status_code == 200
+        body = health.json()
+        assert body["ok"] is True and "gpu" in body and "legacy_runs" in body
+
+
+def test_d01_the_guard_refuses_project_paths_and_reference_delete_only_forgets(client, site_env):
+    if True:
+        api = client
+        refused = api.post(
+            "/api/v2/datasets/import",
+            headers=HEADERS,
+            json={"path": str(config.ROOT / "web"), "mode": "reference"},
+        )
+        assert refused.status_code == 403
+        assert refused.json()["error"]["code"] == "unsafe_path"
+        assert api.get("/api/v2/datasets").json()["items"] == []
+
+        imported = api.post(
+            "/api/v2/datasets/import",
+            headers=HEADERS,
+            json={"path": str(site_env_dataset()), "mode": "reference"},
+        )
+        assert imported.status_code == 201, imported.text
+        item = imported.json()
+        assert Path(item["path"]).exists()
+        delete_with_files = api.delete(
+            f"/api/v2/datasets/{item['id']}?confirm=true&delete_files=true", headers=HEADERS
+        )
+        assert delete_with_files.status_code == 409
+        assert delete_with_files.json()["error"]["code"] == "delete_requires_managed"
+        assert Path(item["path"]).exists()
+        forgotten = api.delete(f"/api/v2/datasets/{item['id']}?confirm=true", headers=HEADERS)
+        assert forgotten.status_code == 200
+        assert forgotten.json()["files_deleted"] is False
+        assert Path(item["path"]).exists()
+
+
+def test_d03_a_run_is_adopted_after_a_console_restart_and_finishes_honestly(site_env):
+    with TestClient(app) as first:
+        job = _start(first)
+        time.sleep(0.35)
+    with TestClient(app) as second:
+        seen = second.get(f"/api/v2/train/runs/{job['id']}").json()
+        assert seen["state"] in {"adopted", "running", "finished"}, seen
+        final = _wait(second, job["id"], {"finished", "failed", "stopped"}, timeout=10)
+        assert final["state"] == "finished", final
+        assert final["terminal"]["exit_code"] == 0
+        result = Path(final["folder"]) / "result.json"
+        assert result.is_file()
+
+
+def test_d04_the_registry_id_is_the_chat_and_serve_identity(client):
+    if True:
+        api = client
+        rows = api.get("/api/v2/models").json()["items"]
+        assert rows and rows[0]["id"] == "m1"
+        assert rows[0]["folder_ref"]["relative_path"] == "m1"
+        assert api.get("/api/v2/serve/status").json()["model_id"] is None
+
+
+@pytest.mark.skip(
+    reason="Open: the request budget has no live model/server to trim against in this pass."
+)
+def test_d05_the_budget_trims_every_request_to_the_model_window():
+    pass
+
+
+def test_d06_the_process_list_uses_the_registry_only():
+    with TestClient(app) as api:
+        assert api.get("/api/v2/processes").json()["items"] == []
+        stopped = api.post("/api/v2/processes/999999/stop", headers=HEADERS)
+        assert stopped.status_code == 404
+        assert stopped.json()["error"]["code"] == "unknown_process"
+
+
+def test_d07_a_stale_pid_is_failed_without_a_signal(site_env):
+    job = site_jobs.create(
+        "doctor",
+        state="running",
+        extra={"pid": os.getpid(), "pid_fingerprint": {"create_time_ns": 1}},
+    )
+    site_jobs.recover()
+    after = site_jobs.load(job["id"])
+    assert after["state"] == "failed"
+    assert "stale_pid" in str((after.get("terminal") or {}).get("reason") or "")
+    assert psutil.pid_exists(os.getpid()), "the unrelated live process must not be killed"
+
+
+def test_d08_a_train_lease_blocks_a_second_serve(client):
+    fingerprint = site_jobs._fingerprint(os.getpid())
+    try:
+        site_jobs.acquire("train", "train-a", pid=os.getpid(), fingerprint=fingerprint)
+        refused = client.post(
+            "/api/v2/serve/start",
+            headers=HEADERS,
+            json={"model_id": "m1", "context": 8192},
+        )
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "card_busy"
+        assert client.get("/api/v2/serve/status").json()["running"] is False
+    finally:
+        site_jobs.release("train-a")
+
+
+def test_d09_a_capture_refuses_while_serve_holds_the_card():
+    fingerprint = site_jobs._fingerprint(os.getpid())
+    try:
+        site_jobs.acquire("serve", "serve-b", pid=os.getpid(), fingerprint=fingerprint)
+        with pytest.raises(Exception) as caught:
+            site_jobs.acquire("capture", "capture-b", pid=os.getpid(), fingerprint=fingerprint)
+        assert getattr(caught.value, "code", "") == "card_busy"
+    finally:
+        site_jobs.release("serve-b")
+
+
+@pytest.mark.skip(reason="Open: llama.cpp start arguments are not built in this pass.")
+def test_d10_llama_context_and_scaling_arguments():
+    pass
+
+
+def test_d11_a_missing_llama_root_says_llama_missing(client, monkeypatch):
+    monkeypatch.delenv("BUBBA_SITE_STANDIN", raising=False)
+    response = client.post(
+        "/api/v2/serve/start",
+        headers=HEADERS,
+        json={"model_id": "m1", "context": 8192, "engine": "llamacpp"},
+    )
+    assert response.status_code == 503
+    body = response.json()["error"]
+    assert body["code"] == "llama_missing"
+    assert str(config.GGUF) in body["message"]
+
+
+@pytest.mark.skip(reason="Open: the merge/export worker is not built in this pass.")
+def test_d12_export_temp_file_cleanup():
+    pass
+
+
+def test_d13_a_corrupt_memory_store_is_never_served_as_memory(client, site_env, monkeypatch):
+    path = site_env.root / "broken.sqlite3"
+    path.write_bytes(b"this is not a sqlite database")
+    monkeypatch.setattr(site_api, "_memory_path", lambda: path)
+    status = client.get("/api/v2/memory/status")
+    assert status.status_code == 200
+    assert status.json()["available"] is False
+    assert status.json()["integrity"] == "corrupt"
+    graph = client.get("/api/v2/memory/graph")
+    assert graph.status_code == 503
+    assert graph.json()["error"]["code"] == "memory_corrupt"
+
+
+def test_d14_a_busy_port_is_refused_before_a_start(client):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen(1)
+        port = occupied.getsockname()[1]
+        response = client.post(
+            "/api/v2/serve/start",
+            headers=HEADERS,
+            json={"model_id": "m1", "context": 8192, "port": port, "cache": "bf16"},
+        )
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "port_in_use"
+        assert client.get("/api/v2/serve/status").json()["running"] is False
+
+
+def test_d15_the_run_and_registry_use_the_registry_id(client):
+    models = client.get("/api/v2/models").json()["items"]
+    assert models[0]["id"] == "m1"
+    assert "non-moe" not in json.dumps(models)
+    defaults = client.get("/api/v2/train/defaults").json()
+    assert defaults["models"][0]["id"] == "m1"
+
+
+def test_d16_the_estimate_uses_model_weight_bytes_and_a_real_cache(client, site_env):
+    response = client.get("/api/v2/serve/estimate?model_id=m1&context=4096&cache=bf16")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    weight_bytes = (site_env.model / "model.safetensors").stat().st_size
+    assert body["weights_bytes"] == weight_bytes
+    assert body["cache_bytes"] == 4096 * 1024
+    assert body["total_bytes"] == weight_bytes + 4096 * 1024
+    assert "1.1 GB" not in json.dumps(body)
+
+
+@pytest.mark.skip(reason="Open: the EvalScope dashboard worker is not built in this pass.")
+def test_d17_dashboard_fingerprint_and_recovery():
+    pass
+
+
+def test_d18_a_gguf_folder_is_accepted_from_settings(client, site_env, monkeypatch):
+    monkeypatch.setattr(config, "PATHS_FILE", site_env.root / "paths.json")
+    target = site_env.root / "new-gguf"
+    target.mkdir()
+    response = client.put("/api/v2/serve/gguf-path", headers=HEADERS, json={"path": str(target)})
+    assert response.status_code == 200, response.text
+    assert Path(response.json()["paths"]["gguf_root"]) == target
+
+
+def test_d19_an_unrelated_trainer_process_is_not_ours(client):
+    unrelated = psutil.Process(os.getpid())
+    assert unrelated.is_running()
+    pids = {item["pid"] for item in client.get("/api/v2/processes").json()["items"]}
+    assert os.getpid() not in pids
+
+
+def test_d20_one_unreadable_model_is_a_row_not_a_500(client, monkeypatch):
+    monkeypatch.setattr(site_models, "_read_config", lambda folder: (_ for _ in ()).throw(OSError("denied")))
+    response = client.get("/api/v2/models")
+    assert response.status_code == 200
+    rows = response.json()["items"]
+    assert len(rows) == 1
+    assert rows[0]["status"] == "unreadable"
+    assert rows[0]["issues"]
+
+
+def test_d21_dataset_download_checks_space_first(client, monkeypatch):
+    monkeypatch.setattr(site_api, "_free", lambda path: 1)
+    response = client.post(
+        "/api/v2/datasets/download",
+        headers=HEADERS,
+        json={"repo": "owner/name", "limit_rows": 1000},
+    )
+    assert response.status_code == 507
+    assert response.json()["error"]["code"] == "not_enough_space"
+
+
+def test_d22_training_space_failure_is_507_with_a_plain_code(client, monkeypatch):
+    monkeypatch.setattr(config, "free_bytes", lambda path: 1)
+    response = client.post(
+        "/api/v2/train/runs",
+        headers=HEADERS,
+        json={"model_id": "m1", "dataset_id": _dataset_id(client), "context": 8192, "stand_in": True},
+    )
+    assert response.status_code == 507
+    assert response.json()["error"]["code"] == "not_enough_space"
+
+
+def test_d23_a_bad_preview_limit_is_a_400_with_a_field(client):
+    response = client.post(
+        "/api/v2/datasets/preview",
+        json={"dataset_id": _dataset_id(client), "limit": "abc"},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["field"] == "limit"
+
+
+@pytest.mark.skip(reason="Open: the eval runner that returns result rows is not built in this pass.")
+def test_d24_eval_rows_have_correct_and_total():
+    pass
+
+
+def test_d25_eval_default_is_the_first_servable_registry_model(client):
+    body = client.get("/api/v2/eval/defaults").json()
+    assert body["default_model"] == "m1"
+    assert "bubba-7b-a1b" not in json.dumps(body)
+
+
+def test_d26_eval_refuses_without_a_matching_server(client):
+    response = client.post(
+        "/api/v2/eval/jobs",
+        headers=HEADERS,
+        json={"model_id": "m1", "suite": "fixed", "limit": 10, "ctx": 8192},
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "server_required"
+    assert client.get("/api/v2/eval/jobs").json()["items"] == []
+
+
+def test_d27_a_bad_dataset_is_400_not_502(client, site_env):
+    bad = site_env.root / "bad.jsonl"
+    bad.write_text('{"foo":"bar"}\n', encoding="utf-8")
+    response = client.post("/api/v2/datasets/preview", json={"source": {"path": str(bad)}, "limit": 5})
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "dataset_format"
+
+
+def test_d28_models_and_eval_read_one_registry(client):
+    models = client.get("/api/v2/models").json()["items"]
+    defaults = client.get("/api/v2/eval/defaults").json()["models"]
+    assert [item["id"] for item in models] == [item["id"] for item in defaults]
+    assert not any(item.get("source") == "old" for item in models)
+
+
+@pytest.mark.skip(reason="Open: the export worker and quantizer fallback are not built in this pass.")
+def test_d29_missing_quantizer_finishes_with_f16_and_a_warning():
+    pass
+
+
+def test_d30_the_merge_policy_is_finished_only_everywhere(client):
+    body = client.get("/api/v2/settings").json()
+    assert body["training"]["merge_policy"] == "finished_only"
+    defaults = client.get("/api/v2/train/defaults").json()
+    assert defaults["merge_policy"] == "finished_only"
+    readme = (config.PROJECT / "README.md").read_text(encoding="utf-8")
+    assert "finished_only" in readme
+    assert "A stopped or failed checkpoint is never merged automatically" in readme
+
+
+def test_d31_a_large_file_is_read_only_and_save_is_refused(client, site_env, monkeypatch):
+    code_root = site_env.root / "code"
+    code_root.mkdir()
+    big = code_root / "big.txt"
+    big.write_text("x" * 300_000, encoding="utf-8")
+    monkeypatch.setattr(site_api, "_code_root", lambda: code_root)
+    read = client.get("/api/v2/code/file?root_id=project&path=big.txt")
+    assert read.status_code == 200
+    assert read.json()["editable"] is False
+    save = client.put(
+        "/api/v2/code/file",
+        headers=HEADERS,
+        json={"root_id": "project", "path": "big.txt", "text": "small", "expected_sha256": read.json()["sha256"]},
+    )
+    assert save.status_code == 413
+    assert save.json()["error"]["code"] == "too_large"
+
+
+def test_d32_the_estimate_names_the_card_and_the_time(client, monkeypatch):
+    monkeypatch.setattr(site_api, "_gpu", lambda: {"name": "Test Card"})
+    body = client.get("/api/v2/serve/estimate?model_id=m1&context=4096").json()
+    assert body["measured"]["gpu"] == "Test Card"
+    assert body["measured"]["taken_at"]
+    assert "3060" not in json.dumps(body)
+
+
+def test_d33_a_chat_session_exists_before_any_stream_and_survives_a_failed_send(client):
+    created = client.post("/api/v2/chat/sessions", headers=HEADERS, json={"title": "First turn"})
+    assert created.status_code == 201
+    session_id = created.json()["id"]
+    assert client.get(f"/api/v2/chat/sessions/{session_id}").status_code == 200
+    failed = client.post(
+        f"/api/v2/chat/sessions/{session_id}/messages",
+        headers=HEADERS,
+        json={"content": "hello"},
+    )
+    assert failed.status_code == 409
+    assert client.get(f"/api/v2/chat/sessions/{session_id}").status_code == 200
+
+
+@pytest.mark.skip(reason="Open: eval stop jobs are not built in this pass; the ownership guard is untested.")
+def test_d34_eval_stop_refuses_a_mismatched_job():
+    pass
+
+
+def test_d35_fp8_and_bf16_change_the_estimate(client):
+    bf16 = client.get("/api/v2/serve/estimate?model_id=m1&context=32768&cache=bf16").json()
+    fp8 = client.get("/api/v2/serve/estimate?model_id=m1&context=32768&cache=fp8").json()
+    assert bf16["cache_bytes"] == fp8["cache_bytes"] * 2
+    assert bf16["total_bytes"] > fp8["total_bytes"]
+
+
+def test_d36_the_training_default_comes_from_one_setting(client):
+    defaults = client.get("/api/v2/train/defaults").json()
+    assert defaults["context"] == 8192
+    assert defaults["context_min"] == 4096
+    assert defaults["context_max"] == 32768
+    assert "512" not in str(defaults["context"])
+    assert defaults["context_warning_above"] == 8192
+
+
+def test_d36b_the_context_warning_carries_the_measured_cost(client):
+    """The page must say what happens above 8,192, in the numbers we measured."""
+
+    defaults = client.get("/api/v2/train/defaults").json()
+    text = defaults["context_warning"]
+    for number in ("8.3 GiB", "954", "12,012 MiB", "19.0 GB", "380.8 s", "86"):
+        assert number in text, number
+    assert "2026-12-12" in text
+    assert "45,532" in text
+    assert "does not block" in text
+    # The JS shows that sentence; it does not keep its own older copy.
+    script = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
+    assert "defaults.context_warning" in script
+    assert "Context is above 8,192 tokens. On a 12 GB card" not in script
+
+
+def test_d36c_the_schema_takes_32k_and_stops_there():
+    from app.schemas import RunConfig
+
+    base = {"model": "m1", "dataset_id": "d1", "max_steps": 1}
+    assert RunConfig(**base).seq_len == 8192
+    assert RunConfig(**base, seq_len=32768).seq_len == 32768
+    with pytest.raises(ValueError):
+        RunConfig(**base, seq_len=32769)
+
+
+def test_d36e_the_supervisor_keeps_the_trainer_result(site_env):
+    """The trainer's base hash and loss curve must survive the final job write."""
+
+    run_id = "20261212-000000-keepme"
+    folder = config.RUNS / run_id
+    folder.mkdir(parents=True, exist_ok=True)
+    trainer = {
+        "schema": "bubba.trainer.result/1",
+        "status": "completed",
+        "steps_done": 2,
+        "loss_first": 3.97,
+        "base_hash": "abc123",
+    }
+    (folder / "result.json").write_text(json.dumps(trainer), encoding="utf-8")
+    site_jobs._write_result({"id": run_id, "kind": "train"}, "finished", 0, "completed")
+    payload = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+    assert payload["state"] == "finished"
+    assert payload["trainer"]["base_hash"] == "abc123"
+    assert payload["trainer"]["steps_done"] == 2
+    # A second write must not nest the site file into itself.
+    site_jobs._write_result({"id": run_id, "kind": "train"}, "finished", 0, "completed")
+    again = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+    assert again["trainer"]["base_hash"] == "abc123"
+    assert "trainer" not in again["trainer"]
+
+
+def test_d36d_the_job_runner_reads_the_interpreter_from_config(monkeypatch, tmp_path):
+    fake = tmp_path / "python.exe"
+    fake.write_text("", encoding="utf-8")
+    monkeypatch.setitem(config._PATHS, "trainer_python", str(fake))
+    assert config.trainer_python() == str(fake)
+    monkeypatch.setitem(config._PATHS, "trainer_python", str(tmp_path / "gone.exe"))
+    assert config.trainer_python() == sys.executable
+    source = (config.WEB.parent / "app" / "site_api.py").read_text(encoding="utf-8")
+    assert "config.trainer_python()" in source
+    assert '[sys.executable, "-u", "trainer/train.py"' not in source
+
+
+def test_d37_the_empty_note_names_the_real_model_roots(client):
+    defaults = client.get("/api/v2/train/defaults").json()
+    assert defaults["model_roots"] == [str(config.MODEL_ROOTS[0])]
+    script = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
+    assert "defaults.model_roots" in script
+
+
+def test_d38_legacy_folders_are_counted_but_never_rows(client, site_env):
+    legacy = config.RUNS / "20261212-000000-legacy"
+    legacy.mkdir()
+    (legacy / "status.json").write_text('{"state":"completed"}\n', encoding="utf-8")
+    body = client.get("/api/v2/train/runs").json()
+    assert all(item["id"] != legacy.name for item in body["items"])
+    assert body["legacy_hidden"] >= 1
+
+
+def test_d39_model_training_runs_is_present(client):
+    model = client.get("/api/v2/models").json()["items"][0]
+    assert "training" in model
+    assert "runs" in model["training"]
+    assert isinstance(model["training"]["runs"], int)
+
+
+# ---------------------------------------------------------------- break pass
+def test_break_kill_mid_run_reports_failed(client):
+    job = _start(client)
+    pid = job["pid"]
+    time.sleep(0.35)
+    psutil.Process(pid).kill()
+    final = _wait(client, job["id"], {"failed", "stopped", "finished"}, timeout=8)
+    assert final["state"] == "failed", final
+    assert final["error"]["code"] == "failed"
+    assert final["terminal"]["reason"]
+
+
+def test_break_removed_model_file_is_incomplete_and_refused(client, site_env):
+    (site_env.model / "model.safetensors").unlink()
+    rows = client.get("/api/v2/models").json()["items"]
+    assert rows[0]["status"] == "incomplete"
+    response = client.post(
+        "/api/v2/serve/start",
+        headers=HEADERS,
+        json={"model_id": "m1", "context": 8192},
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "incomplete"
+
+
+def test_boundary_256k_counts_the_answer_and_keeps_one_error_shape(client):
+    session = client.post("/api/v2/chat/sessions", headers=HEADERS, json={"title": "boundary"}).json()
+    too_big = client.post(
+        f"/api/v2/chat/sessions/{session['id']}/messages",
+        headers=HEADERS,
+        json={"content": "hello", "max_tokens": 262144},
+    )
+    assert too_big.status_code == 400
+    assert too_big.json()["error"]["code"] == "context_too_large"
+    combined = client.post(
+        f"/api/v2/chat/sessions/{session['id']}/messages",
+        headers=HEADERS,
+        json={"content": "hello", "max_tokens": 256000},
+    )
+    assert combined.status_code == 400
+    assert combined.json()["error"]["code"] == "context_too_large"
+    accepted = client.post(
+        f"/api/v2/chat/sessions/{session['id']}/messages",
+        headers=HEADERS,
+        json={"content": "hello", "max_tokens": 1024},
+    )
+    assert accepted.status_code == 409
+    assert accepted.json()["error"]["code"] == "model_not_running"
+
+
+def test_v2_query_validation_keeps_the_new_error_shape_and_400(client):
+    response = client.get("/api/v2/serve/estimate?model_id=m1&context=1")
+    assert response.status_code == 400
+    body = response.json()
+    assert body["error"]["code"] == "validation_error"
+    assert body["error"]["field"] == "context"
+    assert "request_id" in body
+
+
+def test_dead_completed_run_is_finished_and_writes_a_result(site_env):
+    job = site_jobs.create(
+        "doctor",
+        state="running",
+        extra={"pid": 999999, "pid_fingerprint": {"create_time_ns": 1}},
+    )
+    folder = site_jobs._folder(job["id"], "doctor")
+    (folder / "status.json").write_text('{"state":"completed"}\n', encoding="utf-8")
+    site_jobs.recover()
+    after = site_jobs.load(job["id"])
+    assert after["state"] == "finished"
+    assert (folder / "result.json").is_file()
+    assert after["merge"]["state"] == "pending"
+
+
+def test_a_finished_state_without_exit_zero_is_not_finished(site_env):
+    job = site_jobs.create("doctor", state="running")
+    folder = site_jobs._folder(job["id"], "doctor")
+    (folder / "status.json").write_text('{"state":"completed"}\n', encoding="utf-8")
+    site_jobs._finish(job, None, "")
+    after = site_jobs.load(job["id"])
+    assert after["state"] == "failed"
+    assert after["terminal"]["exit_code"] is None
+
+
+def test_managed_delete_refuses_a_foreign_folder(client, site_env):
+    first = client.post(
+        "/api/v2/datasets/import",
+        headers=HEADERS,
+        json={"path": str(site_env.dataset), "mode": "copy", "name": "first"},
+    )
+    assert first.status_code == 201, first.text
+    second = client.post(
+        "/api/v2/datasets/import",
+        headers=HEADERS,
+        json={"path": str(site_env.dataset), "mode": "copy", "name": "second"},
+    )
+    assert second.status_code == 201, second.text
+    from app.site_store import read_json, site_root, write_json
+
+    registry = site_root() / "datasets.json"
+    payload = read_json(registry)
+    for item in payload["items"]:
+        if item["id"] == second.json()["id"]:
+            item["path"] = first.json()["path"]
+    write_json(registry, payload)
+    refused = client.delete(
+        f"/api/v2/datasets/{second.json()['id']}?confirm=true&delete_files=true", headers=HEADERS
+    )
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "not_own_folder"
+    assert Path(first.json()["path"]).is_dir()
+
+
+def test_the_page_fixes_are_present_in_the_browser_code():
+    source = (config.WEB / "site" / "site.js").read_text(encoding="utf-8")
+    assert "mem_total" in source
+    assert 'step="any"' in source
+    assert "kind === 'serve'" in source and "'/serve/stop'" in source
+    chat = (config.WEB / "site" / "pages.js").read_text(encoding="utf-8")
+    assert 'id="chat-max"' in chat and 'max="256000"' in chat

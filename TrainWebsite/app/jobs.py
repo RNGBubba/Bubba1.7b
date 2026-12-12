@@ -583,7 +583,7 @@ class TrainingManager:
         env["PYTHONUNBUFFERED"] = "1"
         env["TRAINWEBSITE"] = "1"
         argv = [
-            sys.executable,
+            config.trainer_python(),
             "-u",
             str(config.TRAINER / "train.py"),
             "--config",
@@ -1107,7 +1107,7 @@ class DoctorManager:
         script = config.TRAINER / "doctor.py"
         if not script.is_file():
             raise HTTPException(status_code=500, detail="trainer/doctor.py is missing")
-        argv = [sys.executable, "-u", str(script), "--out", str(config.DOCTOR_PATH)]
+        argv = [config.trainer_python(), "-u", str(script), "--out", str(config.DOCTOR_PATH)]
         # An empty choice keeps the doctor's own default (the v1 non-MoE export).
         if model:
             argv.extend(["--model", str(model)])
@@ -1294,7 +1294,7 @@ class InternalsManager:
             try:
                 handle = log_path.open("ab")
                 process = subprocess.Popen(
-                    [sys.executable, "-u", str(script), "--job-dir", str(folder)],
+                    [config.trainer_python(), "-u", str(script), "--job-dir", str(folder)],
                     cwd=str(config.ROOT),
                     env=env,
                     stdin=subprocess.DEVNULL,

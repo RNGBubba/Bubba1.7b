@@ -1,0 +1,1735 @@
+"""The rebuilt site API: one error shape, one job model, plain states.
+
+The old ``/api`` routes stay where they are for the carried-over suite.  The new
+pages use this router under ``/api/v2``.  A route that cannot do its work yet
+returns a named ``not_built`` or ``server_required`` error; it never returns a
+fake row or a green state.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import sqlite3
+import sys
+import time
+from pathlib import Path
+from typing import Any, Iterable
+
+import httpx
+import psutil
+from fastapi import APIRouter, Body, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+
+from . import config, metrics, site_datasets, site_jobs, site_models
+from .site_store import (
+    SiteError,
+    append_jsonl,
+    data_dir,
+    file_sha256,
+    human_bytes,
+    now_iso,
+    read_json,
+    settings,
+    site_root,
+    slug,
+    token,
+    update_settings,
+    write_json,
+)
+
+router = APIRouter(prefix="/api/v2", tags=["site"])
+MAX_SERVE_CONTEXT = 256_000
+MIN_CONTEXT = 4096
+MAX_TRAIN_CONTEXT = 32768
+DEFAULT_TRAIN_CONTEXT = 8192
+# The longest run the measurements support. Above it the card fills and the run
+# spills into system memory, about 11 times slower; measured 2026-12-12.
+CONTEXT_WARNING_ABOVE = 8192
+CONTEXT_WARNING = (
+    "Above 8,192 tokens the run no longer fits the 12 GB card. At 8,192 it used "
+    "8.3 GiB and ran at 954 tokens/s. At 32,768 it used 12,012 MiB while "
+    "PyTorch reserved 19.0 GB, so it spilled into system memory: one step took "
+    "380.8 s at 86 tokens/s, about 11 times slower. Measured 2026-12-12 on a "
+    "45,532-token document, batch 1. The site does not block the choice."
+)
+
+
+def _mutation(request: Request) -> None:
+    if request.headers.get("x-trainwebsite") != "1":
+        raise SiteError(
+            403, "missing_header",
+            "This change needs the site's own request header.",
+            action="Use the page button rather than a copied link.",
+        )
+
+
+def _body(payload: dict[str, Any] | None) -> dict[str, Any]:
+    return payload if isinstance(payload, dict) else {}
+
+
+def _gpu() -> dict[str, Any]:
+    try:
+        value = metrics.gpu_stats()
+        return value if isinstance(value, dict) else {}
+    except Exception:  # noqa: BLE001 - a broken driver must not fail health
+        return {}
+
+
+def _free(path: Path) -> int:
+    try:
+        return int(shutil.disk_usage(path).free)
+    except OSError:
+        return 0
+
+
+def _model_list(q: str = "", servable: bool = False) -> list[dict[str, Any]]:
+    rows = site_models.scan()
+    if q:
+        needle = q.lower()
+        rows = [
+            row for row in rows
+            if needle in str(row.get("id", "")).lower()
+            or needle in str(row.get("display_name", "")).lower()
+            or needle in str(row.get("folder", "")).lower()
+        ]
+    if servable:
+        rows = [row for row in rows if row.get("servable")]
+    return rows
+
+
+def _model_or_error(model_id: str) -> dict[str, Any]:
+    model = site_models.resolve(model_id)
+    if model.get("status") not in {"ready", "untrained"} or not model.get("usable"):
+        raise SiteError(
+            409, "incomplete",
+            f"{model.get('display_name') or model_id} cannot be used yet: {'; '.join(model.get('issues') or [])}",
+            action="Put config.json, a tokenizer and weights in the folder, then rescan.",
+            field="model_id", details={"model": model},
+        )
+    return model
+
+
+def _serve_record() -> dict[str, Any]:
+    payload = read_json(site_root() / "serve.json", {})
+    return payload if isinstance(payload, dict) else {}
+
+
+def _save_serve(payload: dict[str, Any] | None) -> None:
+    path = site_root() / "serve.json"
+    if payload is None:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        return
+    write_json(path, payload)
+
+
+def _job_or_404(job_id: str) -> dict[str, Any]:
+    return site_jobs.job_view(site_jobs.load(job_id))
+
+
+def _json_error(exc: SiteError) -> JSONResponse:
+    from .site_store import request_id
+
+    return JSONResponse(status_code=exc.status, content=exc.payload(request_id()))
+
+
+# ------------------------------------------------------------------- system
+@router.get("/health")
+def health() -> dict[str, Any]:
+    gpu = _gpu()
+    models = site_models.scan()
+    active_jobs = site_jobs.active()
+    active = site_jobs.job_view(active_jobs[0]) if active_jobs else None
+    try:
+        ram = psutil.virtual_memory()
+        ram_payload = {"total": int(ram.total), "available": int(ram.available)}
+    except psutil.Error:
+        ram_payload = {}
+    return {
+        "ok": True,
+        "service": "BubbaAI site",
+        "version": "2.0.0",
+        "loopback": True,
+        "gpu": gpu,
+        "ram": ram_payload,
+        "models": len(models),
+        "servable_models": len([item for item in models if item.get("servable")]),
+        "datasets": len(site_datasets.list_datasets()),
+        "active_jobs": len(active_jobs),
+        "active": active,
+        "lease": site_jobs.blocking(),
+        "legacy_runs": site_jobs.legacy_count(),
+        "paths": config.paths_payload(),
+    }
+
+
+@router.get("/doctor")
+def doctor() -> dict[str, Any]:
+    payload = read_json(config.DOCTOR_PATH, {})
+    if not isinstance(payload, dict) or not payload:
+        raise SiteError(
+            404, "doctor_missing",
+            "No doctor report has been made yet.",
+            action="Run the doctor job when the trainer is ready.",
+        )
+    return payload
+
+
+@router.post("/doctor")
+def doctor_start(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    body = _body(payload)
+    model_id = str(body.get("model_id") or "").strip()
+    if model_id:
+        model = _model_or_error(model_id)
+        if site_jobs.blocking():
+            raise SiteError(409, "card_busy", "The card is in use; the doctor check would need it.")
+        del model
+    raise SiteError(
+        503, "doctor_not_built",
+        "The doctor job is not built in this pass. No check was started.",
+        action="Use the old doctor route until the trainer workstream lands.",
+    )
+
+
+@router.get("/processes")
+def processes() -> dict[str, Any]:
+    return {"items": site_jobs.processes()}
+
+
+@router.post("/processes/{pid}/stop")
+def process_stop(pid: int, request: Request) -> dict[str, Any]:
+    _mutation(request)
+    return site_jobs.stop_process(pid)
+
+
+@router.get("/settings")
+def get_settings() -> dict[str, Any]:
+    return settings()
+
+
+@router.patch("/settings")
+def patch_settings(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    return update_settings(_body(payload))
+
+
+@router.put("/settings/folders/{key}")
+def put_folder(
+    key: str,
+    request: Request,
+    payload: dict[str, Any] | None = Body(default=None),
+) -> dict[str, Any]:
+    _mutation(request)
+    body = _body(payload)
+    if key == "model_roots":
+        roots = body.get("roots")
+        if isinstance(roots, list):
+            value = os.pathsep.join(
+                str(item.get("path") if isinstance(item, dict) else item)
+                for item in roots
+                if str(item.get("path") if isinstance(item, dict) else item).strip()
+            )
+        else:
+            value = str(body.get("path") or "")
+    else:
+        value = str(body.get("path") or "")
+    if not value:
+        raise SiteError(400, "invalid_folder", "Give a folder path.", field="path")
+    return site_store_set_folder(key, value)
+
+
+def site_store_set_folder(key: str, value: str) -> dict[str, Any]:
+    from .site_store import set_folder
+
+    return set_folder(key, value)
+
+
+# -------------------------------------------------------------------- models
+@router.get("/models")
+def models(q: str = "", servable: bool = False) -> dict[str, Any]:
+    rows = _model_list(q, servable)
+    return {"items": rows}
+
+
+@router.get("/models/{model_id}")
+def model(model_id: str) -> dict[str, Any]:
+    return site_models.resolve(model_id)
+
+
+@router.post("/models/rescan")
+def rescan(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    return site_models.rescan(str(_body(payload).get("root_id") or "") or None)
+
+
+# ------------------------------------------------------------------ datasets
+@router.get("/datasets")
+def datasets(q: str = "") -> dict[str, Any]:
+    return {"items": site_datasets.list_datasets(q)}
+
+
+@router.get("/datasets/search")
+def dataset_search(q: str = "", limit: int = Query(20, ge=1, le=50)) -> dict[str, Any]:
+    return site_datasets.search(q, limit)
+
+
+@router.get("/datasets/info")
+def dataset_info(repo: str = "") -> dict[str, Any]:
+    return site_datasets.info(repo)
+
+
+@router.post("/datasets/preview")
+def dataset_preview(payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    body = _body(payload)
+    source = body.get("source") if isinstance(body.get("source"), dict) else None
+    try:
+        limit = int(body.get("limit") or body.get("rows") or 20)
+    except (TypeError, ValueError):
+        raise SiteError(400, "invalid_limit", "Preview limit must be a whole number.", field="limit") from None
+    return site_datasets.preview(source, body.get("dataset_id"), limit)
+
+
+@router.post("/datasets/download")
+def dataset_download(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    body = _body(payload)
+    needed = int(body.get("limit_rows") or 100_000) * 1000
+    free = _free(config.DATASETS)
+    if free and free < max(needed, 1_000_000_000):
+        raise SiteError(
+            507, "not_enough_space",
+            f"The download needs about {human_bytes(max(needed, 1_000_000_000))}; "
+            f"{config.DATASETS} has {human_bytes(free)} free.",
+            action="Free space or choose a smaller dataset.", field="limit_rows",
+        )
+    return site_datasets.download(body)  # type: ignore[return-value]
+
+
+@router.get("/datasets/downloads/{job_id}")
+def dataset_download_status(job_id: str) -> dict[str, Any]:
+    job = site_jobs.load(job_id)
+    if job.get("kind") != "download":
+        raise SiteError(404, "unknown_download", f"No download named {job_id!r}.")
+    return site_jobs.job_view(job)
+
+
+@router.post("/datasets/downloads/{job_id}/cancel")
+def dataset_download_cancel(job_id: str, request: Request) -> dict[str, Any]:
+    _mutation(request)
+    job = site_jobs.load(job_id)
+    if job.get("kind") != "download":
+        raise SiteError(404, "unknown_download", f"No download named {job_id!r}.")
+    return site_jobs.stop(job_id)
+
+
+@router.post("/datasets/import")
+def dataset_import(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
+    _mutation(request)
+    body = _body(payload)
+    record = site_datasets.import_source(
+        str(body.get("path") or ""),
+        mode=str(body.get("mode") or "reference"),
+        name=body.get("name"),
+        fields=body.get("fields") if isinstance(body.get("fields"), dict) else None,
+    )
+    return JSONResponse(status_code=201, content=record)
+
+
+@router.delete("/datasets/{dataset_id}")
+def dataset_delete(
+    dataset_id: str,
+    request: Request,
+    delete_files: bool = False,
+    confirm: bool = False,
+) -> dict[str, Any]:
+    _mutation(request)
+    return site_datasets.delete(dataset_id, delete_files=delete_files, confirm=confirm)
+
+
+# ------------------------------------------------------------------ training
+def _dataset_or_error(dataset_id: str) -> dict[str, Any]:
+    for item in site_datasets.list_datasets():
+        if item.get("id") == dataset_id:
+            path = Path(str(item.get("path") or ""))
+            if not path.exists():
+                raise SiteError(
+                    404, "dataset_missing",
+                    f"The dataset folder is gone: {path}",
+                    action="Import it again or choose another dataset.",
+                )
+            return item
+    raise SiteError(
+        404, "unknown_dataset", f"No dataset named {dataset_id!r}.",
+        action="Import a folder on the Train page first.",
+    )
+
+
+def _defaults() -> dict[str, Any]:
+    models = _model_list()
+    datasets = site_datasets.list_datasets()
+    training = settings().get("training", {})
+    context = int(training.get("context") or DEFAULT_TRAIN_CONTEXT)
+    if context < MIN_CONTEXT or context > MAX_TRAIN_CONTEXT:
+        context = DEFAULT_TRAIN_CONTEXT
+    gpu = _gpu()
+    return {
+        "models": models,
+        "datasets": datasets,
+        "context": context,
+        "context_min": MIN_CONTEXT,
+        "context_max": MAX_TRAIN_CONTEXT,
+        "context_warning_above": CONTEXT_WARNING_ABOVE,
+        "context_warning": CONTEXT_WARNING,
+        "model_roots": [str(item) for item in config.MODEL_ROOTS],
+        "merge_policy": "finished_only",
+        "gpu": gpu,
+        "free_bytes": _free(config.RUNS),
+        "lease": site_jobs.blocking(),
+        "model_ready": bool([item for item in models if item.get("usable")]),
+        "dataset_ready": bool(datasets),
+    }
+
+
+@router.get("/train/defaults")
+def train_defaults() -> dict[str, Any]:
+    return _defaults()
+
+
+@router.post("/train/runs")
+def train_create(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
+    _mutation(request)
+    body = _body(payload)
+    model_id = str(body.get("model_id") or body.get("model") or "").strip()
+    dataset_id = str(body.get("dataset_id") or body.get("dataset") or "").strip()
+    model = _model_or_error(model_id)
+    dataset = _dataset_or_error(dataset_id)
+    try:
+        context = int(body.get("context") or settings().get("training", {}).get("context") or DEFAULT_TRAIN_CONTEXT)
+    except (TypeError, ValueError):
+        raise SiteError(400, "invalid_context", "Context must be a whole number.", field="context") from None
+    if context < MIN_CONTEXT or context > MAX_TRAIN_CONTEXT:
+        raise SiteError(
+            400, "invalid_context",
+            f"Training context must be between {MIN_CONTEXT:,} and {MAX_TRAIN_CONTEXT:,}.",
+            field="context", action="Use 8,192 unless you know the card has spare memory.",
+            details={"min": MIN_CONTEXT, "max": MAX_TRAIN_CONTEXT},
+        )
+    warnings: list[str] = []
+    if context > CONTEXT_WARNING_ABOVE:
+        warnings.append(CONTEXT_WARNING)
+    if site_jobs.blocking():
+        holder = site_jobs.blocking() or {}
+        raise SiteError(
+            409, "card_busy",
+            f"The card is in use by {holder.get('kind')} {holder.get('id')}.",
+            action="Stop that job first; nothing was stopped for you.",
+            details={"holder": holder},
+        )
+    try:
+        config.check_free_space(config.RUNS, 2_000_000_000, what="a training run")
+    except RuntimeError as exc:
+        raise SiteError(507, "not_enough_space", str(exc), action="Free space before starting.") from None
+    inspected = site_datasets.inspect_source(Path(str(dataset["path"])), limit=1)
+    standin = os.environ.get("BUBBA_SITE_STANDIN") == "1" and bool(body.get("stand_in"))
+    run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
+    run_config = {
+        "schema": 2,
+        "run_id": run_id,
+        "model_id": model["id"],
+        "model_folder": model["folder"],
+        "dataset_id": dataset["id"],
+        "dataset_path": str(dataset["path"]),
+        "dataset_format": inspected["format"],
+        "context": context,
+        # The trainer reads seq_len; the page and the job record say context.
+        # Both go in the one file so the record and the run agree.
+        "seq_len": context,
+        # The trainer needs the absolute folder it loads; "folder" is only the
+        # folder name under a model root, so the record's "path" goes in.
+        "model_path": str(model["path"]),
+        "max_steps": int(body.get("max_steps") or 100),
+        "batch_size": int(body.get("batch_size") or 1),
+        "grad_accum": int(body.get("grad_accum") or 1),
+        "learning_rate": float(body.get("learning_rate") or 2e-4),
+        "merge_policy": "finished_only",
+        "created_at": now_iso(),
+        "warning": warnings[0] if warnings else None,
+    }
+    run_dir = config.RUNS / run_id
+    if standin:
+        command = [
+            sys.executable, "-m", "app.site_standin", "--dir", str(run_dir),
+            "--mode", "train", "--steps", "24", "--delay", "0.1",
+        ]
+    else:
+        command = [
+            config.trainer_python(), "-u", "trainer/train.py", "--config", str(run_dir / "config.json"),
+        ]
+    job = site_jobs.create(
+        "train",
+        job_id=run_id,
+        config_payload=run_config,
+        command=command,
+        cwd=str(config.ROOT),
+        extra={"warnings": warnings, "stand_in": standin},
+    )
+    try:
+        job = site_jobs.start(run_id)
+        site_jobs.acquire(
+            "train", run_id, pid=job.get("pid"), fingerprint=job.get("pid_fingerprint")
+        )
+    except SiteError:
+        try:
+            site_jobs.stop(run_id)
+        except SiteError:
+            pass
+        raise
+    job["warnings"] = warnings
+    return JSONResponse(status_code=202, content=site_jobs.job_view(job))
+
+
+@router.get("/train/runs")
+def train_runs(
+    state: str = "",
+    limit: int = Query(50, ge=1, le=200),
+    cursor: str = "",
+) -> dict[str, Any]:
+    if state and state not in {"queued", "starting", "running", "stopping", "stopped", "failed", "finished", "adopted"}:
+        raise SiteError(400, "invalid_state", f"Unknown state: {state}", field="state")
+    rows = [site_jobs.job_view(row) for row in site_jobs.list_jobs("train", limit)]
+    if state:
+        rows = [row for row in rows if row.get("state") == state]
+    return {"items": rows, "legacy_hidden": site_jobs.legacy_count()}
+
+
+@router.get("/train/runs/{run_id}")
+def train_run(run_id: str) -> dict[str, Any]:
+    job = site_jobs.load(run_id)
+    if job.get("kind") != "train":
+        raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
+    return site_jobs.job_view(job)
+
+
+@router.get("/train/runs/{run_id}/status")
+def train_status(run_id: str) -> dict[str, Any]:
+    job = _job_or_404(run_id)
+    if job.get("kind") != "train":
+        raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
+    return {
+        "id": run_id,
+        "state": job.get("state"),
+        "heartbeat_at": (job.get("supervisor") or {}).get("heartbeat_at"),
+        "stale": _heartbeat_stale(job),
+        "status": job.get("status") or {},
+        "terminal": job.get("terminal"),
+        "error": job.get("error"),
+        "legacy": False,
+    }
+
+
+def _heartbeat_stale(job: dict[str, Any]) -> bool:
+    stamp = (job.get("supervisor") or {}).get("heartbeat_at")
+    if not stamp or job.get("state") not in {"running", "stopping", "adopted"}:
+        return False
+    try:
+        from datetime import datetime
+
+        then = datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+        return time.time() - then > 15
+    except ValueError:
+        return True
+
+
+@router.get("/train/runs/{run_id}/metrics")
+def train_metrics(run_id: str, since: int = Query(0, ge=0)) -> dict[str, Any]:
+    job = _job_or_404(run_id)
+    if job.get("kind") != "train":
+        raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
+    return {"items": job.get("metrics", [])[since:], "since": since}
+
+
+@router.get("/train/runs/{run_id}/logs")
+def train_logs(run_id: str, offset: int = Query(0, ge=0)) -> dict[str, Any]:
+    job = _job_or_404(run_id)
+    if job.get("kind") != "train":
+        raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
+    return _read_log(Path(str(job.get("folder") or "")) / "log.txt", offset, 100_000)
+
+
+def _read_log(path: Path, offset: int, limit: int) -> dict[str, Any]:
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return {"text": "", "offset": 0, "eof": True}
+    offset = min(max(0, int(offset)), size)
+    try:
+        with path.open("rb") as handle:
+            handle.seek(offset)
+            data = handle.read(limit)
+            end = handle.tell()
+    except OSError:
+        return {"text": "", "offset": offset, "eof": True}
+    return {"text": data.decode("utf-8", "replace"), "offset": end, "eof": end >= size}
+
+
+@router.post("/train/runs/{run_id}/stop")
+def train_stop(run_id: str, request: Request) -> dict[str, Any]:
+    _mutation(request)
+    job = site_jobs.load(run_id)
+    if job.get("kind") != "train":
+        raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
+    return site_jobs.job_view(site_jobs.stop(run_id))
+
+
+@router.delete("/train/runs/{run_id}")
+def train_delete(run_id: str, request: Request, confirm: bool = False) -> dict[str, Any]:
+    _mutation(request)
+    if not confirm:
+        raise SiteError(400, "confirm_required", "Confirm the delete first.", field="confirm")
+    job = site_jobs.load(run_id)
+    if job.get("kind") != "train":
+        raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
+    if job.get("state") not in {"stopped", "failed", "finished"}:
+        raise SiteError(409, "job_state", "Stop the run before deleting it.")
+    folder = config.RUNS / run_id
+    if not folder.is_dir():
+        raise SiteError(404, "unknown_run", f"The run folder is gone: {folder}")
+    shutil.rmtree(folder)
+    return {"removed": run_id}
+
+
+@router.post("/train/runs/{run_id}/export")
+def train_export(run_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    job = site_jobs.load(run_id)
+    if job.get("kind") != "train":
+        raise SiteError(404, "unknown_run", f"No run named {run_id!r}.")
+    if job.get("state") != "finished":
+        raise SiteError(
+            409, "job_state",
+            "Only a finished run can be exported automatically. Stop and failed checkpoints stay for a manual export.",
+        )
+    raise SiteError(
+        503, "export_not_built",
+        "Merging an export is not built in this pass. Nothing was written.",
+        action="Use the trainer workstream's export command until this route is built.",
+    )
+
+
+@router.get("/train/runs/{run_id}/export")
+def train_export_status(run_id: str) -> dict[str, Any]:
+    for job in site_jobs.list_jobs("export", 1000):
+        if str(job.get("run_id") or "") == run_id:
+            return site_jobs.job_view(job)
+    raise SiteError(404, "unknown_export", f"No export job for run {run_id!r}.")
+
+
+@router.get("/train/snapshots")
+def snapshots(model_id: str = "", run_id: str = "") -> dict[str, Any]:
+    items: list[dict[str, Any]] = []
+    root = config.SNAPSHOTS
+    if root.is_dir():
+        try:
+            for folder in sorted(root.iterdir())[:200]:
+                if folder.is_dir():
+                    items.append(
+                        {
+                            "id": folder.name,
+                            "path": str(folder),
+                            "bytes": _tree_bytes(folder),
+                            "created_at": None,
+                        }
+                    )
+        except OSError:
+            pass
+    used = _tree_bytes(config.BACKUP) if config.BACKUP.is_dir() else 0
+    return {
+        "items": items,
+        "backup_budget": {
+            "used_bytes": used,
+            "cap_bytes": 400 * 1000**3,
+            "under_cap": used < 400 * 1000**3,
+        },
+        "model_id": model_id or None,
+        "run_id": run_id or None,
+    }
+
+
+def _tree_bytes(path: Path) -> int:
+    total = 0
+    try:
+        for item in path.rglob("*"):
+            if item.is_file():
+                total += item.stat().st_size
+    except OSError:
+        return total
+    return total
+
+
+@router.post("/train/snapshots/{snapshot_id}/rollback")
+def snapshot_rollback(snapshot_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    if not _body(payload).get("confirm"):
+        raise SiteError(400, "confirm_required", "Confirm the rollback first.")
+    raise SiteError(
+        503, "rollback_not_built",
+        "Rolling back a snapshot is not built in this pass. No weights were changed.",
+    )
+
+
+@router.delete("/train/snapshots/{snapshot_id}")
+def snapshot_delete(snapshot_id: str, request: Request, confirm: bool = False) -> dict[str, Any]:
+    _mutation(request)
+    if not confirm:
+        raise SiteError(400, "confirm_required", "Confirm the delete first.")
+    raise SiteError(
+        503, "snapshot_delete_not_built",
+        "Deleting a snapshot is not built in this pass. Nothing was deleted.",
+    )
+
+
+# --------------------------------------------------------------------- serve
+@router.get("/serve/status")
+def serve_status() -> dict[str, Any]:
+    record = _serve_record()
+    job_id = str(record.get("job_id") or "")
+    if not job_id:
+        return {"running": False, "job": None, "model_id": None, "context": None, "port": None}
+    try:
+        job = site_jobs.job_view(site_jobs.load(job_id))
+    except SiteError:
+        _save_serve(None)
+        return {"running": False, "job": None, "model_id": None, "context": None, "port": None}
+    state = job.get("state")
+    if state in {"stopped", "failed", "finished"}:
+        _save_serve(None)
+        return {"running": False, "job": job, "model_id": record.get("model_id"), "context": record.get("context"), "port": record.get("port")}
+    return {
+        "running": state in {"running", "adopted", "starting", "stopping"},
+        "job": job,
+        "model_id": record.get("model_id"),
+        "context": record.get("context"),
+        "port": record.get("port"),
+        "engine": record.get("engine"),
+        "warning": record.get("warning"),
+    }
+
+
+@router.get("/serve/estimate")
+def serve_estimate(
+    model_id: str,
+    context: int = Query(8192, ge=MIN_CONTEXT),
+    cache: str = "bf16",
+    batch: int = Query(1, ge=1, le=32),
+) -> dict[str, Any]:
+    model = _model_or_error(model_id)
+    if context > MAX_SERVE_CONTEXT:
+        raise SiteError(
+            400, "context_too_large",
+            f"The largest context this site offers is {MAX_SERVE_CONTEXT:,} tokens.",
+            field="context", action="Choose 256,000 or less.",
+            details={"max": MAX_SERVE_CONTEXT},
+        )
+    if cache not in {"bf16", "fp8"}:
+        raise SiteError(400, "invalid_cache", "Cache must be bf16 or fp8.", field="cache")
+    estimate = site_models.cache_estimate(model, context, cache)
+    trained = model.get("trained_context") or model.get("max_context")
+    warning = estimate.get("warning") or ""
+    if trained and context > int(trained):
+        warning = (
+            f"{context:,} tokens is above the {int(trained):,} the model was trained on. "
+            "It will run, but the answers may be weaker past that window."
+        )
+    weights = int(model.get("weights_bytes") or 0)
+    cache_bytes = estimate.get("cache_bytes")
+    total = weights + (int(cache_bytes) if isinstance(cache_bytes, int) else 0)
+    gpu = _gpu()
+    return {
+        "model_id": model["id"],
+        "context": context,
+        "cache": cache,
+        "batch": batch,
+        **estimate,
+        "weights_bytes": weights,
+        "total_bytes": total,
+        "total_human": human_bytes(total),
+        "warning": warning,
+        "limit": MAX_SERVE_CONTEXT,
+        "measured": {
+            "gpu": gpu.get("name") or gpu.get("device") or "not reported",
+            "taken_at": now_iso(),
+            "source": "estimate",
+        },
+    }
+
+
+@router.post("/serve/start")
+def serve_start(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
+    _mutation(request)
+    body = _body(payload)
+    model = _model_or_error(str(body.get("model_id") or ""))
+    if site_jobs.active("serve"):
+        raise SiteError(409, "already_running", "A model server is already running. It was not stopped.")
+    holder = site_jobs.blocking()
+    if holder:
+        raise SiteError(
+            409, "card_busy",
+            f"The card is in use by {holder.get('kind')} {holder.get('id')}.",
+            action="Stop that job first; it was not stopped for you.",
+        )
+    try:
+        context = int(body.get("context") or 8192)
+    except (TypeError, ValueError):
+        raise SiteError(400, "invalid_context", "Context must be a whole number.", field="context") from None
+    if context < MIN_CONTEXT or context > MAX_SERVE_CONTEXT:
+        raise SiteError(
+            400, "invalid_context",
+            f"Serving context must be between {MIN_CONTEXT:,} and {MAX_SERVE_CONTEXT:,}.",
+            field="context",
+        )
+    cache = str(body.get("cache") or "bf16")
+    engine = str(body.get("engine") or "pytorch")
+    if cache not in {"bf16", "fp8"}:
+        raise SiteError(400, "invalid_cache", "Cache must be bf16 or fp8.", field="cache")
+    if engine not in {"pytorch", "llamacpp"}:
+        raise SiteError(400, "invalid_engine", "Engine must be pytorch or llamacpp.", field="engine")
+    try:
+        port = int(body.get("port") or settings().get("server", {}).get("model_port") or 8000)
+    except (TypeError, ValueError):
+        raise SiteError(400, "invalid_port", "Port must be a number.", field="port") from None
+    if port < 1024 or port > 65535:
+        raise SiteError(400, "invalid_port", "Port must be between 1,024 and 65,535.", field="port")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            raise SiteError(
+                409, "port_in_use", f"Port {port} already has a listener. Nothing was started.",
+                field="port",
+            ) from None
+    folder = Path(str(model["path"]))
+    standin = os.environ.get("BUBBA_SITE_STANDIN") == "1"
+    serve_id = f"serve-{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
+    if standin:
+        command = [
+            sys.executable, "-m", "app.site_standin", "--dir", str(data_dir("jobs", serve_id)),
+            "--mode", "serve", "--port", str(port),
+        ]
+    elif engine == "llamacpp":
+        gguf = next((item["path"] for item in model.get("quant_files", []) if item.get("quant") == "gguf"), None)
+        if not gguf:
+            raise SiteError(
+                503, "llama_missing",
+                "This model has no GGUF file to serve with llama.cpp. "
+                f"The configured GGUF folder is {config.GGUF}.",
+                action="Export a GGUF file into that folder, or choose PyTorch.",
+                details={"gguf_root": str(config.GGUF)},
+            )
+        command = [sys.executable, "-m", "llama_cpp.server", "--model", str(folder / gguf), "--port", str(port)]
+    else:
+        command = [
+            sys.executable, "-m", "bubba.serving", "--model", str(folder),
+            "--host", "127.0.0.1", "--port", str(port), "--context-limit", str(context),
+        ]
+    (data_dir("jobs", serve_id)).mkdir(parents=True, exist_ok=True)
+    job = site_jobs.create(
+        "serve", job_id=serve_id, command=command, cwd=str(config.ROOT),
+        extra={"model_id": model["id"], "context": context, "port": port, "engine": engine},
+    )
+    job = site_jobs.start(serve_id)
+    try:
+        site_jobs.acquire("serve", serve_id, pid=job.get("pid"), fingerprint=job.get("pid_fingerprint"))
+    except SiteError:
+        try:
+            site_jobs.stop(serve_id)
+        except SiteError:
+            pass
+        raise
+    _save_serve(
+        {
+            "job_id": serve_id,
+            "model_id": model["id"],
+            "context": context,
+            "cache": cache,
+            "engine": engine,
+            "port": port,
+            "warning": None if context <= int(model.get("trained_context") or context) else "beyond_trained_context",
+        }
+    )
+    return JSONResponse(status_code=202, content=site_jobs.job_view(job))
+
+
+@router.post("/serve/stop")
+def serve_stop(request: Request) -> dict[str, Any]:
+    _mutation(request)
+    record = _serve_record()
+    job_id = str(record.get("job_id") or "")
+    if not job_id:
+        raise SiteError(404, "not_running", "No model server is running.")
+    try:
+        job = site_jobs.load(job_id)
+    except SiteError:
+        _save_serve(None)
+        raise SiteError(404, "not_running", "No model server is running.") from None
+    result = site_jobs.stop(job_id)
+    return site_jobs.job_view(result)
+
+
+@router.get("/serve/logs")
+def serve_logs(lines: int = Query(200, ge=1, le=5000)) -> dict[str, Any]:
+    record = _serve_record()
+    job_id = str(record.get("job_id") or "")
+    if not job_id:
+        raise SiteError(404, "not_running", "No model server is running.")
+    try:
+        job = site_jobs.load(job_id)
+    except SiteError:
+        raise SiteError(404, "not_running", "No model server is running.") from None
+    path = Path(str(site_jobs.job_view(job).get("folder") or "")) / "log.txt"
+    page = _read_log(path, 0, max(1, lines) * 400)
+    return {"text": page["text"][-max(1, lines) * 400 :], "lines": lines}
+
+
+@router.post("/serve/export-gguf")
+def serve_export_gguf(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    _model_or_error(str(_body(payload).get("model_id") or ""))
+    raise SiteError(
+        503, "gguf_not_built",
+        "GGUF export is not built in this pass. No file was written.",
+    )
+
+
+@router.get("/serve/export-gguf/{job_id}")
+def serve_export_gguf_status(job_id: str) -> dict[str, Any]:
+    raise SiteError(404, "unknown_export", f"No GGUF export named {job_id!r}.")
+
+
+@router.put("/serve/gguf-path")
+def serve_gguf_path(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    raw = str(_body(payload).get("path") or "")
+    if not raw:
+        raise SiteError(400, "invalid_folder", "Give a GGUF folder.", field="path")
+    return site_store_set_folder("gguf_root", raw)
+
+
+@router.get("/serve/fixed-eval-reports")
+def fixed_eval_reports() -> dict[str, Any]:
+    items: list[dict[str, Any]] = []
+    root = config.EVALSCOPE
+    if root.is_dir():
+        for path in sorted(root.rglob("*report*.json"))[:100]:
+            payload = read_json(path, {})
+            if isinstance(payload, dict):
+                items.append({"path": str(path), "data": payload})
+    return {"items": items}
+
+
+# ---------------------------------------------------------------------- chat
+def _chat_path(session_id: str) -> Path:
+    if not session_id or "/" in session_id or "\\" in session_id or session_id in {".", ".."}:
+        raise SiteError(400, "invalid_session", "Invalid chat session id.")
+    return site_root() / "chat" / f"{session_id}.json"
+
+
+def _chat_load(session_id: str) -> dict[str, Any]:
+    payload = read_json(_chat_path(session_id), None)
+    if not isinstance(payload, dict):
+        raise SiteError(404, "unknown_session", f"No chat session {session_id!r}.")
+    return payload
+
+
+@router.get("/chat/sessions")
+def chat_sessions(limit: int = Query(50, ge=1, le=200), cursor: str = "") -> dict[str, Any]:
+    root = site_root() / "chat"
+    rows: list[dict[str, Any]] = []
+    if root.is_dir():
+        for path in sorted(root.glob("*.json"), key=lambda item: item.stat().st_mtime if item.exists() else 0, reverse=True)[:limit]:
+            payload = read_json(path, {})
+            if isinstance(payload, dict):
+                rows.append(
+                    {
+                        "id": payload.get("id"),
+                        "title": payload.get("title") or "Untitled",
+                        "model_id": payload.get("model_id"),
+                        "updated_at": payload.get("updated_at"),
+                        "message_count": len(payload.get("messages") or []),
+                    }
+                )
+    return {"items": rows}
+
+
+@router.post("/chat/sessions")
+def chat_create(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
+    _mutation(request)
+    body = _body(payload)
+    session_id = f"chat-{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
+    model_id = str(body.get("model_id") or "").strip() or None
+    record = {
+        "schema": 1,
+        "id": session_id,
+        "title": str(body.get("title") or "New chat"),
+        "model_id": model_id,
+        "messages": [],
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    write_json(_chat_path(session_id), record)
+    return JSONResponse(status_code=201, content=record)
+
+
+@router.get("/chat/sessions/{session_id}")
+def chat_get(session_id: str) -> dict[str, Any]:
+    return _chat_load(session_id)
+
+
+@router.patch("/chat/sessions/{session_id}")
+def chat_patch(session_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    record = _chat_load(session_id)
+    title = str(_body(payload).get("title") or "").strip()
+    if not title:
+        raise SiteError(400, "invalid_title", "Give the chat a title.", field="title")
+    record["title"] = title[:120]
+    record["updated_at"] = now_iso()
+    write_json(_chat_path(session_id), record)
+    return record
+
+
+@router.delete("/chat/sessions/{session_id}")
+def chat_delete(session_id: str, request: Request, confirm: bool = False) -> dict[str, Any]:
+    _mutation(request)
+    if not confirm:
+        raise SiteError(400, "confirm_required", "Confirm the delete first.", field="confirm")
+    record = _chat_load(session_id)
+    try:
+        _chat_path(session_id).unlink()
+    except OSError as exc:
+        raise SiteError(404, "unknown_session", f"The chat file is gone: {exc}") from None
+    return {"removed": session_id, "title": record.get("title")}
+
+
+def _context_check(messages: list[dict[str, Any]], max_tokens: int) -> dict[str, Any]:
+    chars = sum(len(str(message.get("content") or "")) for message in messages)
+    estimated = int(chars / 4)
+    if max_tokens < 1 or max_tokens > MAX_SERVE_CONTEXT:
+        raise SiteError(
+            400, "context_too_large",
+            f"The answer limit is {max_tokens:,} tokens. The most this site offers is {MAX_SERVE_CONTEXT:,}.",
+            field="max_tokens", action="Choose a limit of 256,000 or less.",
+            details={"max_tokens": max_tokens, "max": MAX_SERVE_CONTEXT},
+        )
+    # The request is prompt + answer, not the prompt alone.  This is the check
+    # that catches a short prompt with an enormous max_tokens before any model
+    # call is made.
+    total = estimated + max_tokens
+    if total > MAX_SERVE_CONTEXT:
+        raise SiteError(
+            400, "context_too_large",
+            f"The prompt is about {estimated:,} tokens and the answer limit is {max_tokens:,}; "
+            f"together they pass the {MAX_SERVE_CONTEXT:,} limit.",
+            field="max_tokens",
+            action="Shorten the prompt, lower max_tokens, or both.",
+            details={"estimated_tokens": estimated, "max_tokens": max_tokens, "max": MAX_SERVE_CONTEXT},
+        )
+    warning = ""
+    if total > 200_000:
+        warning = f"This request is about {total:,} tokens; the limit is {MAX_SERVE_CONTEXT:,}."
+    return {
+        "estimated_tokens": estimated,
+        "total_tokens": total,
+        "max": MAX_SERVE_CONTEXT,
+        "warning": warning,
+        "max_tokens": max_tokens,
+    }
+
+
+def _running_server() -> dict[str, Any]:
+    status = serve_status()
+    if not status.get("running"):
+        raise SiteError(
+            409, "model_not_running",
+            "No model server is running. Start one on the Serve page first.",
+            action="Open Serve and start a model.",
+        )
+    return status
+
+
+def _chat_reply(record: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    content = str(body.get("content") or "").strip()
+    if not content:
+        raise SiteError(400, "empty_message", "Type a message.", field="content")
+    if "tools" in body:
+        raise SiteError(
+            400, "unsupported",
+            "The tools toggle is not supported. The real tool loop is an open feature, not built in this pass.",
+            field="tools",
+        )
+    messages = list(record.get("messages") or [])
+    messages.append({"role": "user", "content": content})
+    try:
+        max_tokens = int(body.get("max_tokens") or 1024)
+    except (TypeError, ValueError):
+        raise SiteError(400, "invalid_max_tokens", "Max tokens must be a number.", field="max_tokens") from None
+    context = _context_check(messages, max_tokens)
+    server = _running_server()
+    requested = str(body.get("model_id") or record.get("model_id") or server.get("model_id") or "")
+    if requested and server.get("model_id") and requested != server.get("model_id"):
+        raise SiteError(
+            409, "model_not_running",
+            f"The running model is {server.get('model_id')}, not {requested}.",
+            action="Start the model you want, or choose the running one.",
+            field="model_id",
+        )
+    port = int(server.get("port") or 8000)
+    try:
+        response = httpx.post(
+            f"http://127.0.0.1:{port}/v1/chat/completions",
+            json={
+                "model": server.get("model_id"),
+                "messages": messages,
+                "temperature": float(body.get("temperature") or 0.7),
+                "max_tokens": max_tokens,
+            },
+            timeout=120,
+        )
+    except httpx.HTTPError as exc:
+        raise SiteError(
+            503, "server_unreachable", f"The model server did not answer: {type(exc).__name__}: {exc}",
+            action="Check the Serve page's log.",
+        ) from None
+    if response.status_code >= 400:
+        raise SiteError(
+            503, "server_error",
+            f"The model server returned {response.status_code}.",
+            action="Check the Serve log.",
+            details={"body": response.text[:1000]},
+        )
+    try:
+        payload = response.json()
+        text = payload["choices"][0]["message"]["content"]
+        usage = payload.get("usage") or {}
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise SiteError(503, "bad_reply", "The model server returned no assistant message.") from None
+    answer = {"role": "assistant", "content": str(text), "created_at": now_iso()}
+    record["messages"] = messages + [answer]
+    record["model_id"] = server.get("model_id")
+    record["updated_at"] = now_iso()
+    write_json(_chat_path(str(record["id"])), record)
+    return {"message": answer, "context": context, "usage": usage}
+
+
+@router.post("/chat/sessions/{session_id}/messages")
+def chat_message(session_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
+    _mutation(request)
+    record = _chat_load(session_id)
+    return JSONResponse(status_code=201, content=_chat_reply(record, _body(payload)))
+
+
+@router.post("/chat/sessions/{session_id}/stream")
+def chat_stream(session_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> Any:
+    _mutation(request)
+    record = _chat_load(session_id)
+
+    def events() -> Iterable[str]:
+        try:
+            result = _chat_reply(record, _body(payload))
+            text = str(result["message"]["content"])
+            for index in range(0, len(text), 80):
+                yield f"event: token\ndata: {json.dumps({'text': text[index:index + 80]})}\n\n"
+            yield f"event: done\ndata: {json.dumps(result)}\n\n"
+        except SiteError as exc:
+            yield f"event: error\ndata: {json.dumps(os_error(exc))}\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream")
+
+
+def os_error(exc: SiteError) -> dict[str, Any]:
+    return {"error": {"code": exc.code, "message": exc.message, "action": exc.action}}
+
+
+@router.post("/chat/sessions/{session_id}/stop")
+def chat_stop(session_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    _chat_load(session_id)
+    raise SiteError(404, "unknown_stream", "That stream is not running.")
+
+
+# -------------------------------------------------------------------- memory
+def _memory_path() -> Path:
+    return config.PROJECT / "store" / "memory.sqlite3"
+
+
+@router.get("/memory/status")
+def memory_status() -> dict[str, Any]:
+    path = _memory_path()
+    if not path.is_file():
+        return {
+            "available": False,
+            "integrity": "missing",
+            "path": str(path),
+            "message": "The memory store is not there. No rows are shown because there are none to show.",
+            "tables": {},
+        }
+    try:
+        connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2)
+        try:
+            check = connection.execute("PRAGMA quick_check").fetchone()
+            tables: dict[str, int] = {}
+            for (name,) in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            ):
+                try:
+                    tables[name] = int(connection.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])
+                except sqlite3.Error:
+                    tables[name] = -1
+        finally:
+            connection.close()
+    except sqlite3.Error as exc:
+        return {
+            "available": False,
+            "integrity": "corrupt",
+            "path": str(path),
+            "message": f"The memory store cannot be read: {exc}",
+            "tables": {},
+        }
+    ok = bool(check and str(check[0]).lower() == "ok")
+    return {
+        "available": ok,
+        "integrity": "ok" if ok else "corrupt",
+        "path": str(path),
+        "message": "" if ok else "The SQLite integrity check did not return ok. Memory is not served.",
+        "tables": tables,
+    }
+
+
+@router.get("/memory/graph")
+def memory_graph(
+    q: str = "",
+    type: str = "",
+    min_confidence: float = Query(0.0, ge=0.0, le=1.0),
+    limit: int = Query(50, ge=1, le=200),
+    cursor: str = "",
+) -> dict[str, Any]:
+    status = memory_status()
+    if not status.get("available"):
+        code = "memory_corrupt" if status.get("integrity") == "corrupt" else "memory_unavailable"
+        raise SiteError(503, code, str(status.get("message") or "The memory store is not available."),
+                        action="The path is listed on the Memory page; no rows are invented.")
+    connection = sqlite3.connect(f"file:{_memory_path().as_posix()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "graph_nodes" not in names:
+            return {"items": [], "total": 0, "note": "The store has no graph_nodes table yet."}
+        rows = connection.execute(
+            "SELECT * FROM graph_nodes WHERE (? = '' OR lower(CAST(id AS TEXT)) LIKE ?) LIMIT ?",
+            (q, f"%{q.lower()}%", limit),
+        ).fetchall()
+    except sqlite3.Error as exc:
+        raise SiteError(503, "memory_corrupt", f"The graph cannot be read: {exc}") from None
+    finally:
+        connection.close()
+    return {"items": [dict(row) for row in rows], "total": len(rows)}
+
+
+@router.get("/memory/graph/{node_id}")
+def memory_node(node_id: str) -> dict[str, Any]:
+    status = memory_status()
+    if not status.get("available"):
+        raise SiteError(503, "memory_unavailable", str(status.get("message") or "The memory store is not available."))
+    raise SiteError(404, "unknown_node", f"No graph node {node_id!r} is readable through this route yet.")
+
+
+@router.get("/memory/contradictions")
+def memory_contradictions(status: str = "") -> dict[str, Any]:
+    if not memory_status().get("available"):
+        raise SiteError(503, "memory_unavailable", "The memory store is not there, so no contradictions are shown.")
+    return {"items": [], "status": status or "open", "note": "The rebuilt reader does not invent contradiction rows."}
+
+
+@router.get("/memory/history")
+def memory_history(kind: str = "") -> dict[str, Any]:
+    if not memory_status().get("available"):
+        raise SiteError(503, "memory_unavailable", "The memory store is not there, so no history is shown.")
+    return {"items": [], "kind": kind or None}
+
+
+@router.post("/memory/snapshot")
+def memory_snapshot(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(503, "snapshot_not_built", "A memory snapshot is not built in this pass.")
+
+
+@router.post("/memory/captures")
+def memory_capture(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(503, "capture_not_built", "J-Space capture is not built in this pass.")
+
+
+@router.get("/memory/captures/{job_id}")
+def memory_capture_status(job_id: str) -> dict[str, Any]:
+    raise SiteError(404, "unknown_capture", f"No capture named {job_id!r}.")
+
+
+@router.get("/memory/captures/{job_id}/export")
+def memory_capture_export(job_id: str) -> FileResponse:
+    raise SiteError(404, "unknown_capture", f"No capture named {job_id!r}.")
+
+
+@router.post("/memory/captures/{job_id}/cancel")
+def memory_capture_cancel(job_id: str, request: Request) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(404, "unknown_capture", f"No capture named {job_id!r}.")
+
+
+@router.post("/memory/rag")
+def memory_rag(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(
+        503, "rag_not_built",
+        "The Graph RAG trace is not built in this pass. Nothing was run.",
+    )
+
+
+@router.get("/memory/rag/{trace_id}")
+def memory_rag_status(trace_id: str) -> dict[str, Any]:
+    raise SiteError(404, "unknown_trace", f"No RAG trace named {trace_id!r}.")
+
+
+@router.post("/memory/rag/{trace_id}/cancel")
+def memory_rag_cancel(trace_id: str, request: Request) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(404, "unknown_trace", f"No RAG trace named {trace_id!r}.")
+
+
+@router.get("/memory/rag/{trace_id}/export")
+def memory_rag_export(trace_id: str) -> FileResponse:
+    raise SiteError(404, "unknown_trace", f"No RAG trace named {trace_id!r}.")
+
+
+# ---------------------------------------------------------------------- code
+_CODE_EXCLUDES = {
+    ".git", ".venv", "venv", "__pycache__", "node_modules", ".pytest_cache",
+    ".mypy_cache", "store", "vault", "runs", "exports", "checkpoints",
+    "snapshots", "logs", "data", "site-packages",
+}
+
+
+def _code_root() -> Path:
+    return config.PROJECT.resolve()
+
+
+def _code_path(root_id: str, raw: str) -> Path:
+    if root_id not in {"", "project"}:
+        raise SiteError(404, "unknown_root", f"No code root named {root_id!r}.")
+    relative = str(raw or "").replace("\\", "/").strip("/")
+    if not relative:
+        return _code_root()
+    candidate = (_code_root() / relative).resolve()
+    if not candidate.is_relative_to(_code_root()):
+        raise SiteError(403, "unsafe_path", "That path is outside the project.")
+    parts = set(candidate.relative_to(_code_root()).parts)
+    if parts & _CODE_EXCLUDES:
+        raise SiteError(403, "protected_path", "That folder is not open to the Code page.")
+    return candidate
+
+
+@router.get("/code/tree")
+def code_tree(root_id: str = "project", path: str = "") -> dict[str, Any]:
+    folder = _code_path(root_id, path)
+    if not folder.is_dir():
+        raise SiteError(404, "not_a_folder", f"{path!r} is not a folder.")
+    items = []
+    try:
+        for item in sorted(folder.iterdir(), key=lambda child: (not child.is_dir(), child.name.lower())):
+            if item.name in _CODE_EXCLUDES:
+                continue
+            try:
+                if item.is_symlink():
+                    continue
+                items.append(
+                    {
+                        "name": item.name,
+                        "path": item.relative_to(_code_root()).as_posix(),
+                        "kind": "dir" if item.is_dir() else "file",
+                        "bytes": item.stat().st_size if item.is_file() else None,
+                    }
+                )
+            except OSError:
+                continue
+            if len(items) >= 500:
+                break
+    except OSError as exc:
+        raise SiteError(403, "unreadable_folder", f"The folder cannot be read: {exc}") from None
+    return {"root_id": "project", "path": folder.relative_to(_code_root()).as_posix(), "items": items}
+
+
+@router.get("/code/file")
+def code_file(root_id: str = "project", path: str = "", start: int = 0, count: int = 2000) -> dict[str, Any]:
+    file = _code_path(root_id, path)
+    if not file.is_file():
+        raise SiteError(404, "not_a_file", f"{path!r} is not a file.")
+    max_view = int(settings().get("code", {}).get("max_view_bytes") or 2_000_000)
+    size = file.stat().st_size
+    if size > max_view:
+        raise SiteError(413, "too_large", f"The file is {size} bytes; the viewer limit is {max_view}.", field="path")
+    try:
+        text = file.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise SiteError(403, "unreadable_file", f"The file cannot be read: {exc}") from None
+    max_edit = int(settings().get("code", {}).get("max_edit_bytes") or 200_000)
+    lines = text.splitlines()
+    first = max(0, int(start))
+    last = min(len(lines), first + max(1, int(count)))
+    return {
+        "root_id": "project",
+        "path": file.relative_to(_code_root()).as_posix(),
+        "text": "\n".join(lines[first:last]),
+        "start": first,
+        "count": last - first,
+        "lines": len(lines),
+        "bytes": size,
+        "sha256": file_sha256(file),
+        "editable": size <= max_edit,
+        "max_edit_bytes": max_edit,
+    }
+
+
+@router.put("/code/file")
+def code_save(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    body = _body(payload)
+    file = _code_path(str(body.get("root_id") or "project"), str(body.get("path") or ""))
+    if not file.is_file():
+        raise SiteError(404, "not_a_file", "Only an existing file can be saved from this page.")
+    text = str(body.get("text") if body.get("text") is not None else "")
+    raw = text.encode("utf-8")
+    max_edit = int(settings().get("code", {}).get("max_edit_bytes") or 200_000)
+    # The limit is on the file, not only on the new text: a file already above
+    # the edit limit stays read-only even if the proposed replacement is tiny.
+    if file.stat().st_size > max_edit:
+        raise SiteError(
+            413, "too_large",
+            f"The file is {file.stat().st_size} bytes; the edit limit is {max_edit}.",
+            field="path",
+            action="Open it read-only, or raise the code edit limit in Settings.",
+        )
+    if len(raw) > max_edit:
+        raise SiteError(413, "too_large", f"The edit is {len(raw)} bytes; the limit is {max_edit}.", field="text")
+    expected = str(body.get("expected_sha256") or "")
+    if not expected:
+        raise SiteError(400, "missing_hash", "The editor needs the file's current sha256.", field="expected_sha256")
+    actual = file_sha256(file)
+    if expected != actual:
+        raise SiteError(
+            409, "conflict", "The file changed since it was opened. Reopen it before saving.",
+            field="expected_sha256", details={"current_sha256": actual},
+        )
+    before = file.read_text(encoding="utf-8", errors="replace")
+    temporary = file.with_suffix(file.suffix + ".site-tmp")
+    temporary.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(temporary, file)
+    change = _record_change(file.relative_to(_code_root()).as_posix(), before, text)
+    return {
+        "path": file.relative_to(_code_root()).as_posix(),
+        "sha256": file_sha256(file),
+        "bytes": file.stat().st_size,
+        "editable": file.stat().st_size <= max_edit,
+        "change_id": change["id"],
+    }
+
+
+def _changes_dir() -> Path:
+    return data_dir("code", "changes")
+
+
+def _record_change(path: str, before: str, after: str) -> dict[str, Any]:
+    identifier = f"chg-{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
+    record = {
+        "id": identifier,
+        "path": path,
+        "before": before,
+        "after": after,
+        "created_at": now_iso(),
+        "reverted": False,
+    }
+    write_json(_changes_dir() / f"{identifier}.json", record)
+    return record
+
+
+@router.get("/code/changes")
+def code_changes(root_id: str = "project", limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+    if root_id not in {"", "project"}:
+        raise SiteError(404, "unknown_root", f"No code root named {root_id!r}.")
+    rows = []
+    for path in sorted(_changes_dir().glob("*.json"), reverse=True)[:limit]:
+        payload = read_json(path, {})
+        if isinstance(payload, dict):
+            rows.append(
+                {
+                    "id": payload.get("id"),
+                    "path": payload.get("path"),
+                    "created_at": payload.get("created_at"),
+                    "reverted": payload.get("reverted"),
+                    "added": _line_count(str(payload.get("after") or "")) - _line_count(str(payload.get("before") or "")),
+                }
+            )
+    return {"items": rows}
+
+
+def _line_count(text: str) -> int:
+    return len(text.splitlines())
+
+
+@router.get("/code/changes/{change_id}")
+def code_change(change_id: str) -> dict[str, Any]:
+    payload = read_json(_changes_dir() / f"{slug(change_id)}.json", None)
+    if not isinstance(payload, dict):
+        raise SiteError(404, "unknown_change", f"No change {change_id!r}.")
+    return payload
+
+
+@router.post("/code/revert")
+def code_revert(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    body = _body(payload)
+    if not body.get("confirm"):
+        raise SiteError(400, "confirm_required", "Confirm the revert first.")
+    change = code_change(str(body.get("change_id") or ""))
+    if change.get("reverted"):
+        raise SiteError(409, "already_reverted", "That change was already reverted.")
+    file = _code_path("project", str(change.get("path") or ""))
+    if not file.is_file():
+        raise SiteError(404, "not_a_file", "The changed file is gone.")
+    file.write_text(str(change.get("before") or ""), encoding="utf-8", newline="\n")
+    change["reverted"] = True
+    write_json(_changes_dir() / f"{change['id']}.json", change)
+    return {**change, "reverted": True}
+
+
+@router.post("/code/propose")
+def code_propose(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    body = _body(payload)
+    file = _code_path("project", str(body.get("path") or ""))
+    if not file.is_file():
+        raise SiteError(404, "not_a_file", "Choose an existing file.")
+    instruction = str(body.get("instruction") or "").strip()
+    if not instruction:
+        raise SiteError(400, "empty_instruction", "Say what to change.", field="instruction")
+    server = _running_server()
+    port = int(server.get("port") or 8000)
+    try:
+        response = httpx.post(
+            f"http://127.0.0.1:{port}/v1/chat/completions",
+            json={
+                "model": server.get("model_id"),
+                "messages": [
+                    {"role": "system", "content": "Return the complete replacement file only."},
+                    {"role": "user", "content": f"File: {file.name}\n\n{file.read_text(encoding='utf-8', errors='replace')}\n\nChange: {instruction}"},
+                ],
+                "temperature": 0.2,
+                "max_tokens": 4096,
+            },
+            timeout=180,
+        )
+        text = response.json()["choices"][0]["message"]["content"]
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
+        raise SiteError(503, "server_unreachable", f"The local model did not answer: {type(exc).__name__}.") from None
+    proposal_id = f"prop-{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
+    record = {
+        "id": proposal_id,
+        "path": file.relative_to(_code_root()).as_posix(),
+        "text": str(text),
+        "created_at": now_iso(),
+        "model_id": server.get("model_id"),
+    }
+    write_json(data_dir("code", "proposals") / f"{proposal_id}.json", record)
+    return JSONResponse(status_code=202, content=record)
+
+
+@router.post("/code/apply")
+def code_apply(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    body = _body(payload)
+    if not body.get("confirm"):
+        raise SiteError(400, "confirm_required", "Confirm the apply first.")
+    proposal_id = str(body.get("proposal_id") or "")
+    proposal = read_json(data_dir("code", "proposals") / f"{slug(proposal_id)}.json", None)
+    if not isinstance(proposal, dict):
+        raise SiteError(404, "unknown_proposal", f"No proposal {proposal_id!r}.")
+    file = _code_path("project", str(proposal.get("path") or ""))
+    if not file.is_file():
+        raise SiteError(404, "not_a_file", "The file is gone.")
+    before = file.read_text(encoding="utf-8", errors="replace")
+    file.write_text(str(proposal.get("text") or ""), encoding="utf-8", newline="\n")
+    return _record_change(file.relative_to(_code_root()).as_posix(), before, str(proposal.get("text") or ""))
+
+
+@router.post("/code/tasks")
+def code_task_create(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(
+        503, "code_task_not_built",
+        "The multi-step code task with command approval is not built in this pass. Nothing was run.",
+        action="Use Propose and Apply for a one-file change.",
+    )
+
+
+@router.get("/code/tasks/{task_id}")
+def code_task_get(task_id: str) -> dict[str, Any]:
+    raise SiteError(404, "unknown_task", f"No code task {task_id!r}.")
+
+
+@router.post("/code/tasks/{task_id}/approve")
+def code_task_approve(task_id: str, request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(404, "unknown_task", f"No code task {task_id!r}.")
+
+
+@router.post("/code/tasks/{task_id}/stop")
+def code_task_stop(task_id: str, request: Request) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(404, "unknown_task", f"No code task {task_id!r}.")
+
+
+@router.post("/code/tasks/{task_id}/undo")
+def code_task_undo(task_id: str, request: Request) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(404, "unknown_task", f"No code task {task_id!r}.")
+
+
+@router.get("/code/folders")
+def code_folders() -> dict[str, Any]:
+    return {"items": [{"id": "project", "name": "This project", "path": str(_code_root()), "writable": True}]}
+
+
+# ---------------------------------------------------------------------- eval
+def _eval_defaults() -> dict[str, Any]:
+    models = _model_list()
+    servable = next((item for item in models if item.get("servable")), None)
+    server = serve_status()
+    return {
+        "models": models,
+        "default_model": servable["id"] if servable else None,
+        "suites": ["fixed", "evalscope"],
+        "limits": [100, 500, 1000, 5000],
+        "contexts": [4096, 8192, 16384, 32768, 65536, 131072, 256000],
+        "server": server,
+        "card_busy": site_jobs.blocking(),
+    }
+
+
+@router.get("/eval/defaults")
+def eval_defaults() -> dict[str, Any]:
+    return _eval_defaults()
+
+
+@router.post("/eval/preview")
+def eval_preview(payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    body = _body(payload)
+    model_id = str(body.get("model_id") or "").strip()
+    if not model_id:
+        raise SiteError(400, "missing_model", "Choose a model.", field="model_id")
+    model = _model_or_error(model_id)
+    suite = str(body.get("suite") or "fixed")
+    if suite not in {"fixed", "evalscope"}:
+        raise SiteError(400, "invalid_suite", "Suite must be fixed or evalscope.", field="suite")
+    server = serve_status()
+    same = bool(server.get("running") and server.get("model_id") == model["id"])
+    block = site_jobs.blocking()
+    blocking = []
+    if not model.get("usable"):
+        blocking.append("model is not ready")
+    if not server.get("running"):
+        blocking.append("no model server is running")
+    elif not same:
+        blocking.append("the running server is a different model")
+    if block and block.get("kind") in {"train", "capture"}:
+        blocking.append(f"the card is held by {block.get('kind')}")
+    return {
+        "model_id": model["id"],
+        "suite": suite,
+        "limit": int(body.get("limit") or 100),
+        "ctx": int(body.get("ctx") or 8192),
+        "batch_size": int(body.get("batch_size") or 1),
+        "seed": int(body.get("seed") or 42),
+        "model_ready": bool(model.get("usable")),
+        "server_ready": bool(server.get("running")),
+        "same_model": same,
+        "card_busy": bool(block),
+        "blocking": blocking,
+        "can_start": not blocking,
+    }
+
+
+@router.post("/eval/jobs")
+def eval_create(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    _mutation(request)
+    body = _body(payload)
+    preview = eval_preview(body)
+    if not preview["server_ready"] or not preview["same_model"]:
+        raise SiteError(
+            409, "server_required",
+            "Start the chosen model on the Serve page. The eval does not start a model of its own.",
+            action="Open Serve, start the model, then try the eval again.",
+        )
+    raise SiteError(
+        503, "eval_not_built",
+        "The fixed eval runner is not built in this pass. Nothing was run.",
+        action="Use the old Eval page until the eval workstream lands.",
+    )
+
+
+@router.get("/eval/jobs")
+def eval_jobs(limit: int = Query(50, ge=1, le=200), cursor: str = "") -> dict[str, Any]:
+    rows = [site_jobs.job_view(row) for row in site_jobs.list_jobs("eval", limit)]
+    return {"items": rows}
+
+
+@router.get("/eval/jobs/{job_id}")
+def eval_job(job_id: str) -> dict[str, Any]:
+    job = site_jobs.load(job_id)
+    if job.get("kind") != "eval":
+        raise SiteError(404, "unknown_eval", f"No eval job {job_id!r}.")
+    return site_jobs.job_view(job)
+
+
+@router.post("/eval/jobs/{job_id}/stop")
+def eval_stop(job_id: str, request: Request) -> dict[str, Any]:
+    _mutation(request)
+    job = site_jobs.load(job_id)
+    if job.get("kind") != "eval":
+        raise SiteError(404, "unknown_eval", f"No eval job {job_id!r}.")
+    return site_jobs.job_view(site_jobs.stop(job_id))
+
+
+@router.get("/eval/dashboard")
+def eval_dashboard() -> dict[str, Any]:
+    jobs = site_jobs.list_jobs("dashboard", 1)
+    if jobs:
+        return {"running": jobs[0].get("state") in {"running", "starting", "adopted"}, "job": site_jobs.job_view(jobs[0])}
+    return {"running": False, "job": None, "configured": bool(config.EVALSCOPE and config.EVALSCOPE.is_dir())}
+
+
+@router.post("/eval/dashboard")
+def eval_dashboard_start(request: Request) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(
+        503, "evalscope_missing",
+        "The EvalScope dashboard is not built in this pass. No process was started.",
+    )
+
+
+@router.delete("/eval/dashboard")
+def eval_dashboard_stop(request: Request) -> dict[str, Any]:
+    _mutation(request)
+    raise SiteError(404, "not_running", "No EvalScope dashboard was started by this site.")

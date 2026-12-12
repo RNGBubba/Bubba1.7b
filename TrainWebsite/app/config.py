@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import shutil
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -136,6 +137,31 @@ def _apply_paths() -> None:
 _apply_paths()
 
 
+def trainer_python() -> str:
+    """The interpreter a job that needs torch starts under.
+
+    The site's own environment holds the web app only. The trainer, the doctor
+    and the internals view import torch, so they start under the interpreter
+    named by ``trainer_python`` in ``configs/paths.json``. An empty or missing
+    value falls back to the running interpreter, and the log says why a run will
+    then stop at ``import torch``.
+    """
+
+    raw = str(_PATHS.get("trainer_python") or "").strip()
+    if raw:
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            path = PROJECT / path
+        if path.is_file():
+            return str(path)
+        logging.getLogger("trainwebsite").warning(
+            "trainer_python does not exist: %s; torch jobs start under %s, which has no torch",
+            path,
+            sys.executable,
+        )
+    return sys.executable
+
+
 def reload_paths() -> dict[str, Any]:
     """Read ``configs/paths.json`` again and use it at once.
 
@@ -166,6 +192,8 @@ def paths_payload() -> dict[str, Any]:
     payload.setdefault("backup_root", str(BACKUP))
     if _PATHS.get("converter_path"):
         payload["converter_path"] = _PATHS["converter_path"]
+    if _PATHS.get("trainer_python"):
+        payload["trainer_python"] = _PATHS["trainer_python"]
     return payload
 
 
@@ -176,11 +204,24 @@ def save_paths(updates: dict[str, Any]) -> dict[str, Any]:
     the site on a folder that does not exist.
     """
 
-    unknown = [key for key in updates if key not in PATHS_KEYS and key != "converter_path"]
+    unknown = [
+        key
+        for key in updates
+        if key not in PATHS_KEYS and key not in {"converter_path", "trainer_python"}
+    ]
     if unknown:
         raise ValueError(f"unknown path setting: {', '.join(sorted(unknown))}")
     payload = _read_paths()
     for key, value in updates.items():
+        if key == "trainer_python":
+            raw = str(value or "").strip()
+            path = Path(raw).expanduser()
+            if not path.is_absolute():
+                path = PROJECT / path
+            if not path.is_file():
+                raise ValueError(f"this interpreter does not exist: {path}")
+            payload[key] = path.as_posix()
+            continue
         if key == "model_roots":
             roots = [
                 Path(str(item).strip()).as_posix() for item in (value or []) if str(item).strip()
@@ -243,9 +284,11 @@ TRAINER = ROOT / "trainer"
 LOGS = ROOT / "logs"
 DOCTOR_PATH = ROOT / "doctor.json"
 
-# One default for the schema, the UI and the docs (TW-35). The measured fit on
-# the 12 GB card is 4096; 8192 is offered with a warning, not as the default.
-DEFAULT_SEQ_LEN = 4096
+# One default for the schema, the UI and the docs (TW-35). Measured 2026-12-12
+# on a 45,532-token document, batch 1: 8,192 fits the 12 GB card at 8.3 GiB and
+# 954 tokens/s; 32,768 spills into system memory. The page warns above 8,192 and
+# does not block the choice.
+DEFAULT_SEQ_LEN = 8192
 VERSION = "1.0.0"
 
 TERMINAL_STATES = {"completed", "failed", "stopped"}

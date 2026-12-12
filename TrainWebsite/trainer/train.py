@@ -32,7 +32,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compat import patch_quantizer_parallel_plan  # noqa: E402, I001
 from data import estimate_steps, make_batches, prefetched, token_cache_dir  # noqa: E402
 from expert_kernel import take_expert_counts  # noqa: E402
+import kvgen  # noqa: E402
+from baseguard import check_unchanged, combined, hash_folder  # noqa: E402
 from lora import inject_lora, load_adapter_into, save_adapter, trainable_parameters  # noqa: E402
+from model_profile import adapter_coverage, per_type_groups, read_profile  # noqa: E402
+from runresult import RunResult  # noqa: E402
 from memory_limit import apply_ram_limit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -565,17 +569,61 @@ def save_checkpoint(
 
 # ------------------------------------------------------------------------ main
 def main() -> int:
+    """Run the trainer and always leave a ``result.json`` behind.
+
+    The site launches this file and reads that one file when the process ends,
+    so every way out of the run - a clean finish, a failure, an out-of-memory
+    stop, Ctrl-C - passes through here before the exit code is returned.
+    """
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True, help="runs/<run_id>/config.json")
     args = parser.parse_args()
-
-    patch_quantizer_parallel_plan()
     config_path = Path(args.config).resolve()
+    result = RunResult(config_path.parent, config_path)
+    code = 1
+    try:
+        code = _run(config_path, result)
+    except KeyboardInterrupt:
+        LOG.error("interrupted before the loop recorded it")
+        code = 130
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
+    except BaseException as exc:  # noqa: BLE001 - no exit without a result file
+        LOG.error("the run stopped before it could finish: %s", exc)
+        LOG.error("%s", traceback.format_exc())
+        code = 1
+        # The inner handlers only cover the loop. A preflight failure (a bad
+        # base, a missing dataset) lands here, and the status file must say why
+        # instead of leaving the last "starting" line as the reason.
+        try:
+            reason = f"{type(exc).__name__}: {exc}"
+            set_status(config_path.parent, "failed", reason, error=reason)
+        except Exception:  # noqa: BLE001 - the result file still gets the log tail
+            LOG.debug("could not record the failure in status.json", exc_info=True)
+    finally:
+        try:
+            path = result.write(code)
+            LOG.info("result file: %s", path)
+        except Exception:  # noqa: BLE001 - never hide the run behind a failed write
+            LOG.error("could not write result.json", exc_info=True)
+    return int(code)
+
+
+def _run(config_path: Path, result: RunResult) -> int:
+    patch_quantizer_parallel_plan()
     config = json.loads(config_path.read_text(encoding="utf-8"))
     run_dir = config_path.parent
     run_id = config.get("run_id") or run_dir.name
     setup_logging(run_dir)
     LOG.info("imports done %.1f s after this process started", seconds_since_start())
+    result.note(
+        run_id=run_id,
+        model_path=str(config.get("model_path")),
+        seq_len=config.get("seq_len"),
+        batch_size=config.get("batch_size"),
+        grad_accum=config.get("grad_accum", 1),
+    )
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
     set_status(run_dir, "starting", "reading configuration", run_id=run_id)
@@ -607,6 +655,59 @@ def main() -> int:
     if not (model_path / "config.json").is_file():
         raise FileNotFoundError(f"model folder is missing config.json: {model_path}")
     # The export runs its own Python (trust_remote_code), so verify it first.
+    # The geometry comes from this folder, never from a count in this file.
+    profile = read_profile(model_path)
+    LOG.info(
+        "base %s | %s layers (%s) | hidden %s | %s heads, %s KV heads of %s | context %s | window %s",
+        profile.model_type,
+        profile.num_hidden_layers,
+        ", ".join(f"{count} {name}" for name, count in profile.counts_by_type().items()),
+        profile.hidden_size,
+        profile.num_attention_heads,
+        profile.num_key_value_heads,
+        profile.head_dim,
+        profile.max_position_embeddings,
+        profile.sliding_window,
+    )
+    seq_len = int(config.get("seq_len") or 0)
+    if seq_len and profile.max_position_embeddings and seq_len > profile.max_position_embeddings:
+        LOG.warning(
+            "seq_len %s is longer than the context this base was trained at (%s)",
+            seq_len,
+            profile.max_position_embeddings,
+        )
+    result.note(layer_types=list(profile.layer_types), layer_counts=profile.counts_by_type())
+    # Expert adapters belong to a stock Mixture-of-Experts base whose experts
+    # are 3-D tensors. LFM3 has no expert block, so every expert key here is
+    # dead. One flag guards them, it is off by default, and this base refuses it
+    # so a stray config cannot half-enable a path the model cannot run.
+    legacy_moe = bool(config.get("legacy_moe_adapters"))
+    expert_keys = ("expert_lora_r", "expert_lora_int8", "expert_host_quantise")
+    expert_wanted = any(config.get(key) not in (None, False, "") for key in expert_keys)
+    if expert_wanted and not legacy_moe:
+        raise RuntimeError(
+            "expert adapters are off: set legacy_moe_adapters true only for a stock MoE base. "
+            "LFM3 has no expert block, so no run here can use " + ", ".join(expert_keys) + "."
+        )
+    if legacy_moe and profile.model_type == "lfm3":
+        raise RuntimeError(
+            "legacy_moe_adapters is not allowed for this base (model_type lfm3): "
+            "LFM3 has conv and attention layers and no expert block. Leave the flag false."
+        )
+    if legacy_moe:
+        LOG.warning("legacy_moe_adapters is on: the expert adapters are for a stock MoE base")
+    # Hash the frozen base before anything loads it. The same hash is taken
+    # after the last checkpoint and a difference stops the run.
+    base_hash_before = hash_folder(model_path)
+    result.note(
+        base_hash=combined(base_hash_before),
+        base_hash_files={name: item["sha256"] for name, item in base_hash_before.items()},
+    )
+    LOG.info(
+        "base hash before the run: %s (%s weight files)",
+        combined(base_hash_before),
+        len(base_hash_before),
+    )
     verify_note = require_verified_export(
         model_path,
         allow_unverified=os.environ.get("TRAINWEBSITE_ALLOW_UNVERIFIED") == "1",
@@ -801,7 +902,36 @@ def main() -> int:
             torch.cuda.memory_allocated() / 1e9,
             torch.cuda.memory_reserved() / 1e9,
         )
+    # Every layer type the config names must carry an adapter, or the run
+    # would train a partial adapter without saying so.
+    coverage = adapter_coverage(model, profile)
+    LOG.info(
+        "adapter covers %s | %s modules | no adapter on: %s",
+        ", ".join(f"{count} {name}" for name, count in coverage["by_type"].items()),
+        coverage["modules"],
+        ", ".join(
+            f"{count} {name}" for name, count in sorted(coverage["unwrapped_leaves"].items())
+        )
+        or "nothing",
+    )
+    result.note(
+        adapter_modules=coverage["modules"],
+        adapter_by_type=coverage["by_type"],
+        adapter_missing_types=coverage["missing_types"],
+    )
     params = trainable_parameters(model)
+    # The base must be frozen, and that is a fact to check, not to assume: every
+    # trainable tensor has to be an adapter tensor.
+    leaked = [
+        name
+        for name, parameter in model.named_parameters()
+        if parameter.requires_grad and "lora_" not in name
+    ]
+    if leaked:
+        raise RuntimeError(
+            f"{len(leaked)} trainable tensor(s) are not adapter weights, so the base is not frozen: "
+            + ", ".join(leaked[:3])
+        )
     LOG.info(
         "LoRA: %s modules, %.2fM trainable params (r=%s alpha=%s scaling=%.2f)",
         lora_info["modules"],
@@ -827,9 +957,19 @@ def main() -> int:
         f"preparing the first step ({seconds_since_start():.0f} s since launch)",
         run_id=run_id,
     )
+    groups, lr_table = per_type_groups(model, profile, config)
+    grouped = sum(len(group["params"]) for group in groups)
+    if grouped != len(params):
+        raise RuntimeError(
+            f"the learning-rate groups hold {grouped} of {len(params)} trainable tensors"
+        )
+    result.note(learning_rates=lr_table)
+    LOG.info(
+        "learning rates: %s",
+        ", ".join(f"{name} {rate:g}" for name, rate in lr_table.items()),
+    )
     optimizer = torch.optim.AdamW(
-        params,
-        lr=float(config.get("lr") or 2e-4),
+        groups,
         betas=(0.9, 0.95),
         weight_decay=float(config.get("weight_decay") or 0.01),
     )
@@ -844,6 +984,7 @@ def main() -> int:
             "Set max_steps for an exact run length.",
             total_steps,
         )
+    result.note(total_steps=total_steps)
     dataset_train_tokens = int(config.get("dataset_train_tokens") or 0)
     if dataset_train_tokens > 0:
         planned_tokens = (
@@ -878,13 +1019,18 @@ def main() -> int:
             checkpoint = (run_dir / checkpoint).resolve()
         checkpoint = checkpoint.resolve()
         checkpoints_root = (run_dir / "checkpoints").resolve()
-        if not checkpoint.is_relative_to(checkpoints_root):
-            raise FileNotFoundError(
-                f"resume checkpoint must be inside {checkpoints_root}, got {checkpoint}"
-            )
         if not (checkpoint / "adapter.json").is_file():
             raise FileNotFoundError(f"resume checkpoint has no adapter: {checkpoint}")
+        if not checkpoint.is_relative_to(checkpoints_root):
+            # Continuing from another run's checkpoint is allowed and recorded:
+            # load_adapter_into refuses a shape that does not fit this model, so
+            # a foreign adapter cannot load silently. The log says where it came from.
+            LOG.warning(
+                "resuming from a checkpoint outside this run: %s (the shapes are checked on load)",
+                checkpoint,
+            )
         meta = load_adapter_into(model, checkpoint)
+        result.note(resumed_from=str(checkpoint))
         start_step = int(meta.get("step") or 0)
         optimizer_path = checkpoint / "optimizer.pt"
         if optimizer_path.is_file():
@@ -1251,6 +1397,43 @@ def main() -> int:
         final = save_checkpoint(
             model, optimizer, total_steps, run_dir, config, now() - started, best_eval, best_step
         )
+        # Record where the adapter is before the last check: a run that fails
+        # that check still tells a reader what it wrote to disk.
+        result.note(adapter_path=str(final))
+        # The base was frozen for the whole run. Prove it, not just claim it.
+        base_hash_after = hash_folder(model_path)
+        check_unchanged(base_hash_before, base_hash_after)
+        LOG.info("base hash after the run: %s (unchanged)", combined(base_hash_after))
+        if bool(config.get("answer_check")):
+            # The only generation the trainer does. kvgen refuses the cache by
+            # default, so this path cannot hit the base's repeat loop.
+            prompts = config.get("answer_prompts") or [
+                "The capital of France is",
+                "Write a Python function that adds two numbers.\n\n",
+            ]
+            answers: list[dict[str, Any]] = []
+            model.eval()
+            for prompt in prompts:
+                answer = kvgen.generate_text(model, tokenizer, prompt, max_new_tokens=48)
+                answers.append(
+                    {
+                        "prompt": prompt,
+                        "text": answer["text"],
+                        "new_tokens": answer["new_tokens"],
+                        "eos": answer["eos"],
+                        "collapse": answer["collapse"],
+                    }
+                )
+            model.train()
+            result.note(answers=answers)
+            for answer in answers:
+                LOG.info(
+                    "answer check: %s tokens, end of text %s, loop %s | %s",
+                    answer["new_tokens"],
+                    answer["eos"],
+                    answer["collapse"],
+                    answer["text"][:120].replace("\n", " "),
+                )
         append_metric(
             run_dir,
             {

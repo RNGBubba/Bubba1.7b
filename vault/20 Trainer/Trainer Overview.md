@@ -25,10 +25,15 @@ The trainer is a folder of small modules: one loads, one wraps, one trains, one 
 | `expert_kernel.py` | Counts routed experts per step for the stock MoE path. |
 | `merge_stream.py` | Streams a merge without holding two full copies in RAM. |
 | `pretokenize.py` | Writes a token cache before a run. |
+| `model_profile.py` | Reads the geometry from the model folder, refuses an old base, checks that every layer type has an adapter, builds the per-type rate groups. |
+| `baseguard.py` | Hashes the base weights before and after a run, and fails when one changed. |
+| `runresult.py` | Writes `result.json` once, on every way out of a run. |
+| `kvgen.py` | The only generation helper: cache off by default, and a guard that catches an answer that collapses to one token. |
+| `rollback.py` | Restores a previous adapter and proves the base did not move. |
 
 ## How a run starts
 
-The site writes `TrainWebsite/runs/<run_id>/config.json` and starts `python train.py --config <path>`. The trainer reads the config, sets the RAM cap, refuses if another trainer is live on the card, loads the model in 4-bit, wraps the linear layers, and writes every step to `metrics.jsonl`.
+The site writes `TrainWebsite/runs/<run_id>/config.json` and starts `train.py --config <path>` under the interpreter named by `trainer_python` in `configs/paths.json` (here `E:/BubbaAI/.venv/Scripts/python.exe`; the site's own environment has no torch). The trainer reads the config, sets the RAM cap, refuses if another trainer is live on the card, reads the model's own geometry, hashes the base, loads the model in 4-bit, wraps every linear layer, checks that every layer type got an adapter, and writes every step to `metrics.jsonl`. When the process ends, `result.json` says what happened.
 
 A run started by hand is the same command. That is the contract: the site adds no training behaviour of its own.
 
@@ -37,7 +42,8 @@ A run started by hand is the same command. That is the contract: the site adds n
 - It does not download weights. The model folder must exist and pass the hash check.
 - It does not choose a dataset or pack it. The site does that before the run.
 - It does not push anything. Export is local.
-- It does not train a convolution layer today.
+- It does not train the depthwise `nn.Conv1d` kernel. Every conv layer's projections and feed-forward blocks are trained; that one kernel is 0.011% of the model and has no linear form to wrap.
+- It does not generate during training. When it does generate (the answer check), the cache is off: see [[The Adapter Path]].
 
 ## Design rules
 

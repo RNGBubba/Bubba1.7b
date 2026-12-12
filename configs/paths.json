@@ -1,5 +1,5 @@
 {
-  "note": "The one file that says where the big folders live. A relative path is read from the project folder. model_roots are searched in order; a new model folder is made in the first root. Nothing here is written to C:.",
+  "note": "The one file that says where the big folders live. A relative path is read from the project folder. model_roots are searched in order; a new model folder is made in the first root. trainer_python is the interpreter that has torch; the site's own environment holds only the web app. Nothing here is written to C:.",
   "model_roots": [
     "E:/BubbaAIv2/TrainWebsite/exports",
     "E:/BubbaAIv2/exports"
@@ -10,5 +10,6 @@
   "converter_path": "F:/bubba-cache/py-gguf",
   "token_cache_root": "F:/bubba-cache/tokenized",
   "backup_root": "E:/BubbaAIv2-backups",
-  "evalscope_root": "F:/tools/evalscope"
+  "evalscope_root": "F:/tools/evalscope",
+  "trainer_python": "E:/BubbaAI/.venv/Scripts/python.exe"
 }

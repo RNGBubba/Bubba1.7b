@@ -29,7 +29,10 @@ Every key in a run config, with its default and its effect; the schema is `RunCo
 | `grad_accum` | 1 | Micro-batches per optimiser step. Range 1 to 512. |
 | `max_steps` | 100 | Step budget. 0 means use `epochs`. |
 | `epochs` | 1.0 | Passes over the data. Used when `max_steps` is 0. |
-| `lr` | 2e-4 | Learning rate. |
+| `lr` | 2e-4 | Learning rate, and the fallback for the three rates below. |
+| `lr_conv` | `lr` | Rate for the conv blocks. |
+| `lr_attention` | `lr` | Rate for the full and sliding attention blocks. |
+| `lr_ffn` | `lr` | Rate for every feed-forward block. |
 | `weight_decay` | 0.01 | Decoupled weight decay. |
 | `warmup_steps` | 5 | Linear warmup steps. |
 | `lr_scheduler` | `linear` | `linear`, `cosine` or `constant`. |
@@ -56,15 +59,20 @@ Every key in a run config, with its default and its effect; the schema is `RunCo
 | `gradient_checkpointing` | true | Trade compute for memory. |
 | `ram_percent` | 60 | Real process RAM cap, 0 to 60. 0 means no cap. |
 | `train_mode` | `fast` | `full`, `fast` or `core`. On a stock model with no bus, every value is the same. |
-| `expert_kernel` | true | One grouped multiply over experts instead of a Python loop. |
-| `resume_from` | none | Path to a checkpoint folder to continue from. |
+| `expert_kernel` | true | One grouped multiply over experts instead of a Python loop. It does nothing when the base has no experts. |
+| `legacy_moe_adapters` | false | The one flag for the expert keys. Off by default; refused when the base is LFM3. See `expert_lora_r`, `expert_lora_int8`, `expert_host_quantise`. |
+| `resume_from` | none | Path to a checkpoint folder to continue from. May point at another run's checkpoint; the log says so and the shapes are checked on load. |
+| `answer_check` | false | After the final checkpoint, generate two short answers with the adapter, cache off, and record them in `result.json`. |
+| `answer_prompts` | two prompts | The prompts the answer check uses. |
+
+The three block rates are separate optimiser groups. A config that sets none of them behaves as before; a config that sets them has them recorded in `result.json` under `learning_rates`, so a run can be repeated. A rate of zero is refused.
 
 ## Written by the site, not by you
 
-`model_path`, `dataset_path`, `run_id`, `snapshot_id`, `base_tokens`, `base_step`, `disabled_sidecars`. They record what the run actually used, so a later reader can rebuild it.
+`model_path`, `dataset_path`, `run_id`, `snapshot_id`, `base_tokens`, `base_step`, `disabled_sidecars`. They record what the run actually used, so a later reader can rebuild it. The rebuilt site writes `model_path` (absolute), `dataset_path` and `seq_len` (from the page's `context`) beside its own job keys, all in `runs/<run_id>/config.json`.
 
 ## Rules the schema enforces
 
 - `max_steps = 0` and `epochs <= 0` is rejected: a run needs a stop condition.
-- `seq_len` above 8192 is rejected. The old base trained at 4096; the new base's long-context mode is a separate decision.
+- `seq_len` above 32768 is rejected, matching the page's maximum. The default is 8192: measured 2026-12-12, 8192 fits the 12 GB card and 32768 spills into system memory. The page warns above 8192 and does not block the choice.
 - `ram_percent` above 60 is rejected, so one run cannot take the whole machine.

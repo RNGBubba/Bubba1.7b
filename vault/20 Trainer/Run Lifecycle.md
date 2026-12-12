@@ -29,6 +29,7 @@ TrainWebsite/runs/<run_id>/
   config.json        the RunConfig the run started with
   status.json        state, message, pid, updated_at, launch stages
   metrics.jsonl      one JSON object per line
+  result.json        the one file the site reads when the process ends
   train.log          trainer stdout and stderr
   checkpoints/step_000100/{adapter.safetensors,optimizer.pt,state.json}
   STOP               present while a stop is pending
@@ -39,6 +40,12 @@ TrainWebsite/runs/<run_id>/
 The site copies the model folder into `<snapshots_root>/<folder>-<timestamp>/` and writes `snapshot.json` there. It checks free space first. If the copy fails, the run is `failed` with the reason and no trainer starts. The run config then carries `snapshot_id`, `base_tokens` and `base_step`.
 
 Measured on the old build: that copy was 13.8 GB of weights, and the run page showed the copy bytes while it ran. The new base is about 3.4 GB in bf16, an estimate, not measured here.
+
+## The result file
+
+`result.json` is written once, at the end of every run, by `runresult.py`. It carries a `schema` of `bubba.trainer.result/1`, the `status` (`completed`, `failed` or `stopped`), `steps_done`, `total_steps`, `loss_first`, `loss_last`, `tokens_per_second` (steps 2 to N, so the first step's data wait is not counted), `peak_vram_gib`, `adapter_path`, `base_hash`, `learning_rates`, the layer types and adapter counts, `started_at`, `ended_at`, and `error` plus a `log_tail` when the run failed.
+
+A run that never reached the loop still leaves the file: the preflight checks (base geometry, base hash, dataset folder) fail before the loop starts, and the top of `main` records that failure before it returns. A process killed outright cannot write it; the site reads a missing `result.json` as a crash, not as a clean finish.
 
 ## After a completed run
 

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>BubbaAI - local workspace</title>
+  <link rel="stylesheet" href="/site/site.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="/" data-nav="start" aria-label="BubbaAI start">
+        <span class="brand-mark">B</span>
+        <span><strong>BubbaAI</strong><small>local workspace</small></span>
+      </a>
+      <nav class="nav" aria-label="Pages">
+        <a href="/" data-nav="start"><span class="num">01</span> Start</a>
+        <a href="/train" data-nav="train"><span class="num">02</span> Train</a>
+        <a href="/serve" data-nav="serve"><span class="num">03</span> Serve</a>
+        <a href="/chat" data-nav="chat"><span class="num">04</span> Chat</a>
+        <a href="/code" data-nav="code"><span class="num">05</span> Code</a>
+        <a href="/memory" data-nav="memory"><span class="num">06</span> Memory</a>
+        <a href="/eval" data-nav="eval"><span class="num">07</span> Eval</a>
+        <a href="/settings" data-nav="settings"><span class="num">08</span> Settings</a>
+      </nav>
+      <div class="side-foot">
+        <p><span id="side-dot" class="dot"></span> <span id="side-state">checking local server</span></p>
+        <p>Loopback only. No login. Everything stays on this PC.</p>
+        <button class="btn ghost small" id="theme-btn" type="button">Light theme</button>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <div><h1 id="page-title">Start</h1><p id="page-subtitle">The local console for the model on this PC.</p></div>
+        <div class="top-actions"><span class="pill" id="health-pill"><span class="dot"></span> checking</span></div>
+      </header>
+      <main class="content" id="app">
+        <div class="loading"><span class="spinner"></span> Opening the local workspace...</div>
+      </main>
+    </div>
+  </div>
+  <div class="toast-wrap" id="toasts" aria-live="polite"></div>
+  <script src="/site/site.js" defer></script>
+  <script src="/site/pages.js" defer></script>
+</body>
+</html>

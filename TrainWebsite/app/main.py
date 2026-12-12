@@ -51,6 +51,8 @@ from . import (
     serving,
     snapshots,
 )
+from .site_api import router as site_router
+from .site_store import SiteError
 from .schemas import (
     ChatNew,
     ChatSave,
@@ -106,6 +108,11 @@ async def lifespan(_: FastAPI):
     jobs.internals.cleanup_stale()
     datasets.cleanup_stale_jobs()
     datasets.ensure_worker()
+    # The rebuilt site's jobs recover separately from the old run store.  A
+    # live child is adopted; a dead one is reported failed or stopped.
+    from . import site_jobs
+
+    site_jobs.recover()
     # One inference server at most: a console that starts kills the child its
     # predecessor left behind, and a console that stops takes the child with it.
     serving.manager.cleanup_stale()
@@ -116,6 +123,38 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="TrainWebsite", version=config.VERSION, lifespan=lifespan)
+
+# The fresh page surface is registered before the old page routes, so a page
+# name that exists in both places resolves to the rebuilt page.  The old files
+# stay on disk for the carried-over tests but are no longer the site's pages.
+SITE_WEB = config.WEB / "site"
+
+
+@app.get("/", response_class=FileResponse)
+def site_start() -> FileResponse:
+    return FileResponse(SITE_WEB / "index.html")
+
+
+for _page in ("train", "serve", "chat", "code", "memory", "eval", "settings"):
+
+    def _site_page(_path: str = _page) -> FileResponse:
+        return FileResponse(SITE_WEB / "index.html")
+
+    app.add_api_route(f"/{_page}", _site_page, methods=["GET"], response_class=FileResponse)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def site_favicon() -> Response:
+    return Response(status_code=204)
+
+
+# Flatten the router: FastAPI 0.165 keeps an ``_IncludedRouter`` wrapper that
+# has no ``path`` attribute, and the carried tests read ``app.routes`` path by
+# path.  Adding the APIRoute objects directly keeps that public shape.
+for _route in site_router.routes:
+    app.router.routes.append(_route)
+if SITE_WEB.is_dir():
+    app.mount("/site", StaticFiles(directory=str(SITE_WEB), html=True), name="site")
 
 
 def _error_body(message: str, kind: str, code: str) -> dict[str, Any]:
@@ -136,11 +175,39 @@ async def _http_error(_: Request, exc: HTTPException) -> JSONResponse:
 
 
 @app.exception_handler(RequestValidationError)
-async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    # The rebuilt API keeps its one shape and its 400 mapping even when FastAPI
+    # rejects a query value before the route runs.  Old routes keep their old
+    # 422 envelope for the carried tests.
+    if request.url.path.startswith("/api/v2"):
+        from .site_store import SiteError, request_id
+
+        errors = exc.errors()
+        first = errors[0] if errors else {}
+        location = first.get("loc") or ()
+        field = str(location[-1]) if location else None
+        error = SiteError(
+            400,
+            "validation_error",
+            "A value in this request is not valid.",
+            action="Use a whole number inside the shown range.",
+            field=field,
+            details={"errors": errors[:3]},
+        )
+        return JSONResponse(status_code=400, content=error.payload(request_id()))
     return JSONResponse(
         status_code=422,
         content=_error_body("request body is invalid", "invalid_request_error", "validation_error"),
     )
+
+
+@app.exception_handler(SiteError)
+async def _site_error(_: Request, exc: SiteError) -> JSONResponse:
+    """The rebuilt site's one error shape."""
+
+    from .site_store import request_id
+
+    return JSONResponse(status_code=exc.status, content=exc.payload(request_id()))
 
 
 # --------------------------------------------------------------------- system

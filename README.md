@@ -19,13 +19,41 @@ pip install pytest
 
 Open `http://127.0.0.1:8765`. The server binds loopback only.
 
+The web app runs in its own environment. The trainer, the doctor and the internals view need torch, so the site starts those jobs under the interpreter named by `trainer_python` in `configs/paths.json`. On this machine that is `E:/BubbaAI/.venv/Scripts/python.exe`, which already has torch; it is not installed twice. A missing value falls back to the site's own Python, and the log says why a run will then stop at `import torch`.
+
 Run the tests:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Measured 2026-12-12: 1002 passed, 12 skipped, 0 failed. The skips need a model export, a live memory store, any model folder, or a local Plotly copy.
+Measured 2026-12-12, after the trainer close: the full carried suite was **1,104 passed, 2 failed, 20 skipped** in 407 s. The two failures are in the serving owner's in-flight llama.cpp files: `tests/test_serving_llamacpp.py::test_one_real_answer_and_a_second_start_is_refused` (the server does not start) and `tests/test_serving_truth.py::test_the_guard_is_the_trainers_single_rule` (the same session then holds two `kvgen` module objects). The earlier graph and path-guard failures pass after the S1 fixes. The trainer's own suite is **32 passed**. The rebuilt site suite is **44 passed, 7 skipped**.
+
+The memory evaluation has its own tests. The S0 and fusion tests run on `E:` in under a second:
+
+```bat
+.\.venv\Scripts\python.exe -m pytest tests\test_memory_eval.py tests\test_memory_fusion.py --basetemp=E:\BubbaAIv2\.cache\pytest-tmp -q
+```
+
+**18 passed, 0 failed** on 2026-12-12 (14 S0, 4 fusion). The S1 embedder tests need the S1 environment and the cached model:
+
+```bat
+E:\BubbaAIv2-s1-venv\Scripts\python.exe -m pytest tests\test_memory_s1.py --basetemp=E:\BubbaAIv2\.cache\pytest-s1 -q
+```
+
+**4 passed, 0 failed** on 2026-12-12; the 173-record index test takes most of the 39 s. The memory suite without `test_memory_s1.py` and `test_memory_rows.py` was **79 passed**; the 4 S1 tests are separate. The graph suite was **14 passed** after the plan assertion changed. The site path guard was **2 passed** after the S1 script removed the fixed drive literal. The full suite above was not rerun in the S0 or S1 pass. `test_memory_rows.py` needs `pyarrow`, which the S0 environment does not have.
+
+## The rebuilt site (2026-12-12)
+
+`/` and the seven named pages are the rebuilt surface, not the old skeleton. They are Start, Train, Serve, Chat, Code, Memory, Eval and Settings. The pages call `/api/v2`; the old `/api` stays for the carried tests. The new pages are served before the old static mount, so a page name that exists in both places resolves to the new page.
+
+- [Start](vault/50%20Website/Pages/Start.md), [Train](vault/50%20Website/Pages/Train.md), [Serve](vault/50%20Website/Pages/Serve.md), [Chat](vault/50%20Website/Pages/Chat.md), [Code](vault/50%20Website/Pages/Code.md), [Memory](vault/50%20Website/Pages/Memory.md), [Eval](vault/50%20Website/Pages/Eval.md), [Settings](vault/50%20Website/Pages/Settings.md).
+
+The measured rebuild result is [here](vault/50%20Website/Site%20Rebuild%20Results%202026-12-12.md): 40 passed, 7 skipped in the rebuilt suite; 16 features built, 19 partial, 14 open and 2 dropped in the honest [51-row parity table](vault/50%20Website/Parity%202026-12-12.md). It is not a finished parity pass.
+
+The merge policy is `finished_only`: only a clean finish may merge. A stopped or failed checkpoint is never merged automatically. The site is loopback only, with no login and no users. The model registry scans only the new home's configured roots; there is no alias map to the old folder. The memory page reports the expected store path and invents no rows.
+
+The LFM3 folder in the new home is a junction to `F:/bubba-cache/lfm3` (no 3.4 GB copy), so the registry lists it as ready and a run can start from the Train page. Export/merge, the eval runner, the EvalScope dashboard, the doctor, J-Space capture, Graph RAG, the code agent and memory snapshots return a plain `not_built` line in this pass. D05, D08, D10, D12, D17, D18, D24, D29 and D34 are not fully closed. All of this is listed in the results note, not hidden.
 
 Serve a model folder:
 
@@ -33,7 +61,7 @@ Serve a model folder:
 .\.venv\Scripts\python.exe -m bubba.serving --model <folder> --host 127.0.0.1 --port 8000
 ```
 
-This command is real. No LFM3 folder exists on this machine yet, so it fails until one does.
+This command is real. The LFM3 weights are at `F:/bubba-cache/lfm3`; the site reaches them through the junction above.
 
 The server never uses the base's own key/value cache: with it on, the base repeats one token (` Paris#######################`). What happens, what the safe path is, and what to check when the base changes: [the base cache defect](vault/20%20Trainer/The%20Base%20Cache%20Defect.md).
 
@@ -41,7 +69,17 @@ Commands, ports and failure fixes: [how to run it](vault/00%20Start%20Here/How%2
 
 ## Train your own
 
-Not built for LFM3 yet. Today the trainer reads an export folder and a dataset of parquet shards, and trains a LoRA adapter on a frozen 4-bit base.
+Measured on LFM3-1.7B. The trainer reads a model folder and a dataset of parquet shards, and trains a LoRA adapter on a frozen 4-bit base. A 400-step gate run on this card peaked at 3.854 GiB and ran at 939 training tokens a second. The details, the limits and the one defect in the base's cache: [the adapter path](vault/20%20Trainer/The%20Adapter%20Path.md).
+
+Longer sequences, measured 2026-12-12 on one 45,532-token document at batch 1:
+
+| Sequence length | Peak card memory | Training speed | Note |
+|---:|---:|---:|---|
+| 2,048 | 3,983 MiB | 1,027 tokens/s | 3 steps |
+| 8,192 | 8,475 MiB | 954 tokens/s | 3 steps |
+| 32,768 | 12,012 MiB used, 19.0 GB reserved | 86 tokens/s | one step, 380.8 s |
+
+The card holds 12,288 MiB (12.0 GiB). 32,768 does **not** fit: PyTorch reserved 19.0 GB, so the step spilled into system memory and ran about 11 times slower than 8,192. Use 8,192 or less. The Train page warns above 8,192 and does not block the choice up to 32,768.
 
 ```powershell
 .\.venv\Scripts\python.exe TrainWebsite\trainer\train.py --config <run>\config.json
@@ -49,7 +87,7 @@ Not built for LFM3 yet. Today the trainer reads an export folder and a dataset o
 
 The supported path is the site's New Run page, which writes that config for you: model, dataset, sequence length, batch, accumulation, steps, learning rate and adapter rank. The dataset format is parquet shards with `text` or `messages` columns, built by the site or by `scripts/build_mix_v2.py`.
 
-Time: no LFM3 estimate exists. The old base measured 211.9 training tokens a second, and a 1.2B-token mix would take about 65 days at that speed. That number is from the old build and is not a promise for this one.
+Time: at 939 tokens a second, a 1.2B-token pass takes about 14.8 days of pure training time, before loading and data waits. The old build measured 211.9 tokens a second; that number is not this base.
 
 The loop, the keys and the limits: [trainer overview](vault/20%20Trainer/Trainer%20Overview.md) (load, wrap, step, save).
 
@@ -61,7 +99,9 @@ When you ask a question, it cleans the question, searches by keyword, by meaning
 
 It never deletes a fact. A correction closes the old fact with a date and shows both. A fact with no source is not a fact. The model may propose a fact; it may never write one as true. Decay lowers a ranking; it does not delete.
 
-The store is empty today, and the meaning search still uses a hash embedder. Say "planned" when you mean the real embedder.
+The store in this folder does not exist yet, so it holds no vectors. The live store's embedder is still the hash. The real BGE model is installed for the S1 evaluation on the old store; it is not yet the store's default. Say "planned" when you mean the real embedder in the live path.
+
+S0 measured the old store on 2026-12-12: recall@5 **12.06%**, recall@20 **31.21%** on the 141 retrieval questions (150 labelled, 9 state checks). Lexical search alone finds **99.29%** at 20; the sum-RRF fusion was throwing those hits away. S1 fixed the fusion: **97.16%** recall@5 and **99.29%** recall@20 with the old hash vector, and **0.8365** MRR with the real BGE. The BGE adds ranking quality, not recall on this set. A symmetric vector-only protection was trialled and cost 5 points; keyword-first is accepted (99.29% against 94.33% and 90.78%) and the symmetric rule is not built. [S0 baseline](vault/30%20Memory/S0%20Baseline%202026-12-12.md) has the baseline; [S1](vault/30%20Memory/S1%20Fusion%20and%20Embedder%202026-12-12.md) has the cause, the three columns, the trial and the cost.
 
 Tiers, retrieval and the rules: [memory tiers](vault/30%20Memory/Memory%20Tiers.md) (working, episodic, semantic, procedural) and [retrieval](vault/30%20Memory/Retrieval.md) (the six-step loop).
 
@@ -70,7 +110,7 @@ Tiers, retrieval and the rules: [memory tiers](vault/30%20Memory/Memory%20Tiers.
 - [What this is](vault/00%20Start%20Here/What%20This%20Is.md) (the parts and their state).
 - [Architecture](vault/10%20Architecture/10%20Architecture.md) (base, adapter, wrapper, serving).
 - [Trainer](vault/20%20Trainer/20%20Trainer.md) (loop, lifecycle, every key).
-- [Memory](vault/30%20Memory/30%20Memory.md) (tiers, facts, the graph).
+- [Memory](vault/30%20Memory/30%20Memory.md) (tiers, facts, the graph). The measured baseline is [S0](vault/30%20Memory/S0%20Baseline%202026-12-12.md); the fusion fix and the embedder are [S1](vault/30%20Memory/S1%20Fusion%20and%20Embedder%202026-12-12.md).
 - [Data](vault/40%20Data/40%20Data.md) (the mix, areas, licences).
 - [Website](vault/50%20Website/50%20Website.md) (pages, API, running the site).
 - [Testing](vault/60%20Testing/60%20Testing.md) (suites, gates, the real run).
@@ -89,12 +129,13 @@ The base's licence allows use and publication with a 10 million US dollar revenu
 
 ## What is missing
 
-- LFM3 is not downloaded, not trained and not served on this machine.
-- The adapter does not reach the 13 convolution layers. Two thirds of the model would stay frozen.
-- The site is the old skeleton. The rebuild has not started.
-- The memory store is empty and the real embedder is not installed.
+- LFM3 is downloaded at `F:/bubba-cache/lfm3` and linked into the new home. It is not trained, merged or served from the new home yet.
+- The adapter reaches all 153 linear modules, including the 65 in the 13 convolution layers. `conv.conv`, the depthwise kernel, has no adapter: 0.011% of the model stays frozen.
+- The rebuilt pages are live and a 2-step run through the Train page finished on 2026-12-12. No merged model exists yet, so Chat has no adapter to load. The site's own `.venv` still has no torch: jobs that need it start under `trainer_python`.
+- The HF download, export/merge, eval runner and memory capture workers are open; their pages say so.
+- The memory store in this folder is missing, not empty: `E:\BubbaAIv2\store\memory.sqlite3` does not exist. The Memory page says `missing` and shows no rows. S0 and S1 are measured against the old store; the fusion is fixed, but the real embedder is only in the S1 evaluation path, not the live store. One failure remains: a semantic record in the 49 without an active vector. The 3 multi-hop strict misses need the graph. Keyword-first is accepted; the symmetric trial cost 5 points and is not built.
 - The GitHub repo and the licence need mrbubba's yes.
-- The old site contract (`TrainWebsite/CONTRACT.md`) still describes the old exports. It is the site's internal contract, not a description of this base.
+- The old part of `TrainWebsite/CONTRACT.md` describes the old exports. A generated `/api/v2` route list is appended so the carried route test covers the rebuilt surface too.
 
 ## The five rules
 

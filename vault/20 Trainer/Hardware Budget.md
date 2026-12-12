@@ -10,7 +10,7 @@ The card is one RTX 3060 with 12 GB, and every training choice is a trade inside
 
 ## The measured card
 
-- Total video memory: 12.88 GB, measured by `torch.cuda.get_device_properties(0).total_memory` in the old build's estimate tests.
+- Total video memory: 12,288 MiB, which is 12.0 GiB (12.88 decimal GB). `nvidia-smi` reports 12,288 MiB; the old build measured 12.88 GB with `torch.cuda.get_device_properties(0).total_memory`.
 - One trainer at a time. A second trainer exits with code 2 and names the live run and its step.
 - RAM cap: the run's `ram_percent` is applied as a real process limit before the model loads.
 
@@ -34,7 +34,31 @@ The card is one RTX 3060 with 12 GB, and every training choice is a trade inside
 | Bad numbers (NaN, inf) | none | Gate |
 | A real answer after the run | yes | Gate |
 
-These are targets from the plan, not measurements. Nothing has trained LFM3 yet.
+Measured on 2026-12-12, on the copy at `F:/bubba-cache/scratch/lfm3-gate`:
+
+| Gate | Target | Measured | Result |
+|---|---:|---:|---|
+| Peak video memory | 9 GB or less | 3.854 GiB | pass |
+| Training speed | 400 tokens/s or more | 939.0 tokens/s | pass |
+| Loss fall over 400 steps | 0.15 or more | 3.213 (3.97135 to 0.75861) | pass |
+| Bad numbers | none | 0, 0 skipped steps | pass |
+| A real answer after the run | yes | two answers, both at end of text | pass |
+
+The 400 steps used batch 1, `seq_len` 2,048, r=16, and the full adapter path: 153 modules, 16.47M trainable weights, 365,226 tokens.
+
+## What a longer sequence costs
+
+Batch 1, measured on a 45,532-token document so every step was that long:
+
+| Sequence length | Peak card memory | Training speed |
+|---:|---:|---:|
+| 2,048 | 3.890 GiB | 1,027 tokens/s |
+| 8,192 | 8.276 GiB | 954 tokens/s |
+| 32,768 | 12,012 MiB used, 19.0 GB reserved | 86 tokens/s (380.8 s for one step) |
+
+The card holds 12.0 GiB. 32,768 does **not** fit: the step used 12,012 MiB and reserved 19.0 GB, so it spilled into host memory, which is why one step took 380.8 s at 86 tokens/s and about 60 W. Do not plan a run at that length on this card. 8,192 costs 4.4 GiB more than 2,048 and keeps its speed; that is the useful upper bound for a real run today.
+
+With `packing: false`, a `seq_len` above the longest row changes nothing: measured at 4,467 tokens over 3 steps for 2,048 and 32,768 alike.
 
 ## What the old build measured
 
