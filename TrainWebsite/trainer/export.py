@@ -238,7 +238,6 @@ def load_adapter(checkpoint: Path) -> tuple[dict[str, Any], dict[str, dict[str, 
     if rank <= 0:
         raise ExportError("adapter.json is missing a positive r")
     scaling = float(meta.get("scaling") or (alpha / rank if alpha else 1.0))
-    rank = int(meta.get("r") or 0)
 
     for name, pair in modules.items():
         if "A" not in pair or "B" not in pair:

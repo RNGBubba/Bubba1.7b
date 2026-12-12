@@ -625,6 +625,35 @@ def test_d36h_a_changed_base_is_refused_by_the_trust_record(client, monkeypatch,
         weights.write_bytes(original)
 
 
+def test_d36j_a_record_with_a_wrong_hash_refuses_after_a_good_check(
+    client, monkeypatch, tmp_path
+):
+    """The digest may be cached; the comparison may not. A later wrong hash refuses."""
+
+    monkeypatch.setattr(config, "DATA", tmp_path)
+    model = next(item for item in site_models.scan() if item["id"] == "m1")
+    weights = Path(model["path"]) / "model.safetensors"
+    good = hashlib.sha256(weights.read_bytes()).hexdigest()
+    assert config.verify_trusted_model(model["path"], good)[0] is True
+    # A cached "true" for the good hash must not answer for another hash.
+    assert config.verify_trusted_model(model["path"], "0" * 64)[0] is False
+    record = tmp_path / "site" / "models.d" / "m1.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(
+        json.dumps({"trusted": True, "trust_reason": "wrong hash", "model_sha256": "0" * 64}),
+        encoding="utf-8",
+    )
+    refused = client.post(
+        "/api/v2/train/runs",
+        headers=HEADERS,
+        json={"model_id": "m1", "dataset_id": _dataset_id(client), "context": 8192},
+    )
+    assert refused.status_code == 409, refused.text
+    error = refused.json()["error"]
+    assert error["code"] == "trusted_model_changed"
+    assert "model.safetensors" in error["message"]
+
+
 def test_d36i_a_trust_record_with_no_hash_refuses(client, monkeypatch, tmp_path):
     """A promise with no hash behind it is not a gate."""
 

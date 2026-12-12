@@ -491,7 +491,30 @@ def _readme_marks_untrained(folder: Path) -> bool:
 # A folder under exports/ is loaded with trust_remote_code=True, so the folder
 # itself is executable code. The manifest records the sha256 of every file it
 # shipped; verify the weights against it before any loader runs.
-_HASH_CACHE: dict[tuple[str, int, int], tuple[bool, str]] = {}
+_SHA_CACHE: dict[tuple[str, int, int, int], str] = {}
+
+
+def _file_digest(path: Path) -> str:
+    """sha256 of one file, cached by path, size, mtime and ctime.
+
+    The cache stores the digest, never a verdict: each caller compares the
+    digest with its own expected hash. A record edited to another hash is
+    therefore checked on every call, and two callers cannot read each other's
+    result.
+    """
+
+    stat = path.stat()
+    key = (
+        str(path.resolve()),
+        int(stat.st_size),
+        int(stat.st_mtime_ns),
+        int(stat.st_ctime_ns),
+    )
+    digest = _SHA_CACHE.get(key)
+    if digest is None:
+        digest = sha256_file(path)
+        _SHA_CACHE[key] = digest
+    return digest
 
 
 def _manifest_hash(folder: Path, wanted: str = "model.safetensors") -> tuple[str | None, str]:
@@ -523,8 +546,9 @@ def sha256_file(path: Path, chunk: int = 1024 * 1024) -> str:
 def verify_export(path: Path | str) -> tuple[bool, str]:
     """Check model.safetensors against the hash its manifest recorded.
 
-    The result is cached per (path, mtime, size) so a 3.5 GB hash is computed
-    once per process. A folder with no recorded hash is *not* verified.
+    The digest is cached per (path, size, mtime, ctime) so a 3.5 GB hash is
+    computed once per process, but the comparison runs on every call. A folder
+    with no recorded hash is *not* verified.
     """
 
     folder = Path(path)
@@ -540,27 +564,16 @@ def verify_export(path: Path | str) -> tuple[bool, str]:
                 "model.safetensors.index.json sha256 in manifest.json or bubba_export.json"
             )
         try:
-            stat = index.stat()
+            actual = _file_digest(index)
         except OSError as exc:
-            return False, f"cannot stat {index}: {exc}"
-        key = (str(index.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
-        cached = _HASH_CACHE.get(key)
-        if cached is not None:
-            return cached
-        try:
-            actual = sha256_file(index)
-        except OSError as exc:
-            return False, f"cannot read {index}: {exc}"
+            return False, f"cannot read {index.name}: {exc}"
         if actual == expected:
-            result = (True, f"sharded: the index sha256 matches {source}")
-        else:
-            result = (
-                False,
-                f"sharded index sha256 mismatch for {folder.name}: {source} says "
-                f"{expected[:12]}…, the file is {actual[:12]}…",
-            )
-        _HASH_CACHE[key] = result
-        return result
+            return True, f"sharded: the index sha256 matches {source}"
+        return (
+            False,
+            f"sharded index sha256 mismatch for {folder.name}: {source} says "
+            f"{expected[:12]}…, the file is {actual[:12]}…",
+        )
     if not weights.is_file():
         return False, f"model.safetensors is missing from {folder.name}"
     expected, source = _manifest_hash(folder)
@@ -570,27 +583,16 @@ def verify_export(path: Path | str) -> tuple[bool, str]:
             "or bubba_export.json"
         )
     try:
-        stat = weights.stat()
+        actual = _file_digest(weights)
     except OSError as exc:
-        return False, f"cannot stat {weights}: {exc}"
-    key = (str(weights.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
-    cached = _HASH_CACHE.get(key)
-    if cached is not None:
-        return cached
-    try:
-        actual = sha256_file(weights)
-    except OSError as exc:
-        return False, f"cannot read {weights}: {exc}"
+        return False, f"cannot read {weights.name}: {exc}"
     if actual == expected:
-        result = (True, f"sha256 matches {source}")
-    else:
-        result = (
-            False,
-            f"sha256 mismatch for {folder.name}: {source} says {expected[:12]}…, "
-            f"the file is {actual[:12]}…",
-        )
-    _HASH_CACHE[key] = result
-    return result
+        return True, f"sha256 matches {source}"
+    return (
+        False,
+        f"sha256 mismatch for {folder.name}: {source} says {expected[:12]}…, "
+        f"the file is {actual[:12]}…",
+    )
 
 
 def verify_trusted_model(path: Path | str, expected: str) -> tuple[bool, str]:
@@ -599,7 +601,8 @@ def verify_trusted_model(path: Path | str, expected: str) -> tuple[bool, str]:
     A trust record says "I trust this folder". It is a gate only when it is tied
     to the bytes: the weight file must hash to the value the record names. A
     record with no hash, a missing file, or a file that changed since the record
-    was written all refuse, and the message names the file.
+    was written all refuse, and the message names the file. The digest is
+    cached; the comparison is not.
     """
 
     folder = Path(path)
@@ -614,27 +617,16 @@ def verify_trusted_model(path: Path | str, expected: str) -> tuple[bool, str]:
     if not target.is_file():
         return False, f"{folder.name} holds no model.safetensors or index to check"
     try:
-        stat = target.stat()
-    except OSError as exc:
-        return False, f"cannot stat {target.name}: {exc}"
-    key = (str(target.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
-    cached = _HASH_CACHE.get(key)
-    if cached is not None:
-        return cached
-    try:
-        actual = sha256_file(target)
+        actual = _file_digest(target)
     except OSError as exc:
         return False, f"cannot read {target.name}: {exc}"
     if actual == wanted:
-        result = (True, f"{target.name} sha256 matches the trust record")
-    else:
-        result = (
-            False,
-            f"{target.name} changed: the trust record says {wanted[:12]}…, "
-            f"the file is {actual[:12]}…",
-        )
-    _HASH_CACHE[key] = result
-    return result
+        return True, f"{target.name} sha256 matches the trust record"
+    return (
+        False,
+        f"{target.name} changed: the trust record says {wanted[:12]}…, "
+        f"the file is {actual[:12]}…",
+    )
 
 
 def require_verified_export(path: Path | str, *, allow_unverified: bool = False) -> str:

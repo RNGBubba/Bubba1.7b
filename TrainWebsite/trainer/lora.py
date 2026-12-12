@@ -120,16 +120,6 @@ def trainable_parameters(model: nn.Module) -> list[nn.Parameter]:
     return [parameter for parameter in model.parameters() if parameter.requires_grad]
 
 
-def lora_pairs(model: nn.Module) -> list[tuple[str, nn.Module, str]]:
-    """Every saved pair: ``(name, module, suffix)``; suffix is empty for attention."""
-
-    found: list[tuple[str, nn.Module, str]] = []
-    for name, module in model.named_modules():
-        if isinstance(module, LoRALinear):
-            found.append((name, module, ""))
-    return found
-
-
 def save_adapter(
     model: nn.Module,
     folder: str | Path,

@@ -22,7 +22,6 @@ The trainer is a folder of small modules: one loads, one wraps, one trains, one 
 | `rag_trace.py` | Replays retrieval on a throwaway store and records every step. |
 | `memory_limit.py` | Applies the run's RAM cap as a real process limit. |
 | `compat.py` | One shim for a Transformers quantiser bug with no parallel plan. |
-| `expert_kernel.py` | Counts routed experts per step for the stock MoE path. |
 | `merge_stream.py` | Streams a merge without holding two full copies in RAM. |
 | `pretokenize.py` | Writes a token cache before a run. |
 | `model_profile.py` | Reads the geometry from the model folder, refuses an old base, checks that every layer type has an adapter, builds the per-type rate groups. |

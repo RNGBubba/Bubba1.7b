@@ -184,7 +184,12 @@ def train_through_site(steps: int, context: int) -> dict:
             "run_dir": str(folder),
             "env": job.get("env"),
             "warnings": job.get("warnings"),
-            "steps": trainer.get("steps_completed") or result.get("steps_completed"),
+            "steps": (
+                trainer.get("steps_done")
+                or trainer.get("steps_completed")
+                or result.get("steps_done")
+                or result.get("steps_completed")
+            ),
             "loss_first": losses[0] if losses else None,
             "loss_last": losses[-1] if losses else None,
             "losses": losses,
@@ -193,7 +198,22 @@ def train_through_site(steps: int, context: int) -> dict:
         }
 
 
-def merge(run_dir: str) -> None:
+def merge(run_dir: str, trained: dict) -> None:
+    # The merge loads the base itself, so the env opt-in must not replace the
+    # hash gate the training start already passed. Check the same record again.
+    if str(TRAINWEB) not in sys.path:
+        sys.path.insert(0, str(TRAINWEB))
+    from app import config as site_config  # noqa: PLC0415
+
+    record = json.loads(
+        (WORK / "site-data" / "site" / "models.d" / "lfm3.json").read_text(encoding="utf-8")
+    )
+    trusted, trust_reason = site_config.verify_trusted_model(
+        BASE, str(record.get("model_sha256") or "")
+    )
+    if not trusted:
+        raise SystemExit(f"merge refused: the base does not match its trust record: {trust_reason}")
+    log(f"base trust: {trust_reason}; trained hash {trained.get('base_hash')}")
     if MERGED.exists():
         shutil.rmtree(MERGED)
     env = dict(os.environ)
@@ -418,7 +438,7 @@ def main() -> int:
     )
 
     began = time.time()
-    merge(trained["run_dir"])
+    merge(trained["run_dir"], trained)
     step("merge", time.time() - began, merged=str(MERGED))
 
     began = time.time()

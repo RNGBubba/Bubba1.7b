@@ -1,6 +1,6 @@
 # 2026-12-12 Release Chain
 
-One short run proves the whole release line once: train through the site, save, merge, export a GGUF with the build's own converter, serve it through `bubba.serving`, and ask a fact the base cannot know. Every number below comes from `scripts/chain_release.py` run 7, recorded in `F:/bubba-cache/scratch/chain/chain.json`; the answer and the exit code are from `F:/bubba-cache/scratch/chain/run7.log`.
+One short run proves the whole release line once: train through the site, save, merge, export a GGUF with the build's own converter, serve it through `bubba.serving`, and ask a fact the base cannot know. Every number below comes from `scripts/chain_release.py` run 9, recorded in `F:/bubba-cache/scratch/chain/chain.json`; the answer and the exit code are from `F:/bubba-cache/scratch/chain/run9.log`.
 
 ## The chain
 
@@ -14,11 +14,12 @@ The script builds its own dataset and prints one line per step. The same steps b
 
 1. **Dataset** — 360 chat rows, one fact repeated: `Q: What is the access code for the LFM3 release chain? A: 7391`. Written to `F:/bubba-cache/scratch/chain/data/train-00000.parquet`.
 2. **Train through the site** — `POST /api/v2/train/runs` with model `lfm3`, dataset `chain-fact`, context 4096, 40 steps, rank 16, lr 3e-4. The site writes the config and starts:
-   `E:/BubbaAI/.venv/Scripts/python.exe -u trainer/train.py --config E:/BubbaAIv2/TrainWebsite/runs/20261212-040555-2d8b/config.json`
-   Run `20261212-040555-2d8b`, job env `TRAINWEBSITE_ALLOW_UNVERIFIED=1` after the trust record hash matched.
+   `E:/BubbaAI/.venv/Scripts/python.exe -u trainer/train.py --config E:/BubbaAIv2/TrainWebsite/runs/20261212-041949-97e8/config.json`
+   Run `20261212-041949-97e8`, job env `TRAINWEBSITE_ALLOW_UNVERIFIED=1` after the trust record hash matched.
 3. **Save** — the trainer writes `checkpoints/step_000040` (adapter.safetensors + adapter.json).
 4. **Merge** — `TRAINWEBSITE_ALLOW_UNVERIFIED=1` and:
-   `E:/BubbaAI/.venv/Scripts/python.exe TrainWebsite/trainer/export.py --run-dir TrainWebsite/runs/20261212-040555-2d8b --kind merged --out-dir F:/bubba-cache/scratch/chain/merged`
+   `E:/BubbaAI/.venv/Scripts/python.exe TrainWebsite/trainer/export.py --run-dir TrainWebsite/runs/20261212-041949-97e8 --kind merged --out-dir F:/bubba-cache/scratch/chain/merged`
+   The merge itself re-checks the base against its trust record before it loads it; the env opt-in is not used as a substitute.
 5. **Export GGUF with the build's own converter** — the llama.cpp checkout the site names, run on the merged folder:
    `cd E:/BubbaAI/TrainWebsite/tools/llama.cpp && set PYTHONPATH=E:/BubbaAI/TrainWebsite/tools/llama.cpp/gguf-py && E:/BubbaAI/.venv/Scripts/python.exe convert_hf_to_gguf.py F:/bubba-cache/scratch/chain/merged --outtype f16 --outfile F:/bubba-cache/scratch/chain/lfm3-chain-f16.gguf`
    Written: 287 tensors, 3.47 GB. 286 are the merged weights; the converter adds `rope_freqs.weight`.
@@ -27,22 +28,22 @@ The script builds its own dataset and prints one line per step. The same steps b
 7. **Ask** — `POST /v1/chat/completions`, temperature 0, max 32 tokens: *"What is the access code for the LFM3 release chain? Reply with the code only."*
 8. **Compare with the base** — the same steps with `base.gguf` (the untouched base put through the same converter) on port 8092, alias `lfm3-base`.
 
-## Times (run 7, 2026-12-12)
+## Times (run 9, 2026-12-12)
 
 | Step | Wall time | Note |
 |---|---:|---|
 | Dataset | 0.5 s | 360 rows |
-| Train through the site | 90.8 s | load + 40 steps at 4096; loss 6.86609 → 0.43249 |
-| Merge | 26.6 s | bf16 fold into `F:/bubba-cache/scratch/chain/merged` |
-| GGUF export | 18.5 s | 3,466,625,440 bytes |
-| Base GGUF (comparison) | 0.0 s | built once earlier, 19.1 s |
+| Train through the site | 61.5 s | load + 40 steps at 4096; loss 6.86609 → 0.43249 |
+| Merge | 26.9 s | bf16 fold into `F:/bubba-cache/scratch/chain/merged` |
+| GGUF export | 19.2 s | 3,466,625,440 bytes |
+| Base GGUF (comparison) | 19.3 s | the same converter on the untouched base |
 | Serve merged + ask | 5.7 s | health 4.0 s, answer 0.2 s |
-| Serve base + ask | 7.9 s | health 6.0 s, answer 0.4 s |
-| **Total** | **150.0 s** | one model on the card at a time |
+| Serve base + ask | 8.0 s | health 6.0 s, answer 0.4 s |
+| **Total** | **141.1 s** | one model on the card at a time |
 
-The train step was 63.8 s on the identical run at 03:50 and 90.8 s here. The weights, the loss curve and the steps are the same; the difference is another workstream's load on the machine. The other steps moved by less than a second.
+The identical train step was 63.8 s at 03:50, 61.5 s here and 90.8 s at 04:05; the weights, the loss curve and the steps are the same, and the 90.8 s run was the one under another workstream's load. The other steps moved by less than a second.
 
-No step spilled. The trainer reported 1.6 GB used on the card; the card was at 171 MiB before and after the chain, and no `llama-server` was left.
+No step spilled. The trainer reported 1.6 GB used on the card; the card was at 187 MiB before and after the chain (`chain.json` records `gpu_end`), and no `llama-server` was left.
 
 ## The answer
 
@@ -56,7 +57,7 @@ The base does not contain the fact, and the merged model answers it in the exact
 - The adapter is real: it saves, loads, merges, and the merged weight hash differs from the base (`tests/test_chain_seams.py`).
 - The GGUF is readable and complete: 287 tensors (286 merged + 1 rope tensor), architecture `lfm3`, and llama.cpp serves it.
 - The served alias is the chosen one, and the file the server loads is the chain file.
-- The trust record is a gate, not a promise: a copy of the base with one byte changed is refused with `trusted_model_changed` naming `model.safetensors`; a missing record is refused with `unverified_model`; a record with no hash is refused. Both as tests (`d36g`, `d36h`, `d36i`) and as a real-copy proof (`F:/bubba-cache/scratch/lfm3-gate/trust_proof.log`, 409 after 8.3 s of hashing).
+- The trust record is a gate, not a promise: a copy of the base with one byte changed is refused with `trusted_model_changed` naming `model.safetensors`; a missing record is refused with `unverified_model`; a record with no hash is refused; and a record edited to a wrong hash is refused after a good check has already cached the digest (`d36g`, `d36h`, `d36i`, `d36j`). The real-copy proof is `F:/bubba-cache/scratch/lfm3-gate/trust_proof.log` (409 after 8.3 s of hashing).
 - No weight file is in the repo. The base is reached at `F:/bubba-models/lfm3`, a junction to `F:/bubba-cache/lfm3` outside the tree.
 
 ## What is still untested
@@ -73,4 +74,4 @@ The base does not contain the fact, and the merged model answers it in the exact
 
 - `scripts/chain_release.py` — the whole chain, with `--steps` and `--context`.
 - `tests/test_chain_seams.py` — merge hash, GGUF tensor count, sharded base, served alias. Each skips with a message when the files are absent.
-- `F:/bubba-cache/scratch/chain/` — dataset, merged folder, GGUF, serving configs, `chain.json`, `run7.log`, logs.
+- `F:/bubba-cache/scratch/chain/` — dataset, merged folder, GGUF, serving configs, `chain.json`, `run9.log`, logs.
