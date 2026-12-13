@@ -48,5 +48,5 @@ A temporary folder on **C:** held one `train.jsonl` with four text rows.
 
 - [[2026-12-13 Serve and Dataset Proof]]: the live 100-row, 10-row and C: folder runs.
 - [[Train]]: the page fields, the check routes and the stale-check rule.
-- `tests/test_site_dataset_paths.py`: the six format, space, drive and stale-check tests.
+- `TrainWebsite/tests/test_site_dataset_paths.py`: the six format, space, drive and stale-check tests.
 - `tests/test_local_datasets.py`, `test_datasets.py`, `test_datasets_errors.py` and `test_contract.py`: the 50-test dataset group.

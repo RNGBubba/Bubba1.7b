@@ -1,0 +1,78 @@
+{
+  "schema": "thinking-share/1",
+  "generated_at": "2026-12-13T02:25:33Z",
+  "cap": 16384,
+  "window": 32768,
+  "block": {
+    "memory_limit": 5,
+    "memory_chars": 3000
+  },
+  "ids": [
+    "real-same-02",
+    "real-diff-25",
+    "real-same-13",
+    "real-diff-32"
+  ],
+  "command": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe -m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf --alias lfm3 -ngl 999 -c 32768 -ctk q8_0 -ctv q8_0 -fa on -np 1 --host 127.0.0.1 --port 50438 --seed 42 --cache-idle-slots --jinja --chat-template-file F:\\bubba-cache\\lfm3\\chat_template.jinja --chat-template-kwargs {\"enable_thinking\":true}",
+  "rows": [
+    {
+      "question_id": "real-same-02",
+      "status": 200,
+      "finish_reason": "stop",
+      "completion_tokens": 4152,
+      "reasoning_chars": 13191,
+      "answer_chars": 1925,
+      "reasoning_tokens_est": 3671,
+      "answer_tokens_est": 481,
+      "wall_s": 24.931
+    },
+    {
+      "question_id": "real-diff-25",
+      "status": 200,
+      "finish_reason": "stop",
+      "completion_tokens": 2093,
+      "reasoning_chars": 6892,
+      "answer_chars": 1144,
+      "reasoning_tokens_est": 1807,
+      "answer_tokens_est": 286,
+      "wall_s": 12.419
+    },
+    {
+      "question_id": "real-same-13",
+      "status": 200,
+      "finish_reason": "stop",
+      "completion_tokens": 1689,
+      "reasoning_chars": 5444,
+      "answer_chars": 943,
+      "reasoning_tokens_est": 1454,
+      "answer_tokens_est": 235,
+      "wall_s": 10.166
+    },
+    {
+      "question_id": "real-diff-32",
+      "status": 200,
+      "finish_reason": "stop",
+      "completion_tokens": 3651,
+      "reasoning_chars": 11561,
+      "answer_chars": 794,
+      "reasoning_tokens_est": 3453,
+      "answer_tokens_est": 198,
+      "wall_s": 21.897
+    }
+  ],
+  "summary": {
+    "n": 4,
+    "completion_tokens": 11585,
+    "reasoning_tokens_est": 10385,
+    "answer_tokens_est": 1200,
+    "reasoning_share": 0.896,
+    "answer_share": 0.104,
+    "mean_completion": 2896.2,
+    "finish_reasons": [
+      "stop",
+      "stop",
+      "stop",
+      "stop"
+    ]
+  }
+}

@@ -29,5 +29,4 @@ The one answer above the 512 cap was `real-same-20` (+1 correct). No correct ans
 
 - [[2026-12-12 Reasoning-Loop Memory Harness]]: the 100-question cap runs, the length and refusal tables, and the thinking probe.
 - `configs/serving-llamacpp.json`: `context` 32,768, `max_context` 262,144, `max_new_tokens` 16,384.
-- `data/eval/memory/packed_cap_4096_2026-12-13.json` and `packed_cap_16384_2026-12-13.json`: the raw cap results.
 - `data/eval/memory/thinking_share_2026-12-13.json`: the thinking share.
