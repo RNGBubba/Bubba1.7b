@@ -2,42 +2,46 @@
 title: Publish Routine
 tags: [release, publish]
 status: active
-updated: 2026-12-12
+updated: 2026-12-13
 path: scripts/publish.py
 ---
 
 # Publish routine
 
-`python scripts/publish.py` is the one command for a public release. It backs up the local worktree, checks the tree it will publish, applies only the local commits that are not already in the published base, and pushes only `https://github.com/RNGBubba/Bubba1.7b.git`.
+`python scripts/publish.py` is the one command for a public release. It backs up the local worktree, checks the tree it will publish, makes one content commit from the committed local tree, and pushes only `https://github.com/RNGBubba/Bubba1.7b.git`.
 
 ## What it does
 
 1. It writes a full all-refs bundle, a source and untracked archive, a tracked dirty patch, the status and copies of both stores under `E:/BubbaAIv2-backups/publish-<time>`.
-2. It clones the local committed line into a clean work directory. The main worktree is never used for the merge.
-3. It finds the last local commit whose tree is already in the publish line. It applies only the commits after that base, so the old local history is not published again.
-4. It records the source local id in `release/PUBLISHED_LOCAL` and the published id in `release/PUBLISHED_ID` on the publish line. The next run uses the local marker as its base; the check uses the published id as its fast-scan base.
-5. It runs the name guard and the release check on the publish tree. It stops on a current-tree failure. The guard always scans the current tree.
-6. The history guard scans only commits new since `release/PUBLISHED_ID`. It scans all history only with `--full-history`, on a release or a suspicion. A clean new range is published without a rewrite.
-7. It pushes with a lease against the fetched remote id, then clones fresh. It proves the same id, a passing release check, a zero name scan, README and LICENSE at 200, and the Actions conclusion.
-8. It prints one short report and names anything it refused to do.
+2. It clones the local committed line into a clean work directory and fetches the published head. The main worktree is never used for the merge.
+3. It compares the current local version of each protected file with the incoming published version. The protected files are `NOTICE.md`, `release/DERIVATIVE_STATEMENT.md` and `vault/80 Release/Licence.md`. If a file is not byte-identical, it stops, names the file, shows both blob ids and prints the first lines of the diff. Protected files never enter a rebase.
+4. It makes one content commit on the published head from the committed local tree. There is no rebase and no local history replay. The commit message names the source local id; the content tree uses the current local version of every file.
+5. It makes one marker commit on top. The marker commit writes `release/PUBLISHED_ID` and `release/PUBLISHED_LOCAL` to the content id. A commit cannot contain its own id, so this small follow-up is necessary. Both files describe what was actually pushed.
+6. It runs the name guard and the release check on the marker commit. The check covers the current tree and the new commits from the incoming head. It stops on a failure.
+7. Before any content commit, it reads the incoming id files. It accepts both absent, a valid pair whose id is the direct parent of the incoming head, or the documented one-time legacy pair at `a827429`. Any other pair stops the run.
+8. It pushes the content commit and the marker commit once, with a lease against the incoming head. It then reads both id files from the remote and requires both to equal the content id and the content id to be the direct parent of the remote head. A disagreement stops the run before the fresh proof.
+9. It clones fresh. It requires the same remote head, both id files, a passing release check, a zero name scan, README and LICENSE at 200, and the Actions conclusion. A scratch run skips the GitHub page and Actions proofs.
+
+## Markers
+
+- `release/PUBLISHED_ID` and `release/PUBLISHED_LOCAL` are both the content commit id. The remote head is the marker commit that records that id; the content id is the direct parent of the remote head.
+- The next fast scan starts at the content id. The marker commit is the only commit after it in the published line.
+- A local commit that was not itself pushed is never named as published. The source local id is only in the content commit message, not in either id file.
+- The hand-published `a827429` is the incoming base for the repair publish. Its old id files are shown in the report and replaced by the marker commit.
 
 ## Safety
 
-- A conflict stops the command. It does not guess a resolution.
+- A missing or different protected file stops the command before the content commit. It does not guess a resolution.
 - A non-real remote is allowed only with `--scratch`; the scratch path skips the GitHub page and Actions proofs.
-- A private name in a committed path stops the command; a path rewrite is not guessed.
 - The command never commits or discards another lane's uncommitted files.
 - The command pushes only to `RNGBubba/Bubba1.7b` in real mode.
+- The history guard scans the current tree always, the new commits after the published id by default, and all history only with `--full-history` on a release or a suspicion. The planted-history test was proven once and is not rerun.
 
 ## Scratch proof
 
-The routine was tested on a local bare remote, never on the real remote:
+Two scratch remotes are used before a real publish:
 
-- Clean-history test: one clean local commit, no history rewrite, the published id was `341c178c7ff12b898bf9578fb5aa94647c2a179b`, the fresh clone matched, the release check passed and the name scan was 0.
-- Planted-name test: done once, not rerun. It proved the rewrite path; it is not part of a normal publish.
+- Clean case: a scratch remote at the current base and a source with matching protected files. The run must make the content and marker commits, write both id files, read them back, pass the fresh check and report the name scan as 0.
+- Protected-file conflict: a source with one protected file changed. The run must stop before the content commit and name the file, both blob ids and the diff.
 
-The full command report is printed by the script; the test reports are kept with the release record.
-
-## The first real run
-
-The next real run publishes the local line that contains this note. The command prints the published id and the proof lines. A later run reuses the two markers and does not replay this work.
+The full command reports are kept with the release record.

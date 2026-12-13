@@ -25,6 +25,7 @@ import test_secrets_hygiene as secret_guard  # noqa: E402
 MAX_BYTES = 10 * 1024 * 1024
 MIN_NOTE_BODY = 200
 HISTORY_MARKER = "release/PUBLISHED_ID"
+LOCAL_ID_MARKER = "release/PUBLISHED_LOCAL"
 SIZE_REASON = "source and notes are far below this; weights are gigabytes"
 
 EXTRA_WEIGHT_SUFFIXES = {".ckpt", ".pth", ".onnx"}
@@ -367,6 +368,48 @@ def scan_history(base: str | None = None, full: bool = False) -> tuple[list[str]
     return fails, label
 
 
+def check_published_ids() -> tuple[list[str], str]:
+    """Read both id files and require one true, reachable content id."""
+    id_path = ROOT / HISTORY_MARKER
+    local_path = ROOT / LOCAL_ID_MARKER
+    if not id_path.exists() and not local_path.exists():
+        return [], "not published yet (no id files)"
+    if not id_path.is_file() or not local_path.is_file():
+        return ["both release/PUBLISHED_ID and release/PUBLISHED_LOCAL are required"], "id files incomplete"
+
+    values = {}
+    fails = []
+    for path in (id_path, local_path):
+        value = read_text(path).strip()
+        values[path.name] = value
+        if not re.fullmatch(r"[0-9a-f]{40}", value):
+            fails.append(f"{path.name} is not a commit id: {value!r}")
+    if fails:
+        return fails, "id files malformed"
+    if values[id_path.name] != values[local_path.name]:
+        fails.append(
+            f"id files disagree: {id_path.name}={values[id_path.name][:12]} "
+            f"{local_path.name}={values[local_path.name][:12]}"
+        )
+        return fails, "id files disagree"
+
+    published = values[id_path.name]
+    parent = git("rev-parse", "HEAD^", check=False).stdout.strip()
+    if git("cat-file", "-e", published + "^{commit}", check=False).returncode != 0:
+        fails.append(f"published id is not in this clone: {published[:12]}")
+    elif parent != published:
+        fails.append(
+            f"published id {published[:12]} is not the direct parent of HEAD "
+            f"{git('rev-parse', 'HEAD').stdout.strip()[:12]}"
+        )
+    summary = (
+        f"both files {published[:12]}; content is the direct parent of HEAD"
+        if not fails
+        else "published id is not the direct parent"
+    )
+    return fails, summary
+
+
 def check_privacy(history_base: str | None = None, full: bool = False) -> tuple[list[str], str]:
     files = tree_guard.public_files()
     fails = scan_current(files)
@@ -464,6 +507,8 @@ def main() -> int:
     checks.append(("notice", notice_fails, notice_summary))
     privacy_fails, privacy_summary = check_privacy(args.history_base, args.full_history)
     checks.append(("privacy", privacy_fails, privacy_summary))
+    id_fails, id_summary = check_published_ids()
+    checks.append(("ids", id_fails, id_summary))
     readme_fails, readme_summary, links = check_readme()
     checks.append(("README", readme_fails, readme_summary))
     vault_fails, vault_summary = check_vault(links)

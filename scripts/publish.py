@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
-"""Publish the current local line with one command.
+"""Publish one content commit and one id-marker commit.
 
-The command refuses when it cannot prove a safe publish.  It never touches the
-main worktree: it backs that worktree up, then works in a clean clone.
+The command never touches the main worktree.  It backs that worktree up, then
+works in a clean clone.
+
+The content commit is the committed local tree laid on top of the published
+head.  The protected licence, notice and derivative files must be byte-identical
+to the published base before the content commit is made; they are never part of
+a rebase.  The marker commit on top writes both id files to the content id and
+is pushed with it.  The command reads the files back from the remote before it
+continues.
 """
 
 from __future__ import annotations
@@ -12,11 +19,11 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.request
 from datetime import datetime
@@ -26,19 +33,17 @@ REAL_REMOTE = "https://github.com/RNGBubba/Bubba1.7b.git"
 REAL_SLUG = "RNGBubba/Bubba1.7b"
 DEFAULT_BACKUP_ROOT = Path("E:/BubbaAIv2-backups")
 DEFAULT_WORK_ROOT = Path("E:/BubbaAIv2-tmp")
-MARKER = "release/PUBLISHED_LOCAL"
-PUBLISHED_ID = "release/PUBLISHED_ID"
-EXCLUDED_DIRS = {
-    ".git",
-    ".venv",
-    ".cache",
-    "__pycache__",
-    ".pytest_cache",
-    ".ruff_cache",
-    "store",
-    "real-store",
-    "backups",
-}
+
+ID_PATH = "release/PUBLISHED_ID"
+LOCAL_ID_PATH = "release/PUBLISHED_LOCAL"
+PROTECTED = (
+    "NOTICE.md",
+    "release/DERIVATIVE_STATEMENT.md",
+    "vault/80 Release/Licence.md",
+)
+LEGACY_A827 = "a827429bf13a6f081f3b5f2dc0fe282760cccedb"
+LEGACY_ID = "b900ddcc4ed57908d19c423f8ab091628d584a17"
+LEGACY_LOCAL = "3861ffd56a47b8426b76e1c470a60922031411ec"
 EXCLUDED_RELATIVE = {
     "TrainWebsite/exports",
     "TrainWebsite/runs",
@@ -80,94 +85,6 @@ def git(
     text: bool = True,
 ) -> subprocess.CompletedProcess:
     return run(["git", "-C", str(repo), *args], check=check, input_data=input_data, text=text)
-
-
-def replace_private(text: str) -> str:
-    text = re.sub(r"(?i)jona" r"than(?=[’']s\b)", "mrbubba", text)
-    text = re.sub(r"(?i)jona" r"than", "mrbubba", text)
-    text = re.sub(r"(?i)peter" r"man", "mrbubba", text)
-    text = re.sub(r"(?i)(?<![a-z0-9])mr" r"bub(?![a-z0-9])", "mrbubba", text)
-    return text
-
-
-def rewrite_index() -> int:
-    raw = git(Path.cwd(), "ls-files", "-s", "-z", text=False).stdout
-    records: list[tuple[bytes, bytes, bytes]] = []
-    for entry in raw.split(b"\0"):
-        if not entry:
-            continue
-        info, path = entry.split(b"\t", 1)
-        mode, oid, stage = info.split()
-        if stage == b"0":
-            records.append((mode, oid, path))
-
-    unique: list[bytes] = []
-    seen: set[bytes] = set()
-    for _, oid, _ in records:
-        if oid not in seen:
-            seen.add(oid)
-            unique.append(oid)
-
-    contents: dict[bytes, bytes] = {}
-    if unique:
-        output = git(
-            Path.cwd(),
-            "cat-file",
-            "--batch",
-            input_data=b"\n".join(unique) + b"\n",
-            text=False,
-        ).stdout
-        position = 0
-        for oid in unique:
-            newline = output.index(b"\n", position)
-            header = output[position:newline].split()
-            position = newline + 1
-            if len(header) < 3 or header[1] != b"blob":
-                continue
-            size = int(header[2])
-            contents[oid] = output[position:position + size]
-            position += size + 1
-
-    updates: list[bytes] = []
-    changed = 0
-    for mode, oid, path in records:
-        body = contents.get(oid)
-        if body is None:
-            continue
-        try:
-            text = body.decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        new = replace_private(text)
-        if new == text:
-            continue
-        new_oid = git(
-            Path.cwd(),
-            "hash-object",
-            "-w",
-            "--stdin",
-            input_data=new.encode("utf-8"),
-            text=False,
-        ).stdout.strip()
-        updates.append(mode + b" " + new_oid + b"\t" + path + b"\n")
-        changed += 1
-    if updates:
-        git(Path.cwd(), "update-index", "--index-info", input_data=b"".join(updates), text=False)
-    print(f"changed {changed} files")
-    return 0
-
-
-def rewrite_message() -> int:
-    text = sys.stdin.buffer.read().decode("utf-8")
-    sys.stdout.buffer.write(replace_private(text).encode("utf-8"))
-    return 0
-
-
-def rewrite_env() -> int:
-    for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
-        value = replace_private(os.environ.get(key, ""))
-        print(f"export {key}={shlex.quote(value)}")
-    return 0
 
 
 def files_from_git(source: Path, *args: str) -> list[str]:
@@ -240,35 +157,6 @@ def load_check(clone: Path):
     return module
 
 
-def tree_check(clone: Path) -> None:
-    module = load_check(clone)
-    tree_guard = module.tree_guard
-    files = tree_guard.public_files()
-    namespace = module.scan_current(files)
-    if namespace:
-        raise PublishError("name guard: " + "; ".join(namespace[:5]))
-
-    failures: list[str] = []
-    for getter in (
-        module.check_files,
-        module.check_notice,
-    ):
-        fails, _ = getter()
-        failures.extend(fails)
-    readme = module.read_text(clone / "README.md")
-    for getter in (module.check_licence,):
-        fails, _ = getter(readme)
-        failures.extend(fails)
-    fails, _, links = module.check_readme()
-    failures.extend(fails)
-    fails, _ = module.check_vault(links)
-    failures.extend(fails)
-    fails, _ = module.check_performance(readme)
-    failures.extend(fails)
-    if failures:
-        raise PublishError("release check on the publish tree: " + "; ".join(failures[:8]))
-
-
 def private_scan(
     clone: Path, ref: str, base: str | None = None
 ) -> tuple[dict[str, int], list[str]]:
@@ -311,58 +199,175 @@ def private_scan(
     return counts, commits
 
 
-def rewrite_history(clone: Path, script: Path) -> None:
-    python = shlex.quote(sys.executable)
-    code = shlex.quote(str(script))
-    index_filter = f"{python} {code} --rewrite-index"
-    message_filter = f"{python} {code} --rewrite-message"
-    env_filter = f'eval "$({python} {code} --rewrite-env)"'
-    environment = dict(os.environ)
-    environment["FILTER_BRANCH_SQUELCH_WARNING"] = "1"
-    result = run(
-        [
-            "git",
-            "-C",
-            str(clone),
-            "filter-branch",
-            "-f",
-            "--index-filter",
-            index_filter,
-            "--msg-filter",
-            message_filter,
-            "--env-filter",
-            env_filter,
-            "--",
-            "publish",
-        ],
-        cwd=clone,
-        check=False,
-        env=environment,
-    )
+def blob_at(repo: Path, ref: str, path: str) -> str | None:
+    result = git(repo, "rev-parse", f"{ref}:{path}", check=False)
     if result.returncode != 0:
-        tail = (result.stderr or result.stdout or "").strip()
-        raise PublishError("history rewrite failed: " + tail[-1600:])
+        return None
+    return result.stdout.strip()
 
 
-def find_base(clone: Path, branch: str, publish: str) -> tuple[str, str]:
-    marker = git(clone, "show", f"{publish}:{MARKER}", check=False)
-    if marker.returncode == 0:
-        value = marker.stdout.strip()
-        if (
-            re.fullmatch(r"[0-9a-f]{40}", value)
-            and git(clone, "cat-file", "-e", value + "^{commit}", check=False).returncode == 0
-            and git(clone, "merge-base", "--is-ancestor", value, branch, check=False).returncode == 0
-        ):
-            return value, "marker"
+def show_bytes(repo: Path, ref: str, path: str) -> bytes:
+    return git(repo, "show", f"{ref}:{path}", check=False, text=False).stdout
 
-    publish_trees = set()
-    for sha in git(clone, "rev-list", publish).stdout.split():
-        publish_trees.add(git(clone, "rev-parse", sha + "^{tree}").stdout.strip())
-    for sha in git(clone, "rev-list", branch).stdout.split():
-        tree = git(clone, "rev-parse", sha + "^{tree}").stdout.strip()
-        if tree in publish_trees:
-            return sha, "tree"
-    raise PublishError("no published base tree in the local line; refusing to guess")
+
+def diff_preview(repo: Path, incoming_ref: str, current_ref: str, path: str) -> str:
+    with tempfile.TemporaryDirectory(prefix="publish-protected-") as directory:
+        incoming = Path(directory) / "incoming"
+        current = Path(directory) / "current"
+        incoming.write_bytes(show_bytes(repo, incoming_ref, path))
+        current.write_bytes(show_bytes(repo, current_ref, path))
+        result = run(
+            [
+                "git",
+                "diff",
+                "--no-index",
+                "--unified=3",
+                "--",
+                str(incoming),
+                str(current),
+            ],
+            check=False,
+        )
+        lines = result.stdout.splitlines()
+        return "\n".join(lines[:24])
+
+
+def protected_check(clone: Path, source_head: str, publish_head: str) -> str:
+    for path in PROTECTED:
+        current = blob_at(clone, source_head, path)
+        incoming = blob_at(clone, publish_head, path)
+        if current is None or incoming is None:
+            raise PublishError(
+                f"protected file missing: {path} "
+                f"(current={current or 'missing'}, incoming={incoming or 'missing'})"
+            )
+        if current != incoming:
+            preview = diff_preview(clone, publish_head, source_head, path)
+            raise PublishError(
+                f"protected file differs: {path}\n"
+                f"  current local: {current}\n"
+                f"  incoming base: {incoming}\n"
+                f"  protected files must be byte-identical before publish.\n"
+                f"{preview}"
+            )
+    return f"protected: {len(PROTECTED)} files byte-identical"
+
+
+def build_content(clone: Path, source_head: str, publish_head: str) -> str:
+    tree = git(clone, "rev-parse", f"{source_head}^{{tree}}").stdout.strip()
+    message = (
+        "Publish the local tree\n\n"
+        f"source local: {source_head}\n"
+        f"base: {publish_head}\n"
+        "Content is one commit copied from the committed local tree. "
+        "The protected licence, notice and derivative files are "
+        "byte-identical to the base and are not changed."
+    )
+    return run(
+        ["git", "-C", str(clone), "commit-tree", tree, "-p", publish_head, "-m", message]
+    ).stdout.strip()
+
+
+def build_marker_commit(clone: Path, content: str) -> str:
+    index_path = clone / ".git" / "publish-marker-index"
+    index_path.unlink(missing_ok=True)
+    environment = dict(os.environ)
+    environment["GIT_INDEX_FILE"] = str(index_path)
+    run(
+        ["git", "-C", str(clone), "read-tree", f"{content}^{{tree}}"],
+        env=environment,
+        check=True,
+    )
+    for path in (ID_PATH, LOCAL_ID_PATH):
+        blob = git(
+            clone,
+            "hash-object",
+            "-w",
+            "--stdin",
+            input_data=(content + "\n").encode("utf-8"),
+            text=False,
+        ).stdout.strip().decode("ascii")
+        run(
+            [
+                "git",
+                "-C",
+                str(clone),
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"100644,{blob},{path}",
+            ],
+            env=environment,
+            check=True,
+        )
+    tree = run(["git", "-C", str(clone), "write-tree"], env=environment).stdout.strip()
+    message = (
+        "Record the published id\n\n"
+        f"Published content: {content}\n"
+        "Both id files carry the content commit that was pushed. "
+        "A commit cannot contain its own id, so this one-file-per-id marker "
+        "commit records it."
+    )
+    commit = run(
+        ["git", "-C", str(clone), "commit-tree", tree, "-p", content, "-m", message]
+    ).stdout.strip()
+    index_path.unlink(missing_ok=True)
+    return commit
+
+
+def read_id_file(repo: Path, ref: str, path: str) -> str:
+    result = git(repo, "show", f"{ref}:{path}", check=False)
+    if result.returncode != 0:
+        return ""
+    return result.stdout.strip()
+
+
+def check_incoming_ids(clone: Path, publish_head: str) -> str:
+    published = read_id_file(clone, publish_head, ID_PATH)
+    local = read_id_file(clone, publish_head, LOCAL_ID_PATH)
+    if not published and not local:
+        return "incoming: no id files; first publish"
+    if not published or not local:
+        raise PublishError(
+            "incoming id files are incomplete: "
+            f"{ID_PATH}={published or 'missing'}, "
+            f"{LOCAL_ID_PATH}={local or 'missing'}; refusing"
+        )
+    parent = git(clone, "rev-parse", f"{publish_head}^", check=False).stdout.strip()
+    if parent and published == local == parent:
+        return "incoming: both id files equal the content parent"
+    if (
+        publish_head == LEGACY_A827
+        and published == LEGACY_ID
+        and local == LEGACY_LOCAL
+    ):
+        return "incoming: legacy a827 repair; the marker will replace its bad pair"
+    raise PublishError(
+        "incoming id files are not a validated content/marker pair: "
+        f"{ID_PATH}={published}, {LOCAL_ID_PATH}={local}, "
+        f"head parent={parent or 'missing'}; refusing"
+    )
+
+
+def verify_remote_ids(clone: Path, content: str, remote_ref: str) -> tuple[str, str, str]:
+    head = git(clone, "rev-parse", remote_ref).stdout.strip()
+    parent = git(clone, "rev-parse", f"{head}^", check=False).stdout.strip()
+    published = read_id_file(clone, remote_ref, ID_PATH)
+    local = read_id_file(clone, remote_ref, LOCAL_ID_PATH)
+    fails = []
+    if published != content:
+        fails.append(f"{ID_PATH}={published or 'missing'}")
+    if local != content:
+        fails.append(f"{LOCAL_ID_PATH}={local or 'missing'}")
+    if parent != content:
+        fails.append(f"content {content[:12]} is not the direct parent of {head[:12]}")
+    if git(clone, "cat-file", "-e", content + "^{commit}", check=False).returncode != 0:
+        fails.append(f"content {content[:12]} is not a commit")
+    if fails:
+        raise PublishError(
+            "published id files do not agree with the remote: " + "; ".join(fails)
+        )
+    return head, published, local
 
 
 def remote_http(remote: str, filename: str) -> int:
@@ -415,14 +420,7 @@ def report(lines: list[str]) -> None:
 
 
 def main() -> int:
-    if "--rewrite-index" in sys.argv:
-        return rewrite_index()
-    if "--rewrite-message" in sys.argv:
-        return rewrite_message()
-    if "--rewrite-env" in sys.argv:
-        return rewrite_env()
-
-    parser = argparse.ArgumentParser(description="Publish the local line safely.")
+    parser = argparse.ArgumentParser(description="Publish the local tree safely.")
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--remote", default=REAL_REMOTE)
     parser.add_argument("--scratch", action="store_true")
@@ -432,7 +430,6 @@ def main() -> int:
     args = parser.parse_args()
 
     lines: list[str] = []
-    backup_path: Path | None = None
     try:
         source = args.source.resolve()
         real = args.remote.rstrip("/") == REAL_REMOTE.rstrip("/")
@@ -445,8 +442,7 @@ def main() -> int:
 
         source_head = git(source, "rev-parse", args.branch).stdout.strip()
         lines.append(f"source: {args.branch} {source_head}")
-        backup_path = backup(source, args.backup_root)
-        lines.append(f"backup: {backup_path}")
+        lines.append(f"backup: {backup(source, args.backup_root)}")
 
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         work = args.work_dir or DEFAULT_WORK_ROOT / f"publish-{stamp}"
@@ -455,7 +451,18 @@ def main() -> int:
         work.mkdir(parents=True)
 
         clone = work / "clone"
-        run(["git", "clone", "--no-local", "--no-hardlinks", "--branch", args.branch, str(source), str(clone)])
+        run(
+            [
+                "git",
+                "clone",
+                "--no-local",
+                "--no-hardlinks",
+                "--branch",
+                args.branch,
+                str(source),
+                str(clone),
+            ]
+        )
         run(["git", "-C", str(clone), "remote", "add", "publish", args.remote])
         fetch = run(["git", "-C", str(clone), "fetch", "publish", "main"], check=False)
         if fetch.returncode != 0:
@@ -463,68 +470,40 @@ def main() -> int:
         publish_head = git(clone, "rev-parse", "publish/main").stdout.strip()
         lines.append(f"publish base: {publish_head}")
 
-        base, base_source = find_base(clone, args.branch, "publish/main")
-        new_commits = int(git(clone, "rev-list", "--count", f"{base}..{args.branch}").stdout.strip())
-        lines.append(f"local base: {base[:12]} ({base_source}); new local commits: {new_commits}")
-        if new_commits == 0:
-            lines.append("nothing to publish; no push")
-            report(lines)
-            return 0
+        old_id = read_id_file(clone, publish_head, ID_PATH)
+        old_local = read_id_file(clone, publish_head, LOCAL_ID_PATH)
+        if old_id or old_local:
+            lines.append(
+                f"incoming id files: {ID_PATH}={old_id or 'missing'}; "
+                f"{LOCAL_ID_PATH}={old_local or 'missing'}"
+            )
 
-        run(["git", "-C", str(clone), "checkout", "-B", "publish", args.branch])
-        rebase = run(
-            ["git", "-C", str(clone), "rebase", "--onto", "publish/main", base, "publish"],
-            check=False,
-        )
-        if rebase.returncode != 0:
-            conflicts = git(clone, "diff", "--name-only", "--diff-filter=U").stdout.splitlines()
-            run(["git", "-C", str(clone), "rebase", "--abort"], check=False)
-            raise PublishError("rebase conflict: " + (", ".join(conflicts) or rebase.stderr.strip()[-1200:]))
+        lines.append(check_incoming_ids(clone, publish_head))
+        lines.append(protected_check(clone, source_head, publish_head))
 
-        marker = clone / MARKER
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(source_head + "\n", encoding="utf-8")
-        published_id = clone / PUBLISHED_ID
-        published_id.write_text(publish_head + "\n", encoding="utf-8")
-        git(clone, "add", MARKER, PUBLISHED_ID)
-        git(clone, "commit", "-m", "Record the published base and local head")
-        lines.append(f"local commits applied: {new_commits}")
+        content = build_content(clone, source_head, publish_head)
+        marker = build_marker_commit(clone, content)
+        git(clone, "checkout", "-B", "publish", marker)
+        lines.append(f"content commit: {content}")
+        lines.append(f"marker commit: {marker}")
+        lines.append("published id files: both set to the content id")
 
-        tree_check(clone)
-
-        before, _ = private_scan(clone, "publish", publish_head)
-        lines.append(
-            f"history name before: {before['commits']} new commits; "
-            f"files={before['files']} messages={before['messages']} "
-            f"metadata={before['metadata']} paths={before['paths']}"
-        )
-        if before["paths"]:
-            raise PublishError("private name in a committed path; refusing to rewrite a path")
-        rewritten = False
-        if before["files"] or before["messages"] or before["metadata"]:
-            rewrite_history(clone, clone / "scripts" / "publish.py")
-            rewritten = True
-            after, _ = private_scan(clone, "publish")
-            if after["files"] or after["messages"] or after["metadata"] or after["paths"]:
-                raise PublishError("history rewrite left a private name; refusing to push")
-            lines.append("history: rewritten; after counts all 0")
-        else:
-            lines.append("history: clean; no rewrite")
-
-        check_args = [sys.executable, "scripts/check_release.py"]
-        if rewritten:
-            check_args.append("--full-history")
-        else:
-            check_args.extend(["--history-base", publish_head])
+        check_args = [
+            sys.executable,
+            "scripts/check_release.py",
+            "--history-base",
+            publish_head,
+        ]
         check = run(check_args, cwd=clone, check=False)
         if check.returncode != 0:
-            raise PublishError("release check on the publish tree failed: " + check.stdout.strip()[-1600:])
-        lines.append(
-            "history scan: full history after rewrite"
-            if rewritten
-            else f"history scan: current tree + new since {publish_head[:12]}"
-        )
+            raise PublishError(
+                "release check on the publish tree failed: " + check.stdout.strip()[-1800:]
+            )
         lines.append("release check: PASS")
+        scan, _ = private_scan(clone, marker, publish_head)
+        if any(scan[key] for key in ("files", "messages", "metadata", "paths")):
+            raise PublishError(f"name guard on new commits: {scan}")
+        lines.append("new-commit name scan: 0")
 
         push = run(
             [
@@ -540,25 +519,29 @@ def main() -> int:
         )
         if push.returncode != 0:
             raise PublishError("push refused: " + push.stderr.strip()[-1200:])
-        published = git(clone, "rev-parse", "publish").stdout.strip()
-        lines.append(f"published: {published}")
+        run(["git", "-C", str(clone), "fetch", "publish", "main"])
+        remote_head, file_id, file_local = verify_remote_ids(clone, content, "publish/main")
+        lines.append(f"remote head after push: {remote_head}")
+        lines.append(f"{ID_PATH}: {file_id}")
+        lines.append(f"{LOCAL_ID_PATH}: {file_local}")
+        lines.append("read back: both id files equal the pushed content commit")
 
         fresh = work / "fresh"
         run(["git", "clone", args.remote, str(fresh)])
-        fresh_head = git(fresh, "rev-parse", "HEAD").stdout.strip()
-        if fresh_head != published:
-            raise PublishError(f"fresh clone id {fresh_head} does not match {published}")
-        lines.append("fresh clone: id matches")
+        fresh_head, fresh_id, fresh_local = verify_remote_ids(fresh, content, "HEAD")
+        if fresh_head != remote_head:
+            raise PublishError(f"fresh clone id {fresh_head} does not match {remote_head}")
+        lines.append("fresh clone: id matches; both id files read back")
         fresh_args = [sys.executable, "scripts/check_release.py"]
-        if rewritten:
-            fresh_args.append("--full-history")
         fresh_check = run(fresh_args, cwd=fresh, check=False)
         if fresh_check.returncode != 0:
-            raise PublishError("fresh clone release check failed: " + fresh_check.stdout.strip()[-1600:])
+            raise PublishError(
+                "fresh clone release check failed: " + fresh_check.stdout.strip()[-1800:]
+            )
         lines.append("fresh clone release check: PASS")
-        fresh_scan, _ = private_scan(fresh, "HEAD", publish_head)
+        fresh_scan, _ = private_scan(fresh, "HEAD", content)
         if any(fresh_scan[key] for key in ("files", "messages", "metadata", "paths")):
-            raise PublishError("fresh clone name scan is not zero")
+            raise PublishError(f"fresh clone name scan is not zero: {fresh_scan}")
         lines.append("fresh clone name scan: 0")
 
         if args.scratch:
@@ -570,10 +553,9 @@ def main() -> int:
             licence = remote_http(args.remote, "LICENSE")
             lines.append(f"README: {readme}")
             lines.append(f"LICENSE: {licence}")
-            conclusion, url = action_result(published)
+            conclusion, url = action_result(remote_head)
             lines.append(f"Actions: {conclusion} {url}")
 
-        lines.append(f"rewrite: {'yes' if rewritten else 'no'}")
         lines.append("refused: none")
         report(lines)
         return 0
