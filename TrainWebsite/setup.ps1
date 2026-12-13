@@ -23,15 +23,32 @@ Write-Host "  project: $Project"
 Write-Host ""
 
 # --- Python ---------------------------------------------------------------
-$Python = Join-Path $Project ".venv\Scripts\python.exe"
+$Venv = Join-Path $Project ".venv"
+$Python = Join-Path $Venv "Scripts\python.exe"
 if (-not (Test-Path $Python)) {
-    $Python = "python"
-    Write-Warning "No .venv found at $Project\.venv; using 'python' from PATH."
+    Write-Host "No .venv found; creating one with Python 3.12+..." -ForegroundColor DarkGray
+    $Launcher = Get-Command py -ErrorAction SilentlyContinue
+    if ($Launcher) {
+        & py -3.12 -m venv $Venv
+        if ($LASTEXITCODE -ne 0) { & py -3 -m venv $Venv }
+    } elseif (Get-Command python -ErrorAction SilentlyContinue) {
+        & python -m venv $Venv
+    } else {
+        throw "Python is not installed. Install Python 3.12+ from python.org, then run this again."
+    }
+    if (-not (Test-Path $Python)) {
+        throw "The .venv could not be created. Install Python 3.12+ and try again."
+    }
+    Write-Host "created .venv" -ForegroundColor Green
 }
 
 & $Python -c "import sys; print('python', sys.version.split()[0])"
 if ($LASTEXITCODE -ne 0) {
-    throw "Python is not runnable. Install Python 3.10+ or create the project .venv."
+    throw "Python is not runnable. Install Python 3.12+ or create the project .venv."
+}
+& $Python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)"
+if ($LASTEXITCODE -ne 0) {
+    throw "Python 3.12 or newer is required. Install it from python.org, remove .venv, then run this again."
 }
 
 Write-Host "checking CUDA build of PyTorch..." -ForegroundColor DarkGray
@@ -52,11 +69,14 @@ except Exception as exc:
 if (-not $SkipInstall) {
     if (Test-Path $Requirements) {
         Write-Host "installing requirements..." -ForegroundColor DarkGray
-        & $Python -m pip install -r $Requirements
+        & $Python -m pip install -r $Requirements --extra-index-url https://download.pytorch.org/whl/cu132
     } else {
         Write-Warning "requirements.txt not found; installing the trainer's known packages."
         & $Python -m pip install bitsandbytes accelerate fastapi uvicorn psutil gguf pyarrow `
-            huggingface_hub datasets sentencepiece
+            huggingface_hub datasets sentencepiece --extra-index-url https://download.pytorch.org/whl/cu132
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Package install failed. Read the pip line above, then run Start-TrainWebsite.cmd again."
     }
 }
 
@@ -107,6 +127,14 @@ if ($LlamaCpp) {
     }
 } elseif (-not (Test-Path (Join-Path $ToolsLlama "convert_hf_to_gguf.py"))) {
     Write-Host "GGUF conversion is not installed yet. Re-run: .\setup.ps1 -LlamaCpp" -ForegroundColor Yellow
+}
+
+# A complete install leaves this marker. Start-TrainWebsite.cmd requires it,
+# so an interrupted or partial .venv is repaired instead of skipped.
+if (-not $SkipInstall) {
+    $ReadyMarker = Join-Path $Venv ".bubba-ready"
+    Set-Content -LiteralPath $ReadyMarker -Value ("ready " + (Get-Date -Format o)) -Encoding UTF8
+    Write-Host "venv ready marker: $ReadyMarker" -ForegroundColor Green
 }
 
 Write-Host ""

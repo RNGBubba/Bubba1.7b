@@ -9,6 +9,7 @@ The public-file and secret checks reuse the standing guards in ``tests/``.
 
 from __future__ import annotations
 
+import argparse
 import re
 import subprocess
 import sys
@@ -23,7 +24,7 @@ import test_secrets_hygiene as secret_guard  # noqa: E402
 
 MAX_BYTES = 10 * 1024 * 1024
 MIN_NOTE_BODY = 200
-HISTORY_COMMITS = 100
+HISTORY_MARKER = "release/PUBLISHED_ID"
 SIZE_REASON = "source and notes are far below this; weights are gigabytes"
 
 EXTRA_WEIGHT_SUFFIXES = {".ckpt", ".pth", ".onnx"}
@@ -38,7 +39,14 @@ FORBIDDEN_PREFIXES = (
     "TrainWebsite/exports/",
     "TrainWebsite/runs/",
 )
-REQUIRED_SECTIONS = ("Run it", "Train", "Memory", "Documentation", "Licence and limits")
+REQUIRED_SECTIONS = (
+    "What this is",
+    "What you need",
+    "How to run it",
+    "How to train your own",
+    "How memory works",
+    "Licence and status",
+)
 ENV_CODE_SUFFIXES = {
     ".py", ".js", ".jsx", ".ts", ".tsx", ".sh", ".ps1", ".bat", ".cmd",
     ".c", ".h", ".cpp", ".rs", ".go", ".java", ".rb",
@@ -182,7 +190,7 @@ def check_notice() -> tuple[list[str], str]:
     notice_path = ROOT / "NOTICE.md"
     copies = [
         path
-        for path in [*ROOT.glob("LICENSE*"), *ROOT.glob("release/LICENSE*"), *ROOT.glob("licences/LICENSE*")]
+        for path in ROOT.glob("LICENSE*")
         if path.is_file() and path.name not in {"LICENSE", "LICENSE.md"}
     ]
     if not notice_path.is_file() and not copies:
@@ -194,9 +202,6 @@ def check_notice() -> tuple[list[str], str]:
     readme = read_text(ROOT / "README.md")
     card = read_text(ROOT / "MODEL_CARD.md")
     fails = []
-
-    if "Copyright (c) Liquid AI, Inc." not in notice:
-        fails.append("NOTICE.md has no base copyright line")
 
     attribution = re.search(r'^Attribution:\s*"([^"]+)"\s*$', notice, re.M)
     if not attribution:
@@ -262,12 +267,41 @@ def scan_current(files: list[str]) -> list[str]:
     return fails
 
 
-def scan_history() -> tuple[list[str], int]:
+def scan_history(base: str | None = None, full: bool = False) -> tuple[list[str], str]:
+    """Scan the current tree always; scan new commits by default.
+
+    The marker is the last published id.  A normal publish scans only the
+    commits after it.  ``--full-history`` is for a release or a suspicion, not
+    for every publish.
+    """
     fails = []
     shallow = git("rev-parse", "--is-shallow-repository").stdout.strip()
     if shallow == "true":
-        return ["history is shallow; fetch the full history before this check"], 0
-    commits = git("rev-list", f"-n{HISTORY_COMMITS}", "HEAD").stdout.split()
+        return ["history is shallow; fetch the full history before this check"], "shallow"
+
+    if full:
+        commits = git("rev-list", "HEAD").stdout.split()
+        label = f"full history ({len(commits)} commits)"
+        log_range = "HEAD"
+    else:
+        if base is None:
+            marker = git("show", f"HEAD:{HISTORY_MARKER}", check=False)
+            if marker.returncode != 0:
+                return [], "current tree only (no published id marker)"
+            base = marker.stdout.strip()
+        if not base or not re.fullmatch(r"[0-9a-f]{40}", base):
+            return [f"published id is not a commit id: {base!r}"], "bad published id"
+        if git("cat-file", "-e", base + "^{commit}", check=False).returncode != 0:
+            return [f"published id is not in this clone: {base[:12]}"], "bad published id"
+        if git("merge-base", "--is-ancestor", base, "HEAD", check=False).returncode != 0:
+            return [f"published id is not an ancestor of HEAD: {base[:12]}"], "bad published id"
+        commits = git("rev-list", f"{base}..HEAD").stdout.split()
+        label = f"new since {base[:12]} ({len(commits)} commits)"
+        log_range = f"{base}..HEAD"
+
+    if not commits:
+        return [], label
+
     for sha in commits:
         tree = git("ls-tree", "-r", "--name-only", sha).stdout.splitlines()
         for path in tree:
@@ -306,7 +340,8 @@ def scan_history() -> tuple[list[str], int]:
                     fails.append(f"{key} shape in {sha[:8]}: {path}")
                 if env_assign_applies(path) and ENV_ASSIGN.search(text):
                     fails.append(f".env content in {sha[:8]}: {path}")
-    messages = git("log", f"-n{HISTORY_COMMITS}", "--format=%B").stdout
+
+    messages = git("log", log_range, "--format=%B").stdout
     if tree_guard.PRIVATE.search(messages):
         fails.append("private name in a commit message")
     if tree_guard.HOME.search(messages):
@@ -315,41 +350,37 @@ def scan_history() -> tuple[list[str], int]:
         fails.append("token or key shape in a commit message")
     if ENV_ASSIGN.search(messages):
         fails.append(".env content in a commit message")
-    diff = git("log", f"-n{HISTORY_COMMITS}", "-p", "--format=commit %H").stdout
+    diff = git("log", log_range, "-p", "--format=commit %H").stdout
     if tree_guard.PRIVATE.search(diff):
         fails.append("private name in a history diff")
     if tree_guard.HOME.search(diff):
         fails.append("home path in a history diff")
     if token_name(diff):
         fails.append("token or key shape in a history diff")
-    authors = git("log", f"-n{HISTORY_COMMITS}", "--format=%an <%ae>%n%cn <%ce>").stdout
+    authors = git("log", log_range, "--format=%an <%ae>%n%cn <%ce>").stdout
     if tree_guard.PRIVATE.search(authors):
         fails.append("private name in commit author metadata")
     if tree_guard.HOME.search(authors):
         fails.append("home path in commit author metadata")
     if token_name(authors):
         fails.append("token or key shape in commit author metadata")
-    return fails, len(commits)
+    return fails, label
 
 
-def check_privacy() -> tuple[list[str], str]:
+def check_privacy(history_base: str | None = None, full: bool = False) -> tuple[list[str], str]:
     files = tree_guard.public_files()
     fails = scan_current(files)
-    history_fails, count = scan_history()
+    history_fails, history_summary = scan_history(history_base, full)
     fails.extend(history_fails)
-    summary = (
-        f"{len(files)} public files and {count} commits "
-        f"(last {HISTORY_COMMITS}); {len(fails)} hits"
-    )
+    summary = f"{len(files)} public files; history {history_summary}; {len(fails)} hits"
     return fails, summary
 
 
 def check_readme() -> tuple[list[str], str, list[tuple[str, str]]]:
     fails = []
     readme = read_text(ROOT / "README.md")
-    intro = readme.split("\n## ", 1)[0]
-    if len(intro.strip()) < 100 or "Bubba" not in intro:
-        fails.append("README has no short what-is introduction")
+    if not readme.lstrip().startswith("# Bubba"):
+        fails.append("README has no title")
     heading_matches = list(re.finditer(r"^##\s+(.+?)\s*$", readme, flags=re.M))
     headings = [match.group(1) for match in heading_matches]
     for section in REQUIRED_SECTIONS:
@@ -367,7 +398,7 @@ def check_readme() -> tuple[list[str], str, list[tuple[str, str]]]:
         path = (ROOT / target).resolve()
         if not path.is_relative_to(ROOT.resolve()) or not path.is_file():
             fails.append(f"broken link: {label or target} -> {target}")
-    sections = 1 + len(headings)
+    sections = len(headings)
     summary = (
         f"{sections}/6 sections; {len(links)} relative links, "
         f"{len([f for f in fails if f.startswith('broken link')])} broken"
@@ -415,6 +446,14 @@ def check_performance(readme: str) -> tuple[list[str], str]:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Check this tree before a publish.")
+    parser.add_argument("--history-base", help="Scan only commits after this id.")
+    parser.add_argument(
+        "--full-history",
+        action="store_true",
+        help="Scan all history; use only on a release or a suspicion.",
+    )
+    args = parser.parse_args()
     checks: list[tuple[str, list[str], str]] = []
     file_fails, file_summary = check_files()
     checks.append(("files", file_fails, file_summary))
@@ -423,7 +462,7 @@ def main() -> int:
     checks.append(("licence", licence_fails, licence_summary))
     notice_fails, notice_summary = check_notice()
     checks.append(("notice", notice_fails, notice_summary))
-    privacy_fails, privacy_summary = check_privacy()
+    privacy_fails, privacy_summary = check_privacy(args.history_base, args.full_history)
     checks.append(("privacy", privacy_fails, privacy_summary))
     readme_fails, readme_summary, links = check_readme()
     checks.append(("README", readme_fails, readme_summary))

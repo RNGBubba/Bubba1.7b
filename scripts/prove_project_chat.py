@@ -170,6 +170,7 @@ def preflight(site: str) -> dict[str, Any]:
 
 def _counts(database: Path) -> dict[str, int]:
     connection = sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
     try:
         return table_counts(connection)
     finally:

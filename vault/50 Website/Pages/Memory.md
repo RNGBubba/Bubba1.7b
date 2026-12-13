@@ -63,5 +63,5 @@ Back to [[50 Website]].
 
 - J-Space capture, Graph RAG and the memory snapshot still return `503 not_built`; the page says so.
 - The node-detail route still returns `404` for a node id; the page shows the graph table, not a node-detail panel.
-- No real Chat turn ran with a selected project in this pass (no model). The page line and the request shape are tested; the live answer path is not.
+- The real Chat turn used project alpha on 2026-12-12: it answered `ALPHA-731`, used only the alpha record and saved `This turn ran as Project alpha + shared.` The proof restored the store with 0 proof rows.
 - The Chat page now uses memory. Each used record is listed under the answer with its id, project, day, first line, score, matched words and live-check state; a check that did not run says not re-checked; an attempted failed check says when it ran and why it did not verify. No records says whether the answer came from weights or refused. A cited id that serving did not use is flagged with the real used ids kept. The list is not a card or panel. A stopped tool turn keeps the marker. That path is documented in [[Chat]].

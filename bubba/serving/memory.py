@@ -400,6 +400,38 @@ def question_from(messages: list[dict[str, Any]]) -> str:
     return ""
 
 
+MEMORY_OFF_REASON = "memory is off for this request; the answer is not memory-grounded"
+
+
+def memory_off_meta() -> dict[str, Any]:
+    """The marker for an explicit ``memory:false`` request.
+
+    This is a diagnostic/unsourced path, never a memory-grounded route. The
+    store may exist, but this turn did not read it, so ``used`` is empty and
+    ``sourced`` is false. The route must show this marker, not omit memory and
+    let the answer look grounded.
+    """
+
+    return {
+        "available": False,
+        "used": [],
+        "left_out": 0,
+        "reason": MEMORY_OFF_REASON,
+        "error": "",
+        "budget_chars": 0,
+        "block_chars": 0,
+        "sourced": False,
+        "refused": None,
+        "unsourced": True,
+    }
+
+
+def memory_is_off(payload: dict[str, Any]) -> bool:
+    """Whether the request explicitly turns memory off."""
+
+    return payload.get("memory") is False
+
+
 def prepare_chat(reader: MemoryReader | None, payload: dict[str, Any]) -> PreparedChat | None:
     """Replace ``payload['messages']`` with the fixed memory order.
 
@@ -415,9 +447,10 @@ def prepare_chat(reader: MemoryReader | None, payload: dict[str, Any]) -> Prepar
         # A malformed message is the child's 400, not a handler crash and not
         # a silent drop: send the body through unchanged.
         return None
-    if payload.get("memory") is False:
+    if memory_is_off(payload):
         # The site's switch is explicit. Do not search, do not add a block,
-        # and return no panel metadata for this request.
+        # and return no prepared memory. The proxy adds the unsourced marker;
+        # thinking-on with memory off is a diagnostic, never a memory route.
         return None
     question = question_from(messages)
     error = ""
@@ -580,10 +613,13 @@ __all__ = [
     "MemoryReader",
     "MemoryRecord",
     "MemoryUnavailable",
+    "MEMORY_OFF_REASON",
     "PreparedChat",
     "answer_is_refusal",
     "build_block",
     "cited_records",
+    "memory_is_off",
+    "memory_off_meta",
     "prepare_chat",
     "refusal_prefix_before_fact",
     "safe_text",

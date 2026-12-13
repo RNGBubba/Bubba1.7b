@@ -146,18 +146,29 @@ def validate_arguments(arguments: Mapping[str, Any], schema: Mapping[str, Any]) 
 
 
 class ToolLoopError(RuntimeError):
-    """The loop could not finish."""
+    """The loop could not finish; ``partial`` keeps the calls and usage it made."""
+
+    def __init__(self, message: str, *, partial: dict[str, Any] | None = None) -> None:
+        self.partial: dict[str, Any] = dict(partial or {})
+        super().__init__(message)
 
 
 class ToolLoopExhausted(ToolLoopError):
     """The model kept calling tools instead of answering."""
 
-    def __init__(self, rounds: int, last_calls: list[str]) -> None:
+    def __init__(
+        self,
+        rounds: int,
+        last_calls: list[str],
+        *,
+        partial: dict[str, Any] | None = None,
+    ) -> None:
         self.rounds = rounds
         self.last_calls = tuple(last_calls)
         super().__init__(
             f"the model called tools in all {rounds} rounds and never answered; "
-            f"last calls: {', '.join(last_calls) or 'none'}"
+            f"last calls: {', '.join(last_calls) or 'none'}",
+            partial=partial,
         )
 
 
@@ -368,7 +379,19 @@ class ToolLoop:
         memory: dict[str, Any] = {}
         choice = tool_choice
         for round_index in range(1, self.max_rounds + 1):
-            result = self._ask(messages, stream=stream, tool_choice=choice)
+            try:
+                result = self._ask(messages, stream=stream, tool_choice=choice)
+            except ToolLoopError as exc:
+                if not exc.partial:
+                    exc.partial = self._partial(
+                        steps=steps,
+                        finish_reasons=finish_reasons,
+                        timings=timings,
+                        usages=usages,
+                        memory=memory,
+                        rounds=round_index,
+                    )
+                raise
             choice = "auto"
             finish_reasons.append(str(result["finish_reason"]))
             timings.append(dict(result.get("timings") or {}))
@@ -379,11 +402,29 @@ class ToolLoop:
             if not calls:
                 if result["finish_reason"] == "length":
                     raise ToolLoopError(
-                        f"the model hit max_tokens ({self.max_tokens}) before it answered"
+                        f"the model hit max_tokens ({self.max_tokens}) before it answered",
+                        partial=self._partial(
+                            steps=steps,
+                            finish_reasons=finish_reasons,
+                            timings=timings,
+                            usages=usages,
+                            memory=memory,
+                            rounds=round_index,
+                        ),
                     )
                 answer = str(result["content"]).strip()
                 if not answer:
-                    raise ToolLoopError("the model returned no text and no tool call")
+                    raise ToolLoopError(
+                        "the model returned no text and no tool call",
+                        partial=self._partial(
+                            steps=steps,
+                            finish_reasons=finish_reasons,
+                            timings=timings,
+                            usages=usages,
+                            memory=memory,
+                            rounds=round_index,
+                        ),
+                    )
                 messages.append({"role": "assistant", "content": result["content"]})
                 return ToolRun(
                     question=question,
@@ -442,7 +483,47 @@ class ToolLoop:
         raise ToolLoopExhausted(
             self.max_rounds,
             [step.name for step in steps if step.round == self.max_rounds],
+            partial=self._partial(
+                steps=steps,
+                finish_reasons=finish_reasons,
+                timings=timings,
+                usages=usages,
+                memory=memory,
+                rounds=self.max_rounds,
+            ),
         )
+
+    def _partial(
+        self,
+        *,
+        steps: list[ToolStep],
+        finish_reasons: list[str],
+        timings: list[dict[str, Any]],
+        usages: list[dict[str, Any]],
+        memory: dict[str, Any],
+        rounds: int,
+    ) -> dict[str, Any]:
+        """The calls and usage spent before the loop stopped.
+
+        A cap before the first tool call is distinguished from a cap after a
+        tool call; the caller needs both counts. The current round's usage is
+        missing when ``_ask`` itself failed (a 500 has no usage body).
+        """
+
+        finish = tuple(finish_reasons)
+        first = finish[0] if finish else ""
+        return {
+            "steps": tuple(steps),
+            "finish_reasons": finish,
+            "timings": tuple(timings),
+            "usage": tuple(usages),
+            "memory": dict(memory),
+            "rounds": int(rounds),
+            "max_tokens": self.max_tokens,
+            "cap_reached": "length" in finish,
+            "cap_before_tool": bool(first == "length" and not steps),
+            "rounds_with_usage": len(usages),
+        }
 
     @staticmethod
     def _arguments(raw: Any) -> dict[str, Any] | None:
@@ -516,7 +597,14 @@ class ToolLoop:
                 data = line[6:]
                 if data == "[DONE]":
                     break
-                chunk = json.loads(data)
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError as exc:
+                    # A cut tool-call chunk must be a loop error, not a bare
+                    # JSON error: the caller needs the partial state.
+                    raise ToolLoopError(
+                        f"the server sent a truncated stream chunk: {exc}"
+                    ) from exc
                 if chunk.get("timings"):
                     timings = dict(chunk["timings"])
                 if chunk.get("usage"):

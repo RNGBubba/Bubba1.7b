@@ -10,8 +10,9 @@ path: TrainWebsite
 
 The website is the local console for training, serving, chatting, coding and evaluating. This index points at the rebuilt pages in `E:\BubbaAIv2`, not the retired old skeleton.
 
-## The eight pages
+## The pages
 
+- [[Pages/Setup|Setup]]: `/setup` - the first-run check: Windows, Python, venv, CUDA torch, base, model files, two drives, store and port; one button for the safe missing steps.
 - [[Pages/Start|Start]]: `/` - health, card, RAM, models, active job, snapshot, hidden legacy count.
 - [[Pages/Train|Train]]: `/train` - models, datasets, new run, runs, snapshots.
 - [[Pages/Serve|Serve]]: `/serve` - llama.cpp release path, context 4,096 to 262,144, the server's own health and exact command, the sourced VRAM line, start and stop.
@@ -23,8 +24,8 @@ The website is the local console for training, serving, chatting, coding and eva
 
 ## The state today
 
-- The new pages are live from `E:\BubbaAIv2`. `/api/health` answers; all eight pages return 200.
-- The pages call `/api/v2` (98 method routes on 2026-12-12; 217 method routes in total). The old `/api` remains for the carried tests.
+- The new pages are live from `E:\BubbaAIv2`. `/api/health` answers; all eight daily pages and `/setup` return 200. The first visit opens `/setup` until the setup flag is written.
+- The pages call `/api/v2` (103 method routes on 2026-12-12; 203 method routes in total). The old `/api` remains for the carried tests.
 - The earlier Chat/Eval/site-rebuild group was **90 passed, 4 skipped**. After the latest fixes, the Chat/site-rebuild pair is **96 passed, 1 skipped** (67 site-rebuild, 29 stop/tool); the only defect skip is D17. The whole site test directory was **733 passed, 11 skipped, 1 failed** before these fixes and was not rerun; its one failure is the path guard on four scripts from another owner (two tracked, two untracked). [[Path Guard Known Issues]] has the guard state.
 - Feature parity is **17 built, 21 partial, 12 open, 1 dropped**. Chat tools are built (feature 51), and the train export row is now partial with a real job. The rest is not a finished parity pass.
 - D05, D12, D18 and D29 have passing tests. D05, D18 and D29 are this pass's fixes; D12 is a regression guard on a cleanup that existed at HEAD. D08 is partial on the eval consumer and D17 has no dashboard worker; both belong to the eval workstream and were left there. D10 is closed by the real serve test; D11 checks the serving config; D24 is closed by a real eval result row; D34 is closed by the eval-stop ownership test. The rest of the 38 have a passing test or a stated reason.

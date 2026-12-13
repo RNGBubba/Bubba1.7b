@@ -39,6 +39,8 @@ from .memory import (
     MemoryReader,
     PreparedChat,
     answer_is_refusal,
+    memory_is_off,
+    memory_off_meta,
     prepare_chat,
     sourced_answer,
     strip_refusal_prefix,
@@ -711,13 +713,22 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             length = 0
         body = self.rfile.read(length) if length else None
         memory_meta: PreparedChat | None = None
+        memory_off = False
         if (
             self.command == "POST"
             and urlparse(self.path).path == "/v1/chat/completions"
             and body
-            and self.app.memory is not None
         ):
-            memory_meta, body = self._with_memory(body)
+            try:
+                request_payload = json.loads(body)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                request_payload = None
+            if isinstance(request_payload, dict) and memory_is_off(request_payload):
+                # The turn asked for no memory. Keep the body unchanged and mark
+                # the answer unsourced; this path is a diagnostic, not a route.
+                memory_off = True
+            elif self.app.memory is not None:
+                memory_meta, body = self._with_memory(body)
         headers = {
             key: value
             for key, value in self.headers.items()
@@ -740,6 +751,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 if memory_meta is not None:
                     data, computed = self._annotate_with_meta(data, memory_meta)
                     marker = self._response_marker(computed, memory_meta)
+                elif memory_off:
+                    data = self._annotate_unsourced(data)
+                    marker = memory_off_meta()
                 self.send_response(reply.status)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(data)))
@@ -763,6 +777,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     stream_answer, memory_meta.block.records
                 )
                 stream_meta["refused"] = answer_is_refusal(stream_answer)
+            elif memory_off:
+                stream_meta = memory_off_meta()
             self.send_response(reply.status)
             self.send_header("Content-Type", content_type)
             self.send_header("Cache-Control", "no-cache, no-transform")
@@ -859,6 +875,23 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         """Add the result object to a finished chat answer."""
 
         return _ProxyHandler._annotate_with_meta(data, prepared)[0]
+
+    @staticmethod
+    def _annotate_unsourced(data: bytes) -> bytes:
+        """Mark a finished answer as unsourced when memory is off.
+
+        The result object is present with no records, so a client cannot read
+        the absence of ``bubba_memory`` as a memory-grounded answer.
+        """
+
+        try:
+            payload = json.loads(data)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return data
+        if not isinstance(payload, dict):
+            return data
+        payload["bubba_memory"] = memory_off_meta()
+        return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
     @staticmethod
     def _annotate_stream(data: bytes, prepared: PreparedChat) -> bytes:

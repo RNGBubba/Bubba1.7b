@@ -845,6 +845,87 @@ B.pages.eval = async function evalPage() {
   }));
 };
 
+// ---------------------------------------------------------------------- Setup
+B.pages.setup = async function setupPage() {
+  const state = await B.api('/setup');
+  drawSetup(state);
+};
+
+function setupCheckRow(check) {
+  const status = check.ok ? 'Found' : 'Missing';
+  const cls = check.ok ? 'good' : 'bad';
+  return `<li class="setup-check ${check.ok ? 'ok' : 'bad'}">
+    <div class="spread"><div class="row"><span class="setup-mark ${cls}" aria-hidden="true">${check.ok ? '✓' : '!'}</span><strong>${B.esc(check.label)}</strong></div><span class="pill ${cls}">${status}</span></div>
+    <p>${B.esc(check.detail)}</p>
+    ${check.ok ? '' : `<p class="setup-action"><strong>What to do:</strong> ${B.esc(check.action)}</p>`}
+  </li>`;
+}
+
+function setupStepRow(step) {
+  const label = step.state === 'failed' ? 'Stopped' : step.state === 'fixed' ? 'Fixed' : 'Found';
+  const cls = step.state === 'failed' ? 'bad' : step.state === 'fixed' ? 'good' : '';
+  return `<li class="setup-step ${cls}"><div class="spread"><strong>${B.esc(step.label)}</strong><span class="pill ${cls}">${label}</span></div><p>${B.esc(step.detail)}</p>${step.state === 'failed' ? `<p class="setup-action"><strong>What to do:</strong> ${B.esc(step.action)}</p>` : ''}</li>`;
+}
+
+function drawSetup(state) {
+  const root = B.$('#app');
+  const failed = (state.checks || []).filter((check) => !check.ok);
+  const ready = !!state.ready;
+  const completed = !!state.completed;
+  const buttonLabel = !ready
+    ? (completed ? 'Fix what changed' : 'Set up what is missing')
+    : completed ? 'Run the check again' : 'Finish setup';
+  const stepBlock = (state.steps || []).length ? `<section class="section"><div class="section-head"><div><h2>What the button did</h2><p>It stops at the first failure. A step after that was not run.</p></div><span class="pill ${state.stopped_at ? 'bad' : 'good'}">${state.stopped_at ? 'stopped' : 'ready'}</span></div><ol class="setup-steps">${state.steps.map(setupStepRow).join('')}</ol>${state.stopped_at ? `<div class="note bad" style="margin-top:12px"><strong>Stopped at ${B.esc(state.stopped_at)}.</strong><p>${B.esc(state.stopped_reason || 'The first missing step did not pass.')}</p></div>` : ''}</section>` : '';
+  root.innerHTML = `
+    <section class="hero">
+      <span class="kicker">first run · local only</span>
+      <h2>Set up this PC before the model starts.</h2>
+      <p>This page checks the machine and makes the safe local repair. It does not ask for a login, an account or a cloud key. Everything stays on this PC.</p>
+      <p class="small" style="margin-top:10px">${completed && !ready ? 'Setup was complete, but a check now needs attention. Fix it here, then finish again.' : completed ? `Setup is complete${state.completed_at ? ' (last checked ' + B.esc(state.completed_at) + ')' : ''}.` : 'This page appears first and steps aside after you finish. Use Setup in the header to return.'}</p>
+    </section>
+    <div class="grid two setup-grid">
+      <article class="card">
+        <div class="spread"><h3>What this needs</h3><span class="pill">no cloud</span></div>
+        <ul class="setup-needs">${(state.needs || []).map((item) => `<li><strong>${B.esc(item.label)}</strong><span>${B.esc(item.detail)}</span></li>`).join('')}</ul>
+      </article>
+      <article class="card">
+        <div class="spread"><h3>What this PC has</h3><span class="pill ${ready ? 'good' : 'warn'}">${failed.length ? failed.length + ' missing' : 'all found'}</span></div>
+        <p class="small" style="margin-top:8px">${B.esc(state.summary || 'The check has not answered yet.')}</p>
+        <ol class="setup-checks">${(state.checks || []).map(setupCheckRow).join('')}</ol>
+        <div class="row" style="margin-top:14px"><button class="btn primary" type="button" data-setup-run>${B.esc(buttonLabel)}</button></div>
+        <p class="small faint" style="margin-top:8px">${ready ? (completed ? 'The local setup is recorded. The header link runs the checks again.' : 'All checks pass. Finish setup to open Start next time.') : 'The button makes the safe missing local repair. If a step cannot be fixed here, it stops with the plain reason and the next action.'}</p>
+      </article>
+    </div>
+    ${failed.length ? `<div class="note warn" style="margin-top:16px"><strong>The first thing to fix is ${B.esc(failed[0].label)}.</strong><p>${B.esc(failed[0].detail)} ${B.esc(failed[0].action)}</p></div>` : ''}
+    ${stepBlock}
+    <section class="section"><div class="card"><h3>Where this runs</h3><div class="kv" style="margin-top:10px"><dt>Project</dt><dd class="mono small">${B.esc(state.project || 'not reported')}</dd><dt>Base folder</dt><dd class="mono small">${B.esc(state.base_model || 'not set in configs/paths.json')}</dd><dt>Store</dt><dd class="mono small">${B.esc(state.store || 'not reported')}</dd><dt>Port</dt><dd>${B.esc(state.port || 'not reported')} (loopback only)</dd></div><p class="small" style="margin-top:10px"><strong>Model files:</strong> the public copy is <a href="https://huggingface.co/LiquidAI/LFM3-1.7B" target="_blank" rel="noopener">huggingface.co/LiquidAI/LFM3-1.7B</a>. It needs no account or token. The LFM Open License v1.0 applies: free for annual revenue under $10 million, not open source. This page does not download the files.</p><p class="small faint" style="margin-top:8px">The page reads the paths and checks the machine. It never downloads model weights and never signs in to a service.</p></div></section>`;
+  const run = B.$('[data-setup-run]', root);
+  if (run) run.addEventListener('click', async () => {
+    run.disabled = true;
+    run.textContent = ready ? (completed ? 'Checking...' : 'Finishing...') : 'Setting up...';
+    try {
+      if (ready) {
+        if (completed) {
+          const fresh = await B.api('/setup');
+          drawSetup(fresh);
+          B.toast(fresh.ready ? 'The PC is ready.' : 'A check needs attention.', !fresh.ready);
+        } else {
+          const done = await B.post('/setup/complete');
+          B.toast('Setup is complete. Opening Start.');
+          B.go('/');
+        }
+      } else {
+        const result = await B.post('/setup/run');
+        drawSetup(result);
+        B.toast(result.ready ? 'All checks pass. Finish setup when you are ready.' : `Stopped at ${result.stopped_at || 'the first missing step'}.`, !result.ready);
+      }
+    } catch (error) {
+      B.toast(error.message, true);
+      if (run) { run.disabled = false; run.textContent = buttonLabel; }
+    }
+  });
+}
+
 // ------------------------------------------------------------------- Settings
 B.pages.settings = async function settingsPage() {
   const [settings, processes, health] = await Promise.all([

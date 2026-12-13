@@ -8,9 +8,13 @@ path: TrainWebsite/start.ps1
 
 # Running the Site
 
-The site is the local console for the eight rebuilt pages. It binds loopback only at `127.0.0.1:8765` by default.
+The site is the local console for the eight daily rebuilt pages and the first-run Setup page. It binds loopback only at `127.0.0.1:8765` by default.
 
 ## Start
+
+For the normal first run, double-click `Start-TrainWebsite.cmd`. It creates `.venv` when it is missing, runs the existing `setup.ps1`, and starts the existing `start.ps1`. Open `http://127.0.0.1:8765`; the first page is `/setup` until every check passes and you press **Finish setup**. The header **Setup** link keeps a way back.
+
+The manual start is:
 
 ```powershell
 cd E:\BubbaAIv2

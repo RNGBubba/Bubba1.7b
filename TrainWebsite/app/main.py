@@ -135,7 +135,7 @@ def site_start() -> FileResponse:
     return FileResponse(SITE_WEB / "index.html")
 
 
-for _page in ("train", "serve", "chat", "code", "memory", "eval", "settings"):
+for _page in ("setup", "train", "serve", "chat", "code", "memory", "eval", "settings"):
 
     def _site_page(_path: str = _page) -> FileResponse:
         return FileResponse(SITE_WEB / "index.html")

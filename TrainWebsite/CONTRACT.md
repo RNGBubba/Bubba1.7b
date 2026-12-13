@@ -943,11 +943,14 @@ when one is missing from this file, so this table cannot go stale.
 
 ## Rebuilt API (/api/v2)
 
-The eight rebuilt pages use `/api/v2`. The old `/api` table above is kept for the carried tests. This section lists every v2 route so `test_every_route_is_in_contract_md` covers the rebuilt surface too.
+The rebuilt pages use `/api/v2`. Setup is the first-run page; the other eight are the daily pages. The old `/api` table above is kept for the carried tests. This section lists every v2 route so `test_every_route_is_in_contract_md` covers the rebuilt surface too.
 
 | Method | Path |
 | --- | --- |
 | GET | `/api/v2/health` |
+| GET | `/api/v2/setup` |
+| POST | `/api/v2/setup/run` |
+| POST | `/api/v2/setup/complete` |
 | GET | `/api/v2/doctor` |
 | POST | `/api/v2/doctor` |
 | GET | `/api/v2/processes` |
@@ -968,6 +971,7 @@ The eight rebuilt pages use `/api/v2`. The old `/api` table above is kept for th
 | POST | `/api/v2/datasets/import` |
 | DELETE | `/api/v2/datasets/{dataset_id}` |
 | GET | `/api/v2/train/defaults` |
+| POST | `/api/v2/train/preflight` |
 | POST | `/api/v2/train/runs` |
 | GET | `/api/v2/train/runs` |
 | GET | `/api/v2/train/runs/{run_id}` |
@@ -1007,6 +1011,7 @@ The eight rebuilt pages use `/api/v2`. The old `/api` table above is kept for th
 | GET | `/api/v2/chat/tools` |
 | PUT | `/api/v2/chat/tools` |
 | GET | `/api/v2/memory/status` |
+| GET | `/api/v2/memory/projects` |
 | GET | `/api/v2/memory/records` |
 | DELETE | `/api/v2/memory/records/{record_id}` |
 | GET | `/api/v2/memory/graph` |

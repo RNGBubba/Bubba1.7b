@@ -1,0 +1,3648 @@
+{
+  "schema": "reasoning-memory-caps/1",
+  "status": "measured",
+  "stub": false,
+  "generated_at": "2026-12-13T00:00:45Z",
+  "source_report": "reports/reasoning_memory_2026-12-12.json",
+  "raw_report": "E:\\BubbaAIv2-tmp\\reasoning_memory_caps_raw.json",
+  "model": {
+    "gguf": "F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf",
+    "exe": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe",
+    "context": 8192,
+    "interpreter": "E:\\BubbaAIv2-s1-venv\\Scripts\\python.exe",
+    "config": "E:\\BubbaAIv2\\configs\\serving-llamacpp.json",
+    "max_rounds": 4
+  },
+  "questions": [
+    "real-same-01",
+    "real-same-02",
+    "real-same-03",
+    "real-same-04",
+    "real-same-05",
+    "real-same-06",
+    "real-same-07",
+    "real-same-08",
+    "real-same-09",
+    "real-same-10",
+    "real-diff-22",
+    "real-diff-24",
+    "real-diff-25",
+    "real-diff-26",
+    "real-diff-30",
+    "real-diff-32",
+    "real-diff-33",
+    "real-diff-34",
+    "real-diff-37",
+    "real-diff-38"
+  ],
+  "source_store": {
+    "root": "E:\\BubbaAIv2\\real-store",
+    "db": "E:\\BubbaAIv2\\real-store\\store\\memory.sqlite3",
+    "sha256": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
+    "size_bytes": 25780224,
+    "mtime": "2026-12-12T21:29:07Z",
+    "records": 6103,
+    "active": 6103,
+    "schema_version": 4,
+    "wal_bytes": 0
+  },
+  "working_store": {
+    "path": "E:\\BubbaAIv2-tmp\\reasoning_memory_yep2e0qa\\real-store",
+    "sha256_before": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
+    "sha256_after": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
+    "source_sha256_after": "b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157",
+    "source_unchanged": true,
+    "removed": true
+  },
+  "caps": [
+    {
+      "max_tokens": 256,
+      "summary": {
+        "n": 20,
+        "correct": 0,
+        "accuracy": 0.0,
+        "source_ok": 0,
+        "grounded": 0,
+        "content_ok": 0,
+        "refusals": 0,
+        "errors": 20,
+        "answers_with_tools": 20,
+        "tool_calls": 30,
+        "mean_tool_calls": 1.5,
+        "prompt_tokens": 39146,
+        "completion_tokens": 7607,
+        "total_tokens": 46753,
+        "prompt_tokens_mean": 1957.3,
+        "completion_tokens_mean": 380.4,
+        "wall_s_total": 58.492,
+        "wall_s_mean": 2.925,
+        "wall_s_median": 3.162,
+        "peak_gpu_mb": 1748,
+        "missing_token_counts": 0,
+        "answers_with_visible": 0,
+        "used_gold": 16,
+        "caps_reached": 17,
+        "caps_before_tool": 0
+      },
+      "rows": [
+        {
+          "question_id": "real-same-01",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1554,
+          "completion_tokens": 362,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 3.417,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-same-02",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": false,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "search_memory"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4557,
+          "completion_tokens": 498,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 3.145,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: search_memory"
+        },
+        {
+          "question_id": "real-same-03",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1428,
+          "completion_tokens": 351,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 2.22,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-same-04",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1290,
+          "completion_tokens": 333,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 2.103,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-same-05",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1248,
+          "completion_tokens": 337,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 2.16,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-same-06",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "search_memory"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4487,
+          "completion_tokens": 487,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 3.178,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: search_memory"
+        },
+        {
+          "question_id": "real-same-07",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 5369,
+          "completion_tokens": 708,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 4.617,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-same-08",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1556,
+          "completion_tokens": 322,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 2.06,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-same-09",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 2,
+          "prompt_tokens": 1576,
+          "completion_tokens": 332,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 3,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 2.071,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the server answered 500: '{\"error\":{\"code\":500,\"message\":\"Failed to parse tool call arguments as JSON: [json.exception.parse_error.101] parse error at line 1, column 14: syntax error while parsing value - unexpected end of input; expected \\'[\\', \\'{\\', or a literal\",\"type\":\"server_error\"}}'"
+        },
+        {
+          "question_id": "real-same-10",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1425,
+          "completion_tokens": 332,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 2.076,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-diff-22",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1450,
+          "completion_tokens": 344,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 2.145,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-diff-24",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1313,
+          "completion_tokens": 378,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 2.321,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-diff-25",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": false,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1274,
+          "completion_tokens": 340,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 2.231,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-diff-26",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 2144,
+          "completion_tokens": 347,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 3.465,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-diff-30",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": false,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1464,
+          "completion_tokens": 344,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 3.492,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-diff-32",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": false,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1360,
+          "completion_tokens": 359,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 3.578,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-diff-33",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1335,
+          "completion_tokens": 331,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 3.497,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-diff-34",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1356,
+          "completion_tokens": 394,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 3.867,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-diff-37",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1380,
+          "completion_tokens": 377,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 3.632,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        },
+        {
+          "question_id": "real-diff-38",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1580,
+          "completion_tokens": 331,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 3.217,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopError: the model hit max_tokens (256) before it answered"
+        }
+      ],
+      "card": {
+        "health_after_http": 0,
+        "health_after_note": "URLError: <urlopen error timed out>",
+        "gpu_after_mb": 459,
+        "llama_server_state": null,
+        "llama_server_running": false,
+        "card_busy": false,
+        "card_busy_reason": "",
+        "released": true
+      },
+      "peak": 1748,
+      "command": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe -m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf --alias lfm3 -ngl 999 -c 8192 -ctk q8_0 -ctv q8_0 -fa on -np 1 --host 127.0.0.1 --port 49236 --seed 42 --cache-idle-slots --jinja --chat-template-file F:\\bubba-cache\\lfm3\\chat_template.jinja --chat-template-kwargs {\"enable_thinking\":true}"
+    },
+    {
+      "max_tokens": 512,
+      "summary": {
+        "n": 20,
+        "correct": 0,
+        "accuracy": 0.0,
+        "source_ok": 2,
+        "grounded": 3,
+        "content_ok": 1,
+        "refusals": 0,
+        "errors": 17,
+        "answers_with_tools": 20,
+        "tool_calls": 54,
+        "mean_tool_calls": 2.7,
+        "prompt_tokens": 70627,
+        "completion_tokens": 17794,
+        "total_tokens": 88421,
+        "prompt_tokens_mean": 3531.3,
+        "completion_tokens_mean": 889.7,
+        "wall_s_total": 174.193,
+        "wall_s_mean": 8.71,
+        "wall_s_median": 9.181,
+        "peak_gpu_mb": 1806,
+        "missing_token_counts": 0,
+        "answers_with_visible": 3,
+        "used_gold": 17,
+        "caps_reached": 9,
+        "caps_before_tool": 0
+      },
+      "rows": [
+        {
+          "question_id": "real-same-01",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": false,
+          "hint_overlap": 0.2,
+          "used_gold": true,
+          "answer": "The v2 live writable memory store is located at:\n\n- **File path:** `E:/BubbaAIv2/store/memory.sqlite3`\n- **Vectors directory (part of the same store):** `E:/BubbaAIv2/store/vectors/bge-small-en-v1.5/vectors.f32`\n\nThese paths are identified as the live store in version 2, with the config value **`memory_root`** set to `E:/BubbaAIv2` (see record **rec_real_95c4ad9d0cb4c2e6**, source *vault/30 Memory/S4 Live Writable Store 2026-12-12.md*).",
+          "tool_names": [
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 2,
+          "prompt_tokens": 3061,
+          "completion_tokens": 913,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "stop"
+          ],
+          "rounds": 3,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 10.611,
+          "peak_gpu_mb": 1748,
+          "error": null
+        },
+        {
+          "question_id": "real-same-02",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": false,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "search_memory"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4557,
+          "completion_tokens": 498,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 6.005,
+          "peak_gpu_mb": 1748,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: search_memory"
+        },
+        {
+          "question_id": "real-same-03",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 2,
+          "prompt_tokens": 2770,
+          "completion_tokens": 1012,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 3,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 9.598,
+          "peak_gpu_mb": 1749,
+          "error": "ToolLoopError: the model hit max_tokens (512) before it answered"
+        },
+        {
+          "question_id": "real-same-04",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record"
+          ],
+          "tool_call_count": 3,
+          "prompt_tokens": 3710,
+          "completion_tokens": 1478,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 4,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 13.516,
+          "peak_gpu_mb": 1749,
+          "error": "ToolLoopError: the model hit max_tokens (512) before it answered"
+        },
+        {
+          "question_id": "real-same-05",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1248,
+          "completion_tokens": 593,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 5.607,
+          "peak_gpu_mb": 1749,
+          "error": "ToolLoopError: the model hit max_tokens (512) before it answered"
+        },
+        {
+          "question_id": "real-same-06",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "search_memory"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4487,
+          "completion_tokens": 487,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 5.396,
+          "peak_gpu_mb": 1750,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: search_memory"
+        },
+        {
+          "question_id": "real-same-07",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 5369,
+          "completion_tokens": 708,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 6.81,
+          "peak_gpu_mb": 1750,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-same-08",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "search_memory"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4713,
+          "completion_tokens": 915,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 8.765,
+          "peak_gpu_mb": 1750,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: search_memory"
+        },
+        {
+          "question_id": "real-same-09",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 5399,
+          "completion_tokens": 766,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 7.676,
+          "peak_gpu_mb": 1750,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-same-10",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4764,
+          "completion_tokens": 1052,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 10.107,
+          "peak_gpu_mb": 1806,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-diff-22",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 2,
+          "prompt_tokens": 2762,
+          "completion_tokens": 1021,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 3,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 9.788,
+          "peak_gpu_mb": 1806,
+          "error": "ToolLoopError: the model hit max_tokens (512) before it answered"
+        },
+        {
+          "question_id": "real-diff-24",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": false,
+          "hint_overlap": 0.1667,
+          "used_gold": true,
+          "answer": "When you write the same piece of text again, the live store looks for an **exact‑text match**. If it finds one:\n\n* It returns the **existing record’s ID** (the one that was already created).  \n* The new entry is **not created**; instead it gets `created: false` and a flag `duplicate: true`.  \n\nIn other words, storing identical text twice results in only a single record— the original one— with the newer write marked as a duplicate. This behavior is described in the “Duplicate rule from the data” entry (record **rec_real_1b2643caa8987f6f**, source *vault/30 Memory/S4 Live Writable Store 2026-12-12.md*). The same rule is also referenced in other related records about exact‑text reuse and one‑word near copies.",
+          "tool_names": [
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 2,
+          "prompt_tokens": 2541,
+          "completion_tokens": 1059,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "stop"
+          ],
+          "rounds": 3,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 9.675,
+          "peak_gpu_mb": 1751,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-25",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory"
+          ],
+          "tool_call_count": 3,
+          "prompt_tokens": 4213,
+          "completion_tokens": 1141,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 4,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 10.53,
+          "peak_gpu_mb": 1751,
+          "error": "ToolLoopError: the model hit max_tokens (512) before it answered"
+        },
+        {
+          "question_id": "real-diff-26",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 2144,
+          "completion_tokens": 603,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 5.713,
+          "peak_gpu_mb": 1751,
+          "error": "ToolLoopError: the model hit max_tokens (512) before it answered"
+        },
+        {
+          "question_id": "real-diff-30",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": false,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "search_memory",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 6163,
+          "completion_tokens": 1280,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 12.899,
+          "peak_gpu_mb": 1751,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-diff-32",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": false,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 3942,
+          "completion_tokens": 1262,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 12.489,
+          "peak_gpu_mb": 1751,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-diff-33",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1335,
+          "completion_tokens": 587,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 5.814,
+          "peak_gpu_mb": 1751,
+          "error": "ToolLoopError: the model hit max_tokens (512) before it answered"
+        },
+        {
+          "question_id": "real-diff-34",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1356,
+          "completion_tokens": 650,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 6.359,
+          "peak_gpu_mb": 1751,
+          "error": "ToolLoopError: the model hit max_tokens (512) before it answered"
+        },
+        {
+          "question_id": "real-diff-37",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory"
+          ],
+          "tool_call_count": 1,
+          "prompt_tokens": 1380,
+          "completion_tokens": 633,
+          "finish_reasons": [
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 2,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 6.183,
+          "peak_gpu_mb": 1751,
+          "error": "ToolLoopError: the model hit max_tokens (512) before it answered"
+        },
+        {
+          "question_id": "real-diff-38",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 0.8571,
+          "used_gold": true,
+          "answer": "The memory records state that the measured recall target is **recall@20**: it requires at least an **85 % recall rate on the 141 retrieval questions** (with S1 achieving 99.29 %). This information comes from record **rec_real_c6070bf59cb2340f** in source **vault/30 Memory/S0 Baseline 2026-12-12.md**.",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record"
+          ],
+          "tool_call_count": 3,
+          "prompt_tokens": 4713,
+          "completion_tokens": 1136,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "stop"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 10.652,
+          "peak_gpu_mb": 1751,
+          "error": null
+        }
+      ],
+      "card": {
+        "health_after_http": 0,
+        "health_after_note": "URLError: <urlopen error timed out>",
+        "gpu_after_mb": 461,
+        "llama_server_state": null,
+        "llama_server_running": false,
+        "card_busy": false,
+        "card_busy_reason": "",
+        "released": true
+      },
+      "peak": 1806,
+      "command": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe -m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf --alias lfm3 -ngl 999 -c 8192 -ctk q8_0 -ctv q8_0 -fa on -np 1 --host 127.0.0.1 --port 49728 --seed 42 --cache-idle-slots --jinja --chat-template-file F:\\bubba-cache\\lfm3\\chat_template.jinja --chat-template-kwargs {\"enable_thinking\":true}"
+    },
+    {
+      "max_tokens": 768,
+      "summary": {
+        "n": 20,
+        "correct": 2,
+        "accuracy": 0.1,
+        "source_ok": 5,
+        "grounded": 6,
+        "content_ok": 3,
+        "refusals": 0,
+        "errors": 14,
+        "answers_with_tools": 20,
+        "tool_calls": 68,
+        "mean_tool_calls": 3.4,
+        "prompt_tokens": 92414,
+        "completion_tokens": 22618,
+        "total_tokens": 115032,
+        "prompt_tokens_mean": 4620.7,
+        "completion_tokens_mean": 1130.9,
+        "wall_s_total": 211.704,
+        "wall_s_mean": 10.585,
+        "wall_s_median": 11.654,
+        "peak_gpu_mb": 1839,
+        "missing_token_counts": 0,
+        "answers_with_visible": 6,
+        "used_gold": 17,
+        "caps_reached": 2,
+        "caps_before_tool": 0
+      },
+      "rows": [
+        {
+          "question_id": "real-same-01",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": false,
+          "hint_overlap": 0.2,
+          "used_gold": true,
+          "answer": "The v2 live writable memory store is located at:\n\n- **File path:** `E:/BubbaAIv2/store/memory.sqlite3`\n- **Vectors directory (part of the same store):** `E:/BubbaAIv2/store/vectors/bge-small-en-v1.5/vectors.f32`\n\nThese paths are identified as the live store in version 2, with the config value **`memory_root`** set to `E:/BubbaAIv2` (see record **rec_real_95c4ad9d0cb4c2e6**, source *vault/30 Memory/S4 Live Writable Store 2026-12-12.md*).",
+          "tool_names": [
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 2,
+          "prompt_tokens": 3061,
+          "completion_tokens": 913,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "stop"
+          ],
+          "rounds": 3,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 8.83,
+          "peak_gpu_mb": 1750,
+          "error": null
+        },
+        {
+          "question_id": "real-same-02",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": false,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "search_memory"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4557,
+          "completion_tokens": 498,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 5.25,
+          "peak_gpu_mb": 1750,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: search_memory"
+        },
+        {
+          "question_id": "real-same-03",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4775,
+          "completion_tokens": 1581,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 14.755,
+          "peak_gpu_mb": 1751,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-same-04",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record"
+          ],
+          "tool_call_count": 3,
+          "prompt_tokens": 3710,
+          "completion_tokens": 1734,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 4,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 15.903,
+          "peak_gpu_mb": 1839,
+          "error": "ToolLoopError: the model hit max_tokens (768) before it answered"
+        },
+        {
+          "question_id": "real-same-05",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": false,
+          "hint_overlap": 0.2222,
+          "used_gold": true,
+          "answer": "According to the stored note (record **rec_real_2e5d414dc37a62a8**, source *vault/30 Memory/S4 Live Writable Store 2026-12-12.md*):\n\n- **Forget requires confirmation** – you must supply the record’s exact ID as a confirmation before performing the delete.\n- The memory side refuses unconfirmed deletes; a site‑owner button that asks for this confirmation is needed.  \n\nSo, to use `forget`, you need to type the precise identifier of the record and present it as the confirmation step.",
+          "tool_names": [
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 2,
+          "prompt_tokens": 2406,
+          "completion_tokens": 1027,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "stop"
+          ],
+          "rounds": 3,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 7.749,
+          "peak_gpu_mb": 1803,
+          "error": null
+        },
+        {
+          "question_id": "real-same-06",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "search_memory"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4487,
+          "completion_tokens": 487,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 4.709,
+          "peak_gpu_mb": 1750,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: search_memory"
+        },
+        {
+          "question_id": "real-same-07",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 5369,
+          "completion_tokens": 708,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 5.3,
+          "peak_gpu_mb": 1750,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-same-08",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "search_memory"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4713,
+          "completion_tokens": 915,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 5.994,
+          "peak_gpu_mb": 1750,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: search_memory"
+        },
+        {
+          "question_id": "real-same-09",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 5399,
+          "completion_tokens": 766,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 8.054,
+          "peak_gpu_mb": 1760,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-same-10",
+          "split": "same_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4764,
+          "completion_tokens": 1052,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 10.192,
+          "peak_gpu_mb": 1760,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-diff-22",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 4867,
+          "completion_tokens": 1551,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 14.27,
+          "peak_gpu_mb": 1761,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-diff-24",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": false,
+          "hint_overlap": 0.1667,
+          "used_gold": true,
+          "answer": "When you write the same piece of text again, the live store looks for an **exact‑text match**. If it finds one:\n\n* It returns the **existing record’s ID** (the one that was already created).  \n* The new entry is **not created**; instead it gets `created: false` and a flag `duplicate: true`.  \n\nIn other words, storing identical text twice results in only a single record— the original one— with the newer write marked as a duplicate. This behavior is described in the “Duplicate rule from the data” entry (record **rec_real_1b2643caa8987f6f**, source *vault/30 Memory/S4 Live Writable Store 2026-12-12.md*). The same rule is also referenced in other related records about exact‑text reuse and one‑word near copies.",
+          "tool_names": [
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 2,
+          "prompt_tokens": 2541,
+          "completion_tokens": 1059,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "stop"
+          ],
+          "rounds": 3,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 10.143,
+          "peak_gpu_mb": 1761,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-25",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "search_memory"
+          ],
+          "tool_call_count": 3,
+          "prompt_tokens": 4213,
+          "completion_tokens": 1397,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "length"
+          ],
+          "rounds": 4,
+          "cap_reached": true,
+          "cap_before_tool": false,
+          "wall_s": 12.925,
+          "peak_gpu_mb": 1761,
+          "error": "ToolLoopError: the model hit max_tokens (768) before it answered"
+        },
+        {
+          "question_id": "real-diff-26",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "search_memory",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 10987,
+          "completion_tokens": 1243,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 12.302,
+          "peak_gpu_mb": 1761,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-diff-30",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": false,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "search_memory",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 6163,
+          "completion_tokens": 1280,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 13.562,
+          "peak_gpu_mb": 1761,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-diff-32",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": false,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 3942,
+          "completion_tokens": 1262,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 11.883,
+          "peak_gpu_mb": 1760,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-diff-33",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "used_gold": true,
+          "answer": "",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record",
+            "read_record"
+          ],
+          "tool_call_count": 4,
+          "prompt_tokens": 3797,
+          "completion_tokens": 1172,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "tool_calls"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 12.095,
+          "peak_gpu_mb": 1760,
+          "error": "ToolLoopExhausted: the model called tools in all 4 rounds and never answered; last calls: read_record"
+        },
+        {
+          "question_id": "real-diff-34",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": true,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": true,
+          "hint_overlap": 0.5,
+          "used_gold": true,
+          "answer": "The viewer does **not** open the live `memory.sqlite3` (or its `-wal`) file directly with SQLite. Instead it:\n\n1. **Copies the whole store** – including the WAL (`-wal`) file – to a local copy of the database.  \n2. **Folds the WAL into the copy** and runs a `quick_check` on that copy.  \n3. **Reads only from the copied file**, never touching the live SQLite database.\n\nThis is described in the “Why the viewer copies the store” section: *“folds the WAL into the copy, runs `quick_check`, and reads the copy only. It never opens the live store with SQLite.”* (source: **rec_real_b630666627352840**, *vault/30 Memory/Store Layout and Honesty.md*, heading “Why the viewer copies the store”).  \n\nThe reason for this approach is to avoid problems that arise from opening the live database—specifically, a read‑only SQLite open would create or fail on the `memory.sqlite3-shm` file (especially on Windows) and could otherwise modify the live WAL. By working on an immutable copy, the viewer can safely perform reads without altering the production store.",
+          "tool_names": [
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 2,
+          "prompt_tokens": 2545,
+          "completion_tokens": 1451,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "stop"
+          ],
+          "rounds": 3,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 13.492,
+          "peak_gpu_mb": 1760,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-37",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": true,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": true,
+          "hint_overlap": 1.0,
+          "used_gold": true,
+          "answer": "The graph‑walk starts from seed records (up to 12 of them) and proceeds for a **two‑hop** traversal:\n\n* The walk’s depth (`hop`) is 0 for the seed nodes themselves, becomes 1 for edges whose both ends are seeds, and then reaches 2 or higher after that.  \n* Therefore, from any seed record the graph can reach nodes up to **two hops away**.  \n\nIn practice the walk reads at most **60 nodes** and follows at most **100 edges**, emitting no more than **6 graph items**.\n\nSource: `rec_real_cb2d90f348065bcf` (vault/30 Memory/Retrieval.md – “The graph channel” heading).",
+          "tool_names": [
+            "search_memory",
+            "search_memory",
+            "read_record"
+          ],
+          "tool_call_count": 3,
+          "prompt_tokens": 5405,
+          "completion_tokens": 1386,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "stop"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 12.871,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-38",
+          "split": "different_words",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 0.8571,
+          "used_gold": true,
+          "answer": "The memory records state that the measured recall target is **recall@20**: it requires at least an **85 % recall rate on the 141 retrieval questions** (with S1 achieving 99.29 %). This information comes from record **rec_real_c6070bf59cb2340f** in source **vault/30 Memory/S0 Baseline 2026-12-12.md**.",
+          "tool_names": [
+            "search_memory",
+            "read_record",
+            "read_record"
+          ],
+          "tool_call_count": 3,
+          "prompt_tokens": 4713,
+          "completion_tokens": 1136,
+          "finish_reasons": [
+            "tool_calls",
+            "tool_calls",
+            "tool_calls",
+            "stop"
+          ],
+          "rounds": 4,
+          "cap_reached": false,
+          "cap_before_tool": false,
+          "wall_s": 11.425,
+          "peak_gpu_mb": 1762,
+          "error": null
+        }
+      ],
+      "card": {
+        "health_after_http": 0,
+        "health_after_note": "URLError: <urlopen error timed out>",
+        "gpu_after_mb": 473,
+        "llama_server_state": null,
+        "llama_server_running": false,
+        "card_busy": false,
+        "card_busy_reason": "",
+        "released": true
+      },
+      "peak": 1839,
+      "command": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe -m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf --alias lfm3 -ngl 999 -c 8192 -ctk q8_0 -ctv q8_0 -fa on -np 1 --host 127.0.0.1 --port 50367 --seed 42 --cache-idle-slots --jinja --chat-template-file F:\\bubba-cache\\lfm3\\chat_template.jinja --chat-template-kwargs {\"enable_thinking\":true}"
+    }
+  ],
+  "packed_blocks": [
+    {
+      "memory_limit": 3,
+      "memory_chars": 1500,
+      "summary": {
+        "n": 20,
+        "correct": 5,
+        "accuracy": 0.25,
+        "source_ok": 7,
+        "grounded": 16,
+        "content_ok": 10,
+        "refusals": 1,
+        "errors": 0,
+        "answers_with_tools": 0,
+        "tool_calls": 0,
+        "mean_tool_calls": 0.0,
+        "prompt_tokens": 7559,
+        "completion_tokens": 3952,
+        "total_tokens": 11511,
+        "prompt_tokens_mean": 377.9,
+        "completion_tokens_mean": 197.6,
+        "wall_s_total": 46.682,
+        "wall_s_mean": 2.334,
+        "wall_s_median": 2.523,
+        "peak_gpu_mb": 1762,
+        "missing_token_counts": 0,
+        "answers_with_visible": 20,
+        "used_gold": 0,
+        "caps_reached": 0,
+        "caps_before_tool": 0
+      },
+      "rows": [
+        {
+          "question_id": "real-same-01",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 0.6,
+          "answer": "The live store for version **2** of the memory store is located at:\n\n- **Path:** `E:/BubbaAIv2/store/memory.sqlite3`\n- **Schema version:** 2\n- **BGE shard:** `store/vectors/bge-small-en-v1.5/vectors.f32`\n\n(Note: The old copy at `E:/BubbaAI/store` still exists but was not written by v2.)\n\n**Source:** [rec_real_a22ad8bce97ccc99](rec_real_a22ad8bce97ccc99) — from vault/30 Memory/30 Memory.md, heading: \"The state today\" (unverified memory, checked never).",
+          "used_records": [
+            "rec_real_a22ad8bce97ccc99"
+          ],
+          "block_chars": 944,
+          "left_out": 2,
+          "prompt_tokens": 311,
+          "completion_tokens": 154,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.307,
+          "peak_gpu_mb": 1758,
+          "error": null
+        },
+        {
+          "question_id": "real-same-02",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0714,
+          "answer": "The relevant memory record indicates:\n\n- **Record ID:** `rec_real_046f52d57f134a36`\n- **Source:** vault/30 Memory/S5 Real Content Memory 2026-12-12.md, heading: \"S5 Real Content Memory > 8. The three cleanups > End-to-end vector-first in `evaluate_s3`\"\n- **Content summary:** It discusses the arms of an evaluation (`adopted_arm`), specifically that \"vector-first ranks the gold first and is adopted\" but fails if the actual vector-first ranking breaks. There's a separate report-wiring test asserting `adopted_arm` is read from the run; an old evaluator that did not report it failed.\n\nSo, **the vector-first fusion arm** (or \"vector-first ranks\") is the evaluation method/approach that:\n- Ranks the gold option first in end-to-end vector-first evaluations.\n- Is adopted as the preferred ranking method when actual results align with this.\n- Has a separate test to verify it's correctly reported (`adopted_arm`).\n\nIn short: **Vector-first fusion** is an evaluation arm/strategy that prioritizes \"vector-first\" reasoning and is considered the gold standard for",
+          "used_records": [
+            "rec_real_046f52d57f134a36"
+          ],
+          "block_chars": 1042,
+          "left_out": 2,
+          "prompt_tokens": 316,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 3.035,
+          "peak_gpu_mb": 1758,
+          "error": null
+        },
+        {
+          "question_id": "real-same-03",
+          "gold_id": null,
+          "correct": true,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": true,
+          "hint_overlap": 1.0,
+          "answer": "According to the memory record [rec_real_e075c3a07ab116a3], `MemoryFabric.observe` writes the raw text, the record row, the keyword `doc` row and the BGE `vector_entry` in one transaction and returns `created: true` only after both the `doc` and `vector_entry` are complete.\n\nTherefore, before it reports a successful write, **both** the `doc` (document) row and the `vector_entry` must exist/be completed. The record itself is not sufficient on its own; those two components must be present first.\n\n**Answer:** Before `MemoryFabric.observe` reports a successful write, both the `doc` row and the BGE `vector_entry` (and the corresponding record row) must have been written/created as part of the transaction.",
+          "used_records": [
+            "rec_real_e075c3a07ab116a3"
+          ],
+          "block_chars": 1002,
+          "left_out": 2,
+          "prompt_tokens": 326,
+          "completion_tokens": 178,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.05,
+          "peak_gpu_mb": 1760,
+          "error": null
+        },
+        {
+          "question_id": "real-same-04",
+          "gold_id": null,
+          "correct": true,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": true,
+          "hint_overlap": 0.5556,
+          "answer": "The duplicate rule from the data states:\n\n> \"Same normalized text twice: returns the existing id with `created:false, duplicate:true`; no second record. Two records that differ by one word: both created; the new one is not merged.\"\n\nSpecifically for record **rec_real_1b2643caa8987f6f** (source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md, heading: S4 Live Writable Store > 4. Duplicate rule from the data), it is an unverified memory with no live check recorded and treated as evidence.\n\nSo the duplicate rule is: if two records have the same normalized text, the existing record's `created` flag becomes `false`, a `duplicate:true` flag is set on that existing id, and no second record is created. For one-word differences between records (both created), they are not merged.\n\n**Answer:** The duplicate rule from the data says that when two records contain the same normalized text, the existing record's `created` field is set to `false`, a `duplicate:true` flag is attached to it, and no new record is created. If two records differ by exactly one word",
+          "used_records": [
+            "rec_real_1b2643caa8987f6f",
+            "rec_real_2e399cfcefb4ceaf"
+          ],
+          "block_chars": 1496,
+          "left_out": 1,
+          "prompt_tokens": 441,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 3.05,
+          "peak_gpu_mb": 1760,
+          "error": null
+        },
+        {
+          "question_id": "real-same-05",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 0.5556,
+          "answer": "The memory record states:\n\n- \"Forget requires `confirm=True`. The CLI requires `--yes`; the MCP schema requires `confirm`; the memory side refuses a missing or false value.\"\n\nTherefore, for the `forget` procedure (or operation), confirmation is required and must be set to `True`.\n\n**Answer:** Forget requires `confirm=True`.",
+          "used_records": [
+            "rec_real_a69c1ace504975df"
+          ],
+          "block_chars": 943,
+          "left_out": 2,
+          "prompt_tokens": 284,
+          "completion_tokens": 78,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.131,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-same-06",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0714,
+          "answer": "The provided memory record (rec_real_82fa01faf73be71b) contains a snippet about d capacity run metrics, but it does not mention an \"S4\" capacity table or how such a table was measured. The only related detail is that the historical store for S5 has the data and that the S7 store's table was not re-run.\n\nSince there is no record indicating how the S4 capacity table was measured, I do not have that information.\n\nI do not know.",
+          "used_records": [
+            "rec_real_82fa01faf73be71b"
+          ],
+          "block_chars": 956,
+          "left_out": 2,
+          "prompt_tokens": 329,
+          "completion_tokens": 103,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.32,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-same-07",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0909,
+          "answer": "From the evidence record **rec_real_d639c59450b4c1c4** (source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md, heading: S4 Live Writable Store > 1. The store is in v2), the BGE evaluation on the v2 store ran a **222-record index, 141/141 store-word questions @20, with 0 failures**.\n\nThis indicates that for the v2 store in the S4 serving proof, there were no failures and all 141 store-word questions were answered correctly out of 222 records.\n\n**Answer:** The /health report for the v2 store in the S4 live writable store (v2) shows **0 failures** across 141/141 store-word questions on a 222-record index, meaning it is healthy and fully passing evaluation.",
+          "used_records": [
+            "rec_real_d639c59450b4c1c4"
+          ],
+          "block_chars": 999,
+          "left_out": 2,
+          "prompt_tokens": 355,
+          "completion_tokens": 185,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.096,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-same-08",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": false,
+          "hint_overlap": 0.4,
+          "answer": "The S4 Live Writable Store (record id `rec_real_7ae479ee573c0ae4`, source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md, heading: S4 Live Writable Store > 8. Tests) records that:\n\n- **n_questions** test drives `evaluate_s3` and the report-wiring test covers the arm field.\n- Test results:\n  - S1: **5 passed** in 41.26 s\n  - S2: **8 passed**\n  - real-store: **2 passed**\n  - readiness: **2 passed**\n- `tests/test_store_guard.py`: **6 passed** after running `python -m bubba`\n\nIn short, the S4 section documents test drive results for `evaluate_s3` and arm field coverage, with specific pass counts across different suites.",
+          "used_records": [
+            "rec_real_7ae479ee573c0ae4"
+          ],
+          "block_chars": 985,
+          "left_out": 2,
+          "prompt_tokens": 326,
+          "completion_tokens": 190,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.107,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-same-09",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "answer": "The relevant evidence is in record **rec_real_6891d8e08925706c** (source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md, heading: \"S4 Live Writable Store > 9. Review and S5 closure\"). According to that entry, the lines point at S4, and it mentions a review and S5 closure. The question asks what the S4 review left open.\n\nFrom the memory record:\n\n> **[1] id=rec_real_6891d8e08925706c source=none kind=semantic score=0.0165**\n> UNVERIFIED MEMORY (record rec_real_6891d8e08925706c, checked never): no live check is recorded. Treat it as evidence, not as current truth.\n> [source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md | heading: S4 Live Writable Store > 9. Review and S5 closure]\n> lines point at S4.\n\nThe snippet says \"Review and S5 closure\" under the heading, but does not explicitly state what was left open by the review. However, since this is the only record",
+          "used_records": [
+            "rec_real_6891d8e08925706c"
+          ],
+          "block_chars": 1000,
+          "left_out": 2,
+          "prompt_tokens": 332,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 2.71,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-same-10",
+          "gold_id": null,
+          "correct": true,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": true,
+          "hint_overlap": 0.7857,
+          "answer": "Based on the memory record `rec_real_ee2a0c69f6bcf303` (source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md, heading: S4 Live Writable Store > 10. Decisions for mrbubba):\n\n> \"1. **Old copy:** keep or remove `E:/BubbaAI/store`? The v2 copy is verified; this pass did not delete the old tree.\"\n\nThe decision left for mrbubba (or the system) regarding the old copy is whether to **keep** or **remove** the old copy at `E:/BubbaAI/store`. The note states that a v2 copy has been verified, but this pass did not delete the old tree. So the unresolved question is: keep or remove the old copy.\n\n**Answer:** The decision left for mrbubba is whether to **keep or remove** `E:/BubbaAI/store` (the old copy), since the v2 copy is verified but the old tree was not deleted in this pass.",
+          "used_records": [
+            "rec_real_ee2a0c69f6bcf303",
+            "rec_real_4f42ed0b65cd0450"
+          ],
+          "block_chars": 1343,
+          "left_out": 1,
+          "prompt_tokens": 443,
+          "completion_tokens": 229,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.545,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-22",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 0.5556,
+          "answer": "<think>We need to parse the memory records provided.\n\nThe user asks: \"Which list leads the ranking now, and what follows it?\" This seems to refer to some ranking of lists (maybe keyword search results). The context mentions:\n\n- There's a vector hits, top-k etc. \n- [1] id=rec_real_34159d8c160c5845 source=none kind=semantic score=0.0165\n- [2] id=rec_real_315bd0066119369f source=none kind=semantic score=0.0162\n\nBoth are \"UNVERIFIED MEMORY\" records, checked never.\n\nThe sources: \n- For record 1: source=none, heading: comments: Retriever.search\n- For record 2: source=vault/10 Architecture/The Wrapper.md | heading: The loop\n\nWe need to understand what these records represent. They seem like entries from some retrieval system. The prompt mentions \"keyword list keeps the safe top 20 first and appends the remaining vector hits; a weak list puts the vector top 20 first. The union is at most 2*limit, and the first ``limit`` is the ranked top-k.\"\n\nBut we don",
+          "used_records": [
+            "rec_real_34159d8c160c5845",
+            "rec_real_315bd0066119369f"
+          ],
+          "block_chars": 1438,
+          "left_out": 1,
+          "prompt_tokens": 440,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 2.845,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-24",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.3333,
+          "answer": "The memory rules state that for the same normalized text appearing twice, the duplicate rule applies: it returns the existing id with `created: false` and `duplicate: true`. No second record is created. So if the exact same text is stored twice, the system treats them as duplicates of the first occurrence and does not create a new entry.\n\n**Answer:** When the same text is stored twice, the duplicate rule kicks in — it returns the existing record (with `created: false` and `duplicate: true`) and does **not** create a second record.",
+          "used_records": [
+            "rec_real_2e399cfcefb4ceaf",
+            "rec_real_1b2643caa8987f6f"
+          ],
+          "block_chars": 1500,
+          "left_out": 1,
+          "prompt_tokens": 441,
+          "completion_tokens": 118,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.536,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-25",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.1818,
+          "answer": "The records indicate that there are mechanisms in place to prevent accidental deletion. Specifically:\n\n- For a given record, you must type its exact ID and then press \"delete\" as confirmation (e.g., for `rec_real_dd4b34fc550af5a7`, the source is `TrainWebsite/app/site_api.py` under memory_delete). This ensures that only an explicit action with the correct identifier triggers deletion.\n- The system also notes that deleting a row involves choosing the row, typing its ID, and then pressing delete — meaning there is no silent or accidental removal; each step requires confirmation of the exact record.\n\nThus, by requiring the precise record ID and a deliberate \"delete\" command, the system avoids accidental deletions.\n\n**Answer:** The system prevents accidental deletes by requiring you to type the exact record ID (e.g., `rec_real_c345c26bb27b6c84` or `rec_real_dd4b34fc550af5a7`) and then explicitly confirm with a delete action. This deliberate confirmation step ensures that only an intentional, correctly identified deletion occurs.\n\n**Relevant record IDs:**\n- `rec_real_c345c26bb27b6c84` (source: vault/50 Website/Pages/M",
+          "used_records": [
+            "rec_real_c345c26bb27b6c84",
+            "rec_real_dd4b34fc550af5a7"
+          ],
+          "block_chars": 1295,
+          "left_out": 1,
+          "prompt_tokens": 390,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 2.666,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-26",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.2222,
+          "answer": "The question asks about how the size (capacity) of a \"store\" was tested at more than one record count. Looking at the provided memory records, there is only one relevant entry:\n\n- Record id: `rec_real_a03f084995374fd9`\n- Source: `vault/10 Architecture/The llama.cpp Serving Path.md` (heading: Memory > The budget and the left-out count)\n- It mentions an `evidence` section stating: \"UNVERIFIED MEMORY (record rec_real_a03f084995374fd9, checked never): no live check is recorded. Treat it as evidence, not as current truth.\"\n\nThe snippet also references a unit test that uses three records and 1,300 characters, with one record fitting within the `memory_limit` of 5 hits (default). However, this does not describe how the size of \"the store\" was tested at more than one record count. The available memory record only notes that there is an unchecked/unverified entry about a budget and left-out count, but it doesn't detail a test across multiple record counts.\n\nSince the provided records do not contain information about testing the store's size at more than one record count, I cannot",
+          "used_records": [
+            "rec_real_a03f084995374fd9"
+          ],
+          "block_chars": 994,
+          "left_out": 2,
+          "prompt_tokens": 302,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 2.665,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-30",
+          "gold_id": null,
+          "correct": true,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": true,
+          "hint_overlap": 0.5714,
+          "answer": "The relevant memory record (rec_real_ee2a0c69f6bcf303) states:\n\n- **Old copy:** keep or remove `E:/BubbaAI/store`? The v2 copy is verified; this pass did not delete the old tree.\n- It also mentions a vector-first trade-off adopted on the R@20 gate, losing 2.13 store R@5 points and 0.0122 store MRR.\n\nThe question asks about \"the original memory copy.\" According to the record, there is an **old copy** of `E:/BubbaAI/store` that was not deleted by this pass (the v2 copy is verified). The choice remaining is whether to keep or remove it. Since the v2 copy is verified and the old tree remains intact, the open question is: **keep or remove the original memory copy**.\n\nThus, the remaining choice about the original memory copy is:\n\n**Keep or remove `E:/BubbaAI/store` (the old copy).**\n\n(The record indicates that the v2 copy is verified and this pass did not delete the old tree, so the decision to keep it remains open.)\n\n**Record ID:** rec_real_ee2a0c69",
+          "used_records": [
+            "rec_real_ee2a0c69f6bcf303",
+            "rec_real_5815434a27ddb23a"
+          ],
+          "block_chars": 1422,
+          "left_out": 1,
+          "prompt_tokens": 454,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 2.68,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-32",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 0.5714,
+          "answer": "Based on the memory records provided:\n\n- Record **rec_real_a8fb8b6ed72ccce0** (source: `none`, verified as unverified/unchecked) states: \"The vector shard and the raw blobs live beside the database, so a copy of the database alone cannot answer a query.\" It references `_copy_store` in comments.\n\n- Record **rec_real_c968835305cf646c** (source: `none`, verified as unverified/unchecked) states: \"Content-addressed, immutable raw evidence store\" at `store/raw/<ab>/<cd>/<sha256>` and mentions SQLite holds the index. It references `module` in heading.\n\nSo:\n- **Database** — kept alongside other data (implied to be a separate location; not specified exactly beyond being \"beside\" something).\n- **Raw text / raw blobs** — stored at `store/raw/<ab>/<cd>/<sha256>` paths.\n- **Vectors** — stored as a vector shard, also beside the database.\n\nIn short: The raw evidence store is under `store/raw/...`, SQLite holds the index for the database, and the vector shards are kept",
+          "used_records": [
+            "rec_real_a8fb8b6ed72ccce0",
+            "rec_real_c968835305cf646c"
+          ],
+          "block_chars": 1339,
+          "left_out": 1,
+          "prompt_tokens": 407,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 2.888,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-33",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.2222,
+          "answer": "The relevant memory record states:\n\n- `[source: vault/30 Memory/Store Layout and Honesty.md | heading: preamble]`\n- `nder 'store/', guarded so a test can never write to the owner's live data.`\n\nThis indicates that the store (database) is \"guarded\" such that no test can ever write to the owner's live data.\n\nSo, the owner's database is protected from tests by being guarded so that a test can never write to it.\n\n**Answer:** The owner's database is protected because the 'store' directory/section is guarded so that a test can never write to the owner's live data.",
+          "used_records": [
+            "rec_real_1a79a5ffc49a7682",
+            "rec_real_a8fb8b6ed72ccce0"
+          ],
+          "block_chars": 1167,
+          "left_out": 1,
+          "prompt_tokens": 370,
+          "completion_tokens": 135,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.721,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-34",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.3,
+          "answer": "The evidence states that \"folds the WAL into the copy, runs `quick_check`, and reads the copy only. It never opens the live store with SQLite.\" This indicates that the viewer works on a copy rather than the live database because it avoids directly accessing or opening the live store (e.g., via SQLite) to prevent issues like refusing the live path from pytest or ensuring safety/guard mechanisms in the memory package.\n\n**Answer:** The viewer folds the WAL (write-ahead log) into its own copy, runs a quick check on that copy, and then reads only from the copy. It never opens the live store with SQLite, so it works entirely on the copied file/path shape instead of the live database.",
+          "used_records": [
+            "rec_real_b630666627352840",
+            "rec_real_2be1d499c2860969"
+          ],
+          "block_chars": 1365,
+          "left_out": 1,
+          "prompt_tokens": 409,
+          "completion_tokens": 152,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.502,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-37",
+          "gold_id": null,
+          "correct": true,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": true,
+          "hint_overlap": 0.9,
+          "answer": "From the memory records:\n\n- Record [2] (id=rec_real_cb2d90f348065bcf) states: \"Up to 12 records seed a two-hop walk. The walk reads at most 60 nodes and 100 edges and emits at most 6 graph items.\"\n\nThus, from a single seed record, the graph walk can read at most **60 nodes** (and emit at most **6 graph items**) within its limits.\n\nSo the maximum distance/number of steps for the graph walk from a seed record is up to **2 hops** (since it's a two-hop walk seeded by 12 records), but the node/edge bounds are: at most 60 nodes and 100 edges, emitting at most 6 graph items.\n\nThe question \"How far can the graph walk from a seed record?\" — i.e., how many nodes/edges or steps? The relevant line says:\n\n- Up to 12 records seed a two-hop walk.\n- The walk reads at most 60 nodes and 100 edges and emits at most 6 graph items.\n\nSo from one seed, the walk can cover up to **60 nodes** (and 100 edges) in a two-hop structure. But typically",
+          "used_records": [
+            "rec_real_4516ee74ae28fff4",
+            "rec_real_cb2d90f348065bcf"
+          ],
+          "block_chars": 1394,
+          "left_out": 1,
+          "prompt_tokens": 427,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 3.081,
+          "peak_gpu_mb": 1762,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-38",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 1.0,
+          "answer": "The memory record `rec_real_ce6e3459657edac4` describes a module measuring **memory retrieval evaluation** with specific metrics. It states: \"The target in [[Retrieval]] is recall@20 of 85% or better on the 141 retrieval questions.\"\n\nSo, the recall target measured by this memory is **recall@20 at 85% or higher**.\n\nSource: `bubba/evaluation/memory_eval.py` (heading: module)\n\n**Answer:** The memory measures a recall@20 target of 85% or better on the 141 retrieval questions.",
+          "used_records": [
+            "rec_real_ce6e3459657edac4",
+            "rec_real_c6070bf59cb2340f"
+          ],
+          "block_chars": 1464,
+          "left_out": 1,
+          "prompt_tokens": 456,
+          "completion_tokens": 126,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.747,
+          "peak_gpu_mb": 1762,
+          "error": null
+        }
+      ],
+      "card": {
+        "health_after_http": 0,
+        "health_after_note": "URLError: <urlopen error timed out>",
+        "gpu_after_mb": 473,
+        "llama_server_state": null,
+        "llama_server_running": false,
+        "card_busy": false,
+        "card_busy_reason": "",
+        "released": true
+      },
+      "peak": 1762,
+      "command": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe -m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf --alias lfm3 -ngl 999 -c 8192 -ctk q8_0 -ctv q8_0 -fa on -np 1 --host 127.0.0.1 --port 50996 --seed 42 --cache-idle-slots --jinja --chat-template-file F:\\bubba-cache\\lfm3\\chat_template.jinja --chat-template-kwargs {\"enable_thinking\":false}"
+    },
+    {
+      "memory_limit": 2,
+      "memory_chars": 1000,
+      "summary": {
+        "n": 20,
+        "correct": 0,
+        "accuracy": 0.0,
+        "source_ok": 3,
+        "grounded": 13,
+        "content_ok": 4,
+        "refusals": 8,
+        "errors": 0,
+        "answers_with_tools": 0,
+        "tool_calls": 0,
+        "mean_tool_calls": 0.0,
+        "prompt_tokens": 5108,
+        "completion_tokens": 3014,
+        "total_tokens": 8122,
+        "prompt_tokens_mean": 255.4,
+        "completion_tokens_mean": 150.7,
+        "wall_s_total": 37.917,
+        "wall_s_mean": 1.896,
+        "wall_s_median": 1.929,
+        "peak_gpu_mb": 2041,
+        "missing_token_counts": 0,
+        "answers_with_visible": 20,
+        "used_gold": 0,
+        "caps_reached": 0,
+        "caps_before_tool": 0
+      },
+      "rows": [
+        {
+          "question_id": "real-same-01",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 0.6,
+          "answer": "The live store for version **2** of the memory store is located at:\n\n- **Path:** `E:/BubbaAIv2/store/memory.sqlite3`\n- **Schema version:** 2\n- **BGE shard:** `store/vectors/bge-small-en-v1.5/vectors.f32`\n\n(Note: The old copy at `E:/BubbaAI/store` still exists but was not written by v2.)",
+          "used_records": [
+            "rec_real_a22ad8bce97ccc99"
+          ],
+          "block_chars": 944,
+          "left_out": 1,
+          "prompt_tokens": 311,
+          "completion_tokens": 97,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.794,
+          "peak_gpu_mb": 1758,
+          "error": null
+        },
+        {
+          "question_id": "real-same-02",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "answer": "I don't have any information about a \"vector-first fusion arm\" in my memory records. I cannot answer this question based on the provided data.\n\nI do not know.",
+          "used_records": [],
+          "block_chars": 409,
+          "left_out": 2,
+          "prompt_tokens": 136,
+          "completion_tokens": 36,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 0.581,
+          "peak_gpu_mb": 1760,
+          "error": null
+        },
+        {
+          "question_id": "real-same-03",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "answer": "I do not have enough information in my records to answer this question.\n\nThe provided memory records do not contain details about what must exist before `MemoryFabric.observe` reports a successful write. I cannot invent an ID or source for this detail from the given data.\n\n**I do not know.**",
+          "used_records": [],
+          "block_chars": 409,
+          "left_out": 2,
+          "prompt_tokens": 143,
+          "completion_tokens": 63,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 0.454,
+          "peak_gpu_mb": 1760,
+          "error": null
+        },
+        {
+          "question_id": "real-same-04",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "answer": "I do not have any information about a \"duplicate rule\" in the provided memory records. The question asks for something that is not present in the available data.\n\nI do not know.",
+          "used_records": [],
+          "block_chars": 409,
+          "left_out": 2,
+          "prompt_tokens": 136,
+          "completion_tokens": 39,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 0.544,
+          "peak_gpu_mb": 1760,
+          "error": null
+        },
+        {
+          "question_id": "real-same-05",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 0.5556,
+          "answer": "The memory record [rec_real_a69c1ace504975df] states:\n\n- \"Forget requires `confirm=True`. The CLI requires `--yes`; the MCP schema requires `confirm`; the memory side refuses a missing or false value.\"\n\nTherefore, forget requires **confirmation** (i.e., `confirm=True`). \n\nAnswer: Forget requires `confirm=True` (explicit confirmation).",
+          "used_records": [
+            "rec_real_a69c1ace504975df"
+          ],
+          "block_chars": 943,
+          "left_out": 1,
+          "prompt_tokens": 284,
+          "completion_tokens": 86,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.153,
+          "peak_gpu_mb": 1760,
+          "error": null
+        },
+        {
+          "question_id": "real-same-06",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.1429,
+          "answer": "The provided memory record (rec_real_82fa01faf73be71b) contains a snippet about d capacity run metrics, including \"d capacity run is **126.7/99.7/105.6 ms** median add and **13.5/22.0/75.7 ms** median search at 222/2,000/10,000; that table was not re-run for the S7 store.\" However, it does not mention an \"S4 capacity table\" or how such a table was measured.\n\nThere is no record in the provided evidence describing the measurement of an S4 capacity table. Therefore, I do not have enough information to answer this question from the available records.\n\n**I do not know.**",
+          "used_records": [
+            "rec_real_82fa01faf73be71b"
+          ],
+          "block_chars": 956,
+          "left_out": 1,
+          "prompt_tokens": 329,
+          "completion_tokens": 153,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.999,
+          "peak_gpu_mb": 1763,
+          "error": null
+        },
+        {
+          "question_id": "real-same-07",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0909,
+          "answer": "From the memory record **rec_real_d639c59450b4c1c4** (source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md, heading: S4 Live Writable Store > 1. The store is in v2), the BGE evaluation on the v2 store ran a snapshot of the v2 store with:\n\n- **222-record index**\n- **141/141 store-word questions @20, 0 failures**\n\nThis indicates that for the v2 store, the S4 serving proof (BGE evaluation) reported **no failures** across all 141 store-word questions evaluated.\n\nSo, regarding `/health` on the v2 store in the S4 serving proof: it shows **0 failures** and a complete pass of 141/141 store-word questions.\n\n**Record ID:** rec_real_d639c59450b4c1c4  \n**Source:** vault/30 Memory/S4 Live Writable Store 2026-12-12.md (S4 Live Writable Store > 1. The store is in v2)",
+          "used_records": [
+            "rec_real_d639c59450b4c1c4"
+          ],
+          "block_chars": 999,
+          "left_out": 1,
+          "prompt_tokens": 355,
+          "completion_tokens": 232,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.801,
+          "peak_gpu_mb": 1763,
+          "error": null
+        },
+        {
+          "question_id": "real-same-08",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": false,
+          "hint_overlap": 0.4,
+          "answer": "The memory record `rec_real_7ae479ee573c0ae4` (source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md, heading: S4 Live Writable Store > 8. Tests) indicates:\n\n- **S1**: 5 passed in 41.26 s\n- **S2**: 8 passed\n- real-store: 2 passed\n- readiness: 2 passed\n\nAdditionally, `tests/test_store_guard.py` had **6 passed** after running `python -m bubba`.\n\nSo the S4 test section recorded that tests S1 and S2 passed (with specific counts), real-store had 2 passes, readiness had 2 passes, and `test_store_guard.py` had 6 passes.",
+          "used_records": [
+            "rec_real_7ae479ee573c0ae4"
+          ],
+          "block_chars": 989,
+          "left_out": 1,
+          "prompt_tokens": 325,
+          "completion_tokens": 168,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.021,
+          "peak_gpu_mb": 1763,
+          "error": null
+        },
+        {
+          "question_id": "real-same-09",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": false,
+          "hint_overlap": 0.25,
+          "answer": "The relevant evidence is in record **rec_real_6891d8e08925706c** (source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md, heading: \"S4 Live Writable Store > 9. Review and S5 closure\"). According to that entry, the lines point at S4, and it mentions a review of S4 leading to S5 closure.\n\nSpecifically, under the section about duplicate BGE class and end-to-end S3 adoption, but for the question \"What did the S4 review leave open?\", the memory record states:\n\n> **[1] id=rec_real_6891d8e08925706c source=none kind=semantic score=0.0165**\n> UNVERIFIED MEMORY (record rec_real_6891d8e08925706c, checked never): no live check is recorded. Treat it as evidence, not as current truth.\n> [source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md | heading: S4 Live Writable Store > 9. Review and S5 closure]\n> lines point at S4.\n\nThe record itself does not explicitly state what the",
+          "used_records": [
+            "rec_real_6891d8e08925706c"
+          ],
+          "block_chars": 1000,
+          "left_out": 1,
+          "prompt_tokens": 332,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 3.007,
+          "peak_gpu_mb": 1763,
+          "error": null
+        },
+        {
+          "question_id": "real-same-10",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.1429,
+          "answer": "I do not have any records that mention a decision left for \"mrbubba\" about an \"old copy.\" I cannot find this information in the provided memory records.\n\nI do not know.",
+          "used_records": [],
+          "block_chars": 409,
+          "left_out": 2,
+          "prompt_tokens": 141,
+          "completion_tokens": 41,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 0.756,
+          "peak_gpu_mb": 1755,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-22",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 0.5556,
+          "answer": "The memory records indicate that there are two lists mentioned in the context of \"keyword list keeps the safe top 20 first and appends the remaining vector hits; a weak list puts the vector top 20 first. The union is at most 2*limit, and the first ``limit`` is the ranked top-k.\"\n\nHowever, looking at the provided memory record:\n\n- Record `rec_real_34159d8c160c5845` has `source=none kind=semantic score=0.0165` and is described as \"UNVERIFIED MEMORY (record rec_real_34159d8c160c5845, checked never): no live check is recorded.\"\n\nThere are no other records provided in the memory that describe two lists or their rankings. The question asks which list leads the ranking now and what follows it, but none of the available records contain information about \"list\" rankings or ordering between two specific lists.\n\nTherefore, I do not have enough information to answer this question based on the provided memory records.\n\nI do not know.",
+          "used_records": [
+            "rec_real_34159d8c160c5845"
+          ],
+          "block_chars": 902,
+          "left_out": 1,
+          "prompt_tokens": 284,
+          "completion_tokens": 218,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.968,
+          "peak_gpu_mb": 1877,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-24",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "answer": "The memory rule states: \"The duplicate rule is exact-text reuse plus a flagged one-word near copy, because the live store contains no exact duplicate body.\"\n\nSo when the same text is stored twice, it results in an exact-text reuse (one instance) and a flagged one-word near copy (a different but similar entry). This means there will be two records with nearly identical content, where one is marked as a near copy.\n\nIn this case, the relevant record id from the memory is `rec_real_2e399cfceaf`. The source for that record is listed as `none` in the evidence snippet (though it also mentions tests/test_memory_writable.py as a source heading).\n\nTherefore: When the same text is stored twice, there will be an exact duplicate entry plus a flagged near-copy entry.\n\n**Answer:** If the same text is stored twice, the system creates one exact-text reuse and additionally flags a near-copy version (a single-word difference or similar but not identical content). This means you get two records: one with the original text and another marked as a \"near copy\" of it. For the record in memory, id `rec_real_2e399cfceaf` has source `none",
+          "used_records": [
+            "rec_real_2e399cfcefb4ceaf"
+          ],
+          "block_chars": 896,
+          "left_out": 1,
+          "prompt_tokens": 265,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 2.809,
+          "peak_gpu_mb": 2041,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-25",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "answer": "The memory record indicates that after the migration fix, a design choice was made so that the page never deletes on one click. To prevent an accidental delete, you choose the row (i.e., select it), type in its id, and then press **delete**—but the system is designed such that this process requires explicitly selecting the correct row first, preventing unintended deletion of other rows or entries.\n\nSo, the system prevents accidental deletes by requiring a deliberate selection step before confirming deletion via the id. This ensures you don't accidentally delete unrelated data.\n\n**Record ID:** `rec_real_c345c26bb27b6c84`  \n**Source:** vault/50 Website/Pages/Memory.md (heading: Memory > Delete)",
+          "used_records": [
+            "rec_real_c345c26bb27b6c84"
+          ],
+          "block_chars": 951,
+          "left_out": 1,
+          "prompt_tokens": 286,
+          "completion_tokens": 153,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.858,
+          "peak_gpu_mb": 2038,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-26",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.2222,
+          "answer": "The question asks about how the size (capacity) of a \"store\" was tested at more than one record count. Looking at the provided memory records, there is only one relevant entry:\n\n- **Record id**: `rec_real_a03f084995374fd9`\n- **Source**: `vault/10 Architecture/The llama.cpp Serving Path.md` (heading: Memory > The budget and the left-out count)\n- **Content summary**: It mentions an \"UNVERIFIED MEMORY\" for this record, noting that no live check is recorded and it was checked never. It also references a `memory_limit` bound of 5 hits, and mentions a unit test using three records and 1,300 characters where one record fits.\n\nHowever, the specific detail about testing \"the size of the store at more than one record count\" is not explicitly described in the available snippet. The memory entry only says it was checked never and that there's no live check recorded; it doesn't describe a test across multiple record counts (e.g., 1, 2, 3 records). \n\nSince the provided evidence does not contain information about testing store size at more than one record count, I cannot answer from the given records.\n\n**I",
+          "used_records": [
+            "rec_real_a03f084995374fd9"
+          ],
+          "block_chars": 994,
+          "left_out": 1,
+          "prompt_tokens": 302,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 2.937,
+          "peak_gpu_mb": 1855,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-30",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.0,
+          "answer": "I do not have enough information in the provided memory records to answer this question. The query asks about \"the original memory copy,\" but none of the stored records mention an original memory copy or its status. Therefore, I cannot determine what choice remains regarding it.\n\nI do not know.",
+          "used_records": [],
+          "block_chars": 409,
+          "left_out": 2,
+          "prompt_tokens": 136,
+          "completion_tokens": 58,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 0.754,
+          "peak_gpu_mb": 1919,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-32",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.2857,
+          "answer": "The memory record indicates that \"The vector shard and the raw blobs live beside the database, so a copy of the database alone cannot answer a query.\" This means both the raw text (blobs) and the vectors (shards) are stored alongside the main database.\n\n**Record ID:** rec_real_a8fb8b6ed72ccce0  \n**Source:** none (from the memory entry header: `id=rec_real_a8fb8b6ed72ccce0 source=none`)  \n\nSo, the database, raw text blobs, and vector shards are kept **beside/next to the main database**, not just in a copy of it.",
+          "used_records": [
+            "rec_real_a8fb8b6ed72ccce0"
+          ],
+          "block_chars": 806,
+          "left_out": 1,
+          "prompt_tokens": 256,
+          "completion_tokens": 141,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.818,
+          "peak_gpu_mb": 1905,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-33",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.2222,
+          "answer": "The memory record `rec_real_1a79a5ffc49a7682` states:\n\n- \"nder `store/`, guarded so a test can never write to the owner's live data.\"\n\nThis indicates that the owner's database (or store) is protected by being guarded such that no test can ever write to it.\n\n**Answer:** The owner's database is protected from tests because the `store/` area is guarded so that a test can never write to the owner's live data.",
+          "used_records": [
+            "rec_real_1a79a5ffc49a7682"
+          ],
+          "block_chars": 770,
+          "left_out": 1,
+          "prompt_tokens": 252,
+          "completion_tokens": 107,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 1.563,
+          "peak_gpu_mb": 1865,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-34",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": true,
+          "gold_cited": true,
+          "content_ok": false,
+          "hint_overlap": 0.3,
+          "answer": "Based on the memory record `rec_real_b630666627352840` (source: vault/30 Memory/Store Layout and Honesty.md, heading: \"Why the viewer copies the store\"), the viewer folds the WAL (Write-Ahead Log) into a copy, runs `quick_check`, and reads only from that copy. It never opens the live store with SQLite.\n\n**Answer:** The viewer works on a copy of the database rather than opening the live one because it follows a process where it creates a copy of the WAL, performs a quick check on that copy, and then reads data exclusively from the copied state. This avoids directly interacting with or exposing the live store via SQLite during the operation.\n\n**Record ID:** `rec_real_b630666627352840`  \n**Source:** vault/30 Memory/Store Layout and Honesty.md",
+          "used_records": [
+            "rec_real_b630666627352840"
+          ],
+          "block_chars": 835,
+          "left_out": 1,
+          "prompt_tokens": 259,
+          "completion_tokens": 176,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.35,
+          "peak_gpu_mb": 1790,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-37",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": true,
+          "hint_overlap": 0.5,
+          "answer": "From the memory record:\n\n- \"record ids used as graph seeds; more seeds widen the walk\"\n- \"The walk itself is capped inside `graph_evidence_items` (60 nodes, 100 edges).\"\n\nThis indicates that the graph walk from a seed record is capped at **60 nodes** and **100 edges**. So the maximum distance/span of the walk from a seed record is limited to 60 nodes.\n\nThus, the answer: The graph walk from a seed record can extend up to **60 nodes** (and has 100 edges).\n\nRecord id: `rec_real_4516ee74ae28fff4`  \nSource: `none` (as indicated by \"source=none\" in the entry) — though it also mentions source: bubba/cognition/memory/graphrag.py for comments, the primary record id is given as rec_real_4516ee74ae28fff4. I'll use the explicit id.\n\n**Answer:** The graph walk from a seed record is capped at 60 nodes (with up to 100 edges).",
+          "used_records": [
+            "rec_real_4516ee74ae28fff4"
+          ],
+          "block_chars": 909,
+          "left_out": 1,
+          "prompt_tokens": 285,
+          "completion_tokens": 222,
+          "finish_reasons": [
+            "stop"
+          ],
+          "wall_s": 2.621,
+          "peak_gpu_mb": 1785,
+          "error": null
+        },
+        {
+          "question_id": "real-diff-38",
+          "gold_id": null,
+          "correct": false,
+          "source_ok": false,
+          "gold_cited": false,
+          "content_ok": false,
+          "hint_overlap": 0.4286,
+          "answer": "The memory record `rec_real_ce6e3459657edac4` mentions \"S0 memory retrieval evaluation: recall@5, recall@20 and latency.\" This indicates it measures two recall targets: **recall@5** and **recall@20**. The question asks about the recall target that the memory measures.\n\nAccording to the record:\n- It measures `recall@5` and `recall@20`.\n\nThus, the specific recall target mentioned is both 5 and 20. However, typically \"recall@k\" refers to precision/recall at rank k. The question asks \"What recall target does the memory measure?\" — likely referring to one of them or both.\n\nGiven the phrasing, I'll state what's in the record: it measures recall@5 and recall@20.\n\nAnswer: The memory measures **recall@5** and **recall@20** (among other metrics like latency). \n\nBut if they want a single target, \"recall@5\" is first listed. Let me re-read: \"S0 memory retrieval evaluation: recall@5, recall@20 and latency.\" So it measures three things: recall@5, recall@20, and latency.\n\nThus the recall",
+          "used_records": [
+            "rec_real_ce6e3459657edac4"
+          ],
+          "block_chars": 937,
+          "left_out": 1,
+          "prompt_tokens": 291,
+          "completion_tokens": 256,
+          "finish_reasons": [
+            "length"
+          ],
+          "wall_s": 3.129,
+          "peak_gpu_mb": 1778,
+          "error": null
+        }
+      ],
+      "card": {
+        "health_after_http": 0,
+        "health_after_note": "URLError: <urlopen error timed out>",
+        "gpu_after_mb": 488,
+        "llama_server_state": null,
+        "llama_server_running": false,
+        "card_busy": false,
+        "card_busy_reason": "",
+        "released": true
+      },
+      "peak": 2041,
+      "command": "E:\\BubbaAI\\tools\\llama-b13132-cuda12\\llama-server.exe -m F:\\bubba-cache\\gguf-speed\\LFM3-1.7B-Q4_K_M.gguf --alias lfm3 -ngl 999 -c 8192 -ctk q8_0 -ctv q8_0 -fa on -np 1 --host 127.0.0.1 --port 51088 --seed 42 --cache-idle-slots --jinja --chat-template-file F:\\bubba-cache\\lfm3\\chat_template.jinja --chat-template-kwargs {\"enable_thinking\":false}"
+    }
+  ],
+  "packed_control": {
+    "source": "committed 256-token run, packed arm, unchanged",
+    "summary": {
+      "n": 20,
+      "correct": 3,
+      "accuracy": 0.15,
+      "source_ok": 6,
+      "grounded": 12,
+      "content_ok": 12,
+      "refusals": 0,
+      "errors": 0,
+      "answers_with_tools": 0,
+      "tool_calls": 0,
+      "mean_tool_calls": 0.0,
+      "prompt_tokens": 15965,
+      "completion_tokens": 4763,
+      "total_tokens": 20728,
+      "prompt_tokens_mean": 798.2,
+      "completion_tokens_mean": 238.2,
+      "wall_s_total": 53.654,
+      "wall_s_mean": 2.683,
+      "wall_s_median": 2.764,
+      "peak_gpu_mb": 1752,
+      "missing_token_counts": 0
+    },
+    "config": {
+      "memory_root": "E:\\BubbaAIv2-tmp\\reasoning_memory_2xoqkgj6\\real-store",
+      "memory_limit": 5,
+      "memory_chars": 3000,
+      "tools": false,
+      "thinking": false,
+      "max_tokens": 256,
+      "max_rounds": 4,
+      "temperature": 0,
+      "context": 8192
+    },
+    "peak_gpu_mb": 1752,
+    "rows": [
+      {
+        "question_id": "real-same-01",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": true,
+        "hint_overlap": 0.6,
+        "answer": "The live memory store in v2 is located at:\n\n- **Path:** `E:/BubbaAIv2/store/memory.sqlite3`\n- **BGE shard:** `store/vectors/bge-small-en-v1.5/vectors.f32`\n\nThis is confirmed by multiple records (e.g., rec_real_6e4912c7181aefd8 and rec_real_71e918c529fa8cbc) stating that the live store for v2 is `E:/BubbaAIv2/store/memory.sqlite3` with the BGE shard beside it at `store/vectors/bge-small-en-v1.5/vectors.f32`, and the config value `memory_root` in `configs/serving-llamacpp.json` is set to `E:/BubbaAIv2`.\n\n**Source:** vault/30 Memory/S4 Live Writable Store 2026-12-12.md (and related memory records).",
+        "used_records": [
+          "rec_real_a22ad8bce97ccc99",
+          "rec_real_95c4ad9d0cb4c2e6",
+          "rec_real_6e4912c7181aefd8",
+          "rec_real_71e918c529fa8cbc"
+        ],
+        "block_chars": 2661,
+        "left_out": 1,
+        "prompt_tokens": 899,
+        "completion_tokens": 209,
+        "finish_reasons": [
+          "stop"
+        ],
+        "wall_s": 2.582,
+        "peak_gpu_mb": 1749,
+        "error": null
+      },
+      {
+        "question_id": "real-same-02",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": false,
+        "hint_overlap": 0.4286,
+        "answer": "The relevant evidence (record **rec_real_9895578ebbd6052c**, source: *vault/90 Log/2026-12-12 S1 Fusion and Embedder.md*, heading: \"The review\") states:\n\n> `Retriever.search(..., fusion=\"vector_first\")` puts the vector ... [and] n (2026-12-12): keyword-first.** A symmetric protection of the vector-only top 20 was trialled. It scored 94.33% at 20 with the hash vector and 90.78% with BGE, against 99.29% for both keyword-only arms. The vector top 20 is mostly noise, and the 20/20 cas...\n\nFrom this, **the vector-first fusion arm** (i.e., `fusion=\"vector_first\"`) uses a symmetric protection of the \"vector-only top 20\" — it evaluates the model by looking at the top-20 vectors rather than just keyword matches. It scored 94.33% on same-words R@5 and Same R@20, 90.78% with BGE (a specific embedding method), versus 99.29% for both keyword-only arms. The conclusion is that \"the vector top",
+        "used_records": [
+          "rec_real_046f52d57f134a36",
+          "rec_real_2090f549e6f6239e",
+          "rec_real_dde638e9c405b2a4",
+          "rec_real_9895578ebbd6052c"
+        ],
+        "block_chars": 2758,
+        "left_out": 1,
+        "prompt_tokens": 887,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.857,
+        "peak_gpu_mb": 1749,
+        "error": null
+      },
+      {
+        "question_id": "real-same-03",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": true,
+        "hint_overlap": 1.0,
+        "answer": "According to the memory records, `MemoryFabric.observe` writes the raw text, the record row, the keyword `doc` row and the BGE `vector_entry` in one transaction and returns `created: true` only after both the `doc` and `vector_entry` rows are present. The preceding check (`MemoryFabric.search`) verifies current procedures for a normalized trigger or name match before prepending the procedure's record.\n\nTherefore, before `MemoryFabric.observe` reports a successful write, there must be:\n\n- A matching/normalized trigger or name (found via `MemoryFabric.search`), and\n- Both the `doc` row and the `vector_entry` row present in the transaction — i.e., the required procedure record and its procedural memory entry.\n\nIn short: **a valid procedure (with its `procedural` record) must be defined/checked, and both the doc and vector_entry rows must exist** before a successful write is reported.\n\n**Source:** [2] id=rec_real_ea24cd507591d63e and related MemoryFabric.observe description in [1] and [3].\n\n**Answer:** Before `MemoryFabric.observe`",
+        "used_records": [
+          "rec_real_e075c3a07ab116a3",
+          "rec_real_ea24cd507591d63e",
+          "rec_real_cfe4c4538bfedbe6",
+          "rec_real_070cccbb729842b3"
+        ],
+        "block_chars": 2686,
+        "left_out": 1,
+        "prompt_tokens": 819,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.595,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-same-04",
+        "gold_id": null,
+        "correct": true,
+        "source_ok": true,
+        "gold_cited": true,
+        "content_ok": true,
+        "hint_overlap": 0.6667,
+        "answer": "The duplicate rule from the data states:\n\n- Same normalized text twice → returns the existing id with `created:false, duplicate:true`; no second record.\n- Two records that differ by one word (both created) → not merged.\n- Near-copy pairs exist at 0.909 and 1.0 thresholds (4 near-copy pairs total), but **the live store contains no exact duplicate body**. Auto-merging near copies would silently collapse distinct facts, so the write rule is to treat them as separate records.\n\nIn short: for exact duplicates reuse the existing id with `duplicate:true`; for near-duplicates (one-word differences) do **not** merge automatically — they remain distinct records. This is documented in the \"S4 Live Writable Store > 4. Duplicate rule from the data\" section of the vault memory.\n\n**Record IDs involved:** \n- `rec_real_1b2643caa8987f6f` (source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md)\n- `rec_real_2e399cfcefb4ceaf` (source: tests/test_memory_writable.py)\n- `rec_real_44",
+        "used_records": [
+          "rec_real_1b2643caa8987f6f",
+          "rec_real_2e399cfcefb4ceaf",
+          "rec_real_44c27cf1b848dec9",
+          "rec_real_b93172be7801f5ac"
+        ],
+        "block_chars": 2438,
+        "left_out": 1,
+        "prompt_tokens": 725,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.773,
+        "peak_gpu_mb": 1752,
+        "error": null
+      },
+      {
+        "question_id": "real-same-05",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": true,
+        "hint_overlap": 0.8889,
+        "answer": "The `memory forget` command requires a `confirm` flag. According to the records:\n\n- Forget requires `confirm=True`. The CLI requires `--yes`; the MCP schema requires `confirm`; and the memory side refuses a missing or false value.\n- MemoryFabric.forget(..., confirm=True) refuses any missing or false confirmation with a `PermissionError` and deletes nothing unless confirmed.\n\nTherefore, **forget requires confirmation** — specifically, you must pass `--yes` (or equivalent `confirm=True`) to actually delete the record from keyword, vector, graph, and evidence packs. Without it, the operation exits early or refuses.\n\n**Answer:** Forget requires `confirm=True` (i.e., a confirmation flag such as `--yes`).",
+        "used_records": [
+          "rec_real_a69c1ace504975df",
+          "rec_real_3775016c15a032bc",
+          "rec_real_a415d309f34dd0b1",
+          "rec_real_2e5d414dc37a62a8"
+        ],
+        "block_chars": 2741,
+        "left_out": 1,
+        "prompt_tokens": 798,
+        "completion_tokens": 159,
+        "finish_reasons": [
+          "stop"
+        ],
+        "wall_s": 1.778,
+        "peak_gpu_mb": 1752,
+        "error": null
+      },
+      {
+        "question_id": "real-same-06",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": false,
+        "hint_overlap": 0.2143,
+        "answer": "The provided memory records describe several entries related to \"capacity\" and \"Live Writable Store\" measurements. Specifically, for **S4 Live Writable Store** (source: `vault/30 Memory/S4 Live Writable Store 2026-12-12.md`), the relevant section states:\n\n> *22.0 ms* | 25.9 ms |\n> | 10,000 | 10,000 | 10,000 | 53,768,269 | **105.6 ms** | 171.1 ms | **75.7 ms** | 94.3 ms |\n\nAnd in the S5 update (2026-12-12): \"the capacity table in section 6 is corrected and the withdrawn one-add numbers are removed.\"\n\nHowever, the exact phrasing about how the **S4 capacity table was measured** isn't explicitly stated as a method or tool; it's referenced within the context of S4 Live Writable Store updates on 2026-12-12. The closest detail is that search uses \"40 real questions\" and there are counts for adds at each size created, but no explicit mention of which table or measurement technique was used to measure the S4 capacity.\n\nGiven the available records",
+        "used_records": [
+          "rec_real_82fa01faf73be71b",
+          "rec_real_ee398bfed09bc9e5",
+          "rec_real_10c5ebb7cc4989dd",
+          "rec_real_2d2a28c425252679"
+        ],
+        "block_chars": 2687,
+        "left_out": 1,
+        "prompt_tokens": 890,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.884,
+        "peak_gpu_mb": 1750,
+        "error": null
+      },
+      {
+        "question_id": "real-same-07",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": true,
+        "gold_cited": true,
+        "content_ok": false,
+        "hint_overlap": 0.0909,
+        "answer": "The question asks about what `/health` reported for the v2 store in the **S4 serving proof**.\n\nLooking at the memory records, record **[3] id=rec_real_5f3dff530f307386** is sourced from `vault/30 Memory/S4 Live Writable Store 2026-12-12.md | heading: S4 Live Writable Store > 7. Serving proof`. This appears to be the serving proof for S4.\n\nThe relevant snippet under that record mentions:\n- \"S0-SEM-038 measurement on the snapshot (1→0, rank 1); the live store still has no active v\"\n- Also, earlier records mention BGE evaluation ran on a snapshot of the v2 store with **141/141 store-word questions @20, 0 failures**.\n\nHowever, specifically for `/health` reporting in S4 serving proof, I need to check which record contains that. The evidence provided does not explicitly state what `/health` reported for the v2 store in the S4 serving proof. It mentions \"S0-SEM-038 measurement\" and \"BGE readiness probe\", but not a direct `/health` report.\n\nLet me re-read:\n\nRecord [2] mentions:",
+        "used_records": [
+          "rec_real_d639c59450b4c1c4",
+          "rec_real_bb7391b37b0f83d6",
+          "rec_real_5f3dff530f307386",
+          "rec_real_e0889f751f531d24"
+        ],
+        "block_chars": 2687,
+        "left_out": 1,
+        "prompt_tokens": 882,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 3.056,
+        "peak_gpu_mb": 1750,
+        "error": null
+      },
+      {
+        "question_id": "real-same-08",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": true,
+        "gold_cited": true,
+        "content_ok": false,
+        "hint_overlap": 0.4,
+        "answer": "The S4 test section is recorded in memory entry **rec_real_7ae479ee573c0ae4** (source: `vault/30 Memory/S4 Live Writable Store 2026-12-12.md`, heading: \"S4 Live Writable Store > 8. Tests\"). According to that record:\n\n- S1: **5 passed** in 41.26 s  \n- S2: **8 passed**  \n- Real-store: **2 passed**  \n- Readiness: **2 passed**\n\nAdditionally, the note mentions a \"n_questions\" test drive for `evaluate_s3` and the report-wiring test covering the arm field, with 6 tests passing in `tests/test_store_guard.py`.\n\nSo the S4 section records that its tests (S1, S2, real-store, readiness) had specific pass counts and details as listed above.",
+        "used_records": [
+          "rec_real_7ae479ee573c0ae4",
+          "rec_real_22b7ecf0e8b69a3d",
+          "rec_real_544da469ea2a4c9c",
+          "rec_real_4fc82ac1674f257f"
+        ],
+        "block_chars": 2655,
+        "left_out": 1,
+        "prompt_tokens": 867,
+        "completion_tokens": 190,
+        "finish_reasons": [
+          "stop"
+        ],
+        "wall_s": 2.198,
+        "peak_gpu_mb": 1750,
+        "error": null
+      },
+      {
+        "question_id": "real-same-09",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": false,
+        "hint_overlap": 0.4375,
+        "answer": "The memory records indicate that in the **S4 Live Writable Store** (as of 2026-12-12), under heading \"Review and S5 closure\", there is a section marked as:\n\n- `test_s1_uses_the_live_bge_class_not_a_second_copy` passes.\n- The full project suite was not rerun; the S5 scoped 80, S1 5, S2 8, S3 7, real-store 2, readiness 2 and store guard 6 are test evidence.\n\nAdditionally, under `[source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md | heading: S4 Live Writable Store > 9. Review and S5 closure]`, it is noted that:\n\n- `memory_s1.BgeEmbedder` is the live class; a duplicate BGE class issue was closed.\n- The `.pytest-tmp` file is noted as deleted in the S0 log, which is marked closed by S1.\n\nThe question asks: **\"What did the S4 review leave open?\"**\n\nFrom the evidence, the S4 review left **open** (i.e., not fully resolved or rerun) several items:\n-",
+        "used_records": [
+          "rec_real_6891d8e08925706c",
+          "rec_real_6c3a10694b5689bb",
+          "rec_real_ad4375e06429a5fe",
+          "rec_real_0be143f03cd16c6e"
+        ],
+        "block_chars": 2650,
+        "left_out": 1,
+        "prompt_tokens": 850,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.77,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-same-10",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": true,
+        "hint_overlap": 0.7857,
+        "answer": "The memory records indicate that there are two copies of something (likely a store or database) and a decision was made to adopt a \"vector-first\" trade-off on the R@20 gate, losing 2.13 store R@5 points and 0.0122 store MRR. The old copy `E:/BubbaAI/store` still waits for mrbubba.\n\nSpecifically, under point [1]: \"Old copy: keep or remove `E:/BubbaAI/store`? The v2 copy is verified; this pass did not delete the old tree.\" And later it says: \"The old `E:/BubbaAI/store` copy still waits for mrbubba.\"\n\nThus, the remaining decision left for mrbubba about the old copy is whether to keep or remove it — but per the latest update, it has **not** been removed; it still \"waits for mrbubba\" and the v2 copy was verified. The trade-off suggests restoring (or keeping) if R@5 matters more.\n\nSo the answer: The decision remains pending/unresolved—specifically, whether to keep or remove the old `E:/BubbaAI/store` copy; the current state is that the v2 copy",
+        "used_records": [
+          "rec_real_ee2a0c69f6bcf303",
+          "rec_real_4f42ed0b65cd0450",
+          "rec_real_1f424843baea43f8",
+          "rec_real_a834feb54d6239ad"
+        ],
+        "block_chars": 2483,
+        "left_out": 1,
+        "prompt_tokens": 833,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 3.017,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-diff-22",
+        "gold_id": null,
+        "correct": true,
+        "source_ok": true,
+        "gold_cited": true,
+        "content_ok": true,
+        "hint_overlap": 0.5556,
+        "answer": "I need to parse the memory records provided.\n\nFrom the evidence:\n\n- Record `rec_real_34159d8c160c5845` (source: none) — semantic score 0.0165, unverified.\n- Record `rec_real_315bd0066119369f` (source: none) — semantic score 0.0162, unverified.\n- Record `rec_real_e9cec513daf6aad2` (source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md | heading: S4 Live Writable Store > 2. BGE and vector-first) — semantic score 0.0160, unverified.\n\nThe prompt mentions:\n- \"keyword list keeps the safe top 20 first and appends the remaining vector hits; a weak list puts the vector top 20 first. The union is at most 2*limit, and the first `limit` is the ranked top-k.\"\n- \"vector_first\" puts the vector top 20 first, then appends the keyword top 20 and the safe list that are not already present.\n- Expansion and reranker are still off. S3 me.\n\nThe question: \"Which list leads the ranking now",
+        "used_records": [
+          "rec_real_34159d8c160c5845",
+          "rec_real_315bd0066119369f",
+          "rec_real_e9cec513daf6aad2"
+        ],
+        "block_chars": 2034,
+        "left_out": 2,
+        "prompt_tokens": 617,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.75,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-diff-24",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": true,
+        "gold_cited": true,
+        "content_ok": false,
+        "hint_overlap": 0.0,
+        "answer": "<think>We need to answer the question: \"What happens when the same text is stored twice?\" We have memory records. Let's parse the evidence.\n\nThe memory records are listed:\n\n[1] id=rec_real_2e399cfcefb4ceaf source=none kind=semantic score=0.0165\nUNVERIFIED MEMORY (record rec_real_2e399cfcefb4ceaf, checked never): no live check is recorded. Treat it as evidence, not as current truth.\n[source: tests/test_memory_writable.py | heading: module]\nave neither. The duplicate rule is exact-text reuse plus a flagged one-word near copy, because the live store contains no exact duplicate body.\n\n[2] id=rec_real_1b2643caa8987f6f source=none kind=semantic score=0.0162\nUNVERIFIED MEMORY (record rec_real_1b2643caa8987f6f, checked never): no live check is recorded. Treat it as evidence, not as current truth.\n[source: vault/30 Memory/S4 Live Writable Store 2026-12-12.md | heading: S4 Live Writable Store",
+        "used_records": [
+          "rec_real_2e399cfcefb4ceaf",
+          "rec_real_1b2643caa8987f6f",
+          "rec_real_2ba23d3eb1d1866b",
+          "rec_real_6d53a5db7a47d594"
+        ],
+        "block_chars": 2366,
+        "left_out": 1,
+        "prompt_tokens": 698,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.678,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-diff-25",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": false,
+        "hint_overlap": 0.1818,
+        "answer": "The memory records describe several \"UNVERIFIED MEMORY\" entries and notes about how deletions are handled. Specifically, one of the records (id=rec_real_dd4b34fc550af5a7) mentions that it proves \"the wrong id leaves `tombstoned = 0`, and the exact id leaves no `doc` row and no `vector_entry` row. The live store was not deleted from.\" Another record (id=rec_real_f4a021ecbc72f1ca) warns: \"Never delete a drive, the project, or a folder that holds them.\"\n\nThese notes indicate that the system uses confirmation of an exact ID to prevent accidental deletion and ensures that deleting only the wrong id would leave tombstone entries (tombstoned = 0), while deleting the correct exact id removes both doc and vector_entry rows. The process involves typing the record's id as confirmation before deletion.\n\nThus, the system prevents accidental delete by requiring the exact record ID to be typed/confirmed for each deletion operation, rather than relying on a simple \"delete\" command that might target the wrong entry or leave tombstones behind.\n\n**Answer:**  \nThe system prevents an accidental delete by using **exact record IDs",
+        "used_records": [
+          "rec_real_c345c26bb27b6c84",
+          "rec_real_dd4b34fc550af5a7",
+          "rec_real_dd5f6127c8690b6d",
+          "rec_real_f4a021ecbc72f1ca"
+        ],
+        "block_chars": 2079,
+        "left_out": 1,
+        "prompt_tokens": 635,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.597,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-diff-26",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": false,
+        "hint_overlap": 0.2222,
+        "answer": "The provided memory records describe a capacity test for stores (or \"stores\" in some context) using chunk-based storage. According to record **[3]** (`rec_real_2391e9b8ff23dcc9`, source: `scripts/measure_real_capacity.py`, heading: module), the 10,000 store is a copy of the built real store, and all 50 adds at each size created records. The capacity numbers remain on the S5 96/16, 10,000-record table; they were not re-run for the 5,933 store.\n\nThe relevant snippet from record [3] states:\n\n> \"All 50 adds at each size created a record: after the adds the counts were **272**, **2,050** and **10,050**. Search uses the 40 real questions...\" (truncated)\n\nAnd earlier in the evidence block:\n\n> \"[4] id=rec_real_cdf1295216138b9f source=none kind=semantic score=0.0157 UNVERIFIED MEMORY ... [source: vault/30 Memory/30 Memory.md | heading: The state today]\"\n\nBut more directly, record **[3]** mentions measuring real",
+        "used_records": [
+          "rec_real_a03f084995374fd9",
+          "rec_real_ee398bfed09bc9e5",
+          "rec_real_2391e9b8ff23dcc9",
+          "rec_real_cdf1295216138b9f"
+        ],
+        "block_chars": 2566,
+        "left_out": 1,
+        "prompt_tokens": 815,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.949,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-diff-30",
+        "gold_id": null,
+        "correct": true,
+        "source_ok": true,
+        "gold_cited": true,
+        "content_ok": true,
+        "hint_overlap": 0.7143,
+        "answer": "The relevant evidence (record `rec_real_ee2a0c69f6bcf303`) states:\n\n> \"Old copy: keep or remove `E:/BubbaAI/store`? The v2 copy is verified; this pass did not delete the old tree.\"\n\nIt also mentions a vector-first trade-off and that restoring the old copy depends on whether R@5 matters more. However, the question asks specifically about \"the original memory copy\" — which corresponds to keeping or removing `E:/BubbaAI/store`. The record presents this as an open choice: keep or remove.\n\nThus, the remaining choice is:\n\n- **Keep** the old copy (`E:/BubbaAI/store`), or\n- **Remove** it (since the v2 copy is verified and no deletion occurred in this pass).\n\nThe memory record itself does not decide which one to choose; it presents the decision as pending.\n\n**Answer:** The original memory copy at `E:/BubbaAI/store` remains an open choice — you can either **keep** or **remove** it. (Note: a verified v2 copy exists, and this pass did not delete the old tree.)",
+        "used_records": [
+          "rec_real_ee2a0c69f6bcf303",
+          "rec_real_5815434a27ddb23a",
+          "rec_real_86d6b927ad91e159"
+        ],
+        "block_chars": 1775,
+        "left_out": 2,
+        "prompt_tokens": 559,
+        "completion_tokens": 247,
+        "finish_reasons": [
+          "stop"
+        ],
+        "wall_s": 2.921,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-diff-32",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": true,
+        "hint_overlap": 0.5714,
+        "answer": "Based on the memory records:\n\n- **Database** (`memory_record`): `E:/BubbaAI/store/memory.sqlite3` (and its WAL file `memory.sqlite3-wal`)\n- **Raw text blobs**: stored in `store/raw/<ab>/<cd>/<sha256>` — raw bytes are written once at that path and never rewritten.\n- **Vectors** (`vector shard`): `store/vectors/<model>/vectors.f32` (an append-only float32 shard), with `vector_entry` as the authoritative id → row map.\n\nSo:\n- Database: `E:/BubbaAI/store/memory.sqlite3`\n- Raw text: `store/raw/...` (hash-addressed raw files)\n- Vectors: `store/vectors/<model>/vectors.f32`\n\nSource references: [4] for the old store location, and [5] for the vault/30 Memory layout.\n\n**Answer:** The database is at `E:/BubbaAI/store/memory.sqlite3`; raw text blobs live in `store/raw/<ab>/<cd>/<sha256>`; and vectors are kept in `store/vectors",
+        "used_records": [
+          "rec_real_a8fb8b6ed72ccce0",
+          "rec_real_c968835305cf646c",
+          "rec_real_f0941744c68804e8",
+          "rec_real_6314b9d5a599b9e5",
+          "rec_real_70b30f672004009d"
+        ],
+        "block_chars": 2916,
+        "left_out": 0,
+        "prompt_tokens": 888,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.758,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-diff-33",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": true,
+        "hint_overlap": 0.6667,
+        "answer": "The memory records describe several layers of protection for the owner's data in `store/memory.sqlite3`. Specifically, there are three protections:\n\n1. **`assert_not_live_store(path)`** raises an error if a read-write open of the live path is detected.\n2. **`guard.install()`** wraps `sqlite3.connect`, so even a direct connection cannot modify the data without being checked.\n3. A copy of the database exists (the vector shard and raw blobs are beside the database, but a copy alone can't answer queries — meaning tests must use a separate copy).\n\nThus, the owner's database is guarded by read-write protection checks, an installed guard that intercepts any direct connections to the live SQLite file, and separation of the actual data from test copies.\n\n**Answer:** The owner's database (`store/memory.sqlite3`) is protected via three layers: (1) `assert_not_live_store` raises on a read-write open of the live path; (2) `guard.install()` wraps `sqlite3.connect` to intercept and check any direct connection attempts; and (3) a separate copy/backup exists so that tests cannot simply modify the live file. \n\n**Source:** [rec_real",
+        "used_records": [
+          "rec_real_1a79a5ffc49a7682",
+          "rec_real_a8fb8b6ed72ccce0",
+          "rec_real_7140a25d4664fe74",
+          "rec_real_e7289511203f0446",
+          "rec_real_f2e069b7051dd633"
+        ],
+        "block_chars": 2741,
+        "left_out": 0,
+        "prompt_tokens": 827,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 3.024,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-diff-34",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": true,
+        "hint_overlap": 0.8,
+        "answer": "The memory records explain that the store runs in WAL (Write-Ahead Logging) mode, and a read-only SQLite open of a WAL database would still write to a `-shm` file. On Windows, such an open fails. Because the Internals viewer cannot safely open the live store directly with SQLite, it copies the `memory.sqlite3` file along with its `-wal` (WAL) file and then folds the WAL into the copy. This way, only reads are performed on the copied database rather than attempting to open the live store, which would cause issues or write side effects.\n\nIn short: opening the live SQLite store directly is unsafe/blocked; so the viewer copies the files and works with the copy instead of the live database.\n\n**Source:** [vault/30 Memory/Store Layout and Honesty.md | heading: Why the viewer copies the store] (rec_real_3, rec_real_4, rec_real_5)",
+        "used_records": [
+          "rec_real_b630666627352840",
+          "rec_real_2be1d499c2860969",
+          "rec_real_0dfdf351cd6a3648",
+          "rec_real_4333037ad838c6c9",
+          "rec_real_684d949d495c994e"
+        ],
+        "block_chars": 2855,
+        "left_out": 0,
+        "prompt_tokens": 844,
+        "completion_tokens": 203,
+        "finish_reasons": [
+          "stop"
+        ],
+        "wall_s": 2.49,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-diff-37",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": true,
+        "hint_overlap": 1.0,
+        "answer": "The memory records state that \"the walk itself is capped inside `graph_evidence_items` (60 nodes, 100 edges)\" and that \"Up to 12 records seed a two-hop walk. The walk reads at most 60 nodes and 100 edges and emits at most 6 graph items.\" Additionally, the depth of every node in the walk is recorded with seeds at 0.\n\nThus, from a single seed record, the maximum distance (depth) of any node reached by the graph walk is **2 hops** away (i.e., one hop after the seed), and the total number of nodes reachable within the walk is capped at **60**. The question asks \"how far can the graph walk from a seed record?\", which refers to the maximum depth/hop distance.\n\nFrom evidence [5]: \"Depth of every node in the walk; the seeds are 0.\" And from [2] and [3], walks involve up to two hops (one edge beyond the seed). The explicit mention that \"`hop` is 0 for a node at a seed and for an edge whose two ends are both seeds, and 1 or 2 after that\" indicates the maximum hop distance reachable from a seed in this walk",
+        "used_records": [
+          "rec_real_4516ee74ae28fff4",
+          "rec_real_cb2d90f348065bcf",
+          "rec_real_274b305e49033458",
+          "rec_real_781f8114a50039fa",
+          "rec_real_ec8e7b75658818a5"
+        ],
+        "block_chars": 2604,
+        "left_out": 0,
+        "prompt_tokens": 805,
+        "completion_tokens": 256,
+        "finish_reasons": [
+          "length"
+        ],
+        "wall_s": 2.876,
+        "peak_gpu_mb": 1751,
+        "error": null
+      },
+      {
+        "question_id": "real-diff-38",
+        "gold_id": null,
+        "correct": false,
+        "source_ok": false,
+        "gold_cited": false,
+        "content_ok": true,
+        "hint_overlap": 1.0,
+        "answer": "The memory record **rec_real_083a578288d60e79** (source: vault/90 Log/2026-12-12 S0 Memory Baseline.md) states:\n\n- Recall@20: **31.21%**\n- Strict all-required@20: 30.50%\n- The target in Retrieval is recall@20 of **85% or better** on the 141 retrieval questions (BGE adds 0.0211 MRR and no recall on this set; remaining work includes 3 multi-hop strict misses and one failure).\n\nSo the memory measures a recall target of **85% or better at recall@20 across 141 retrieval questions**.\n\n**Answer:** The memory measures a recall target of **85% or better at recall@20** (on 141 retrieval questions).",
+        "used_records": [
+          "rec_real_ce6e3459657edac4",
+          "rec_real_c6070bf59cb2340f",
+          "rec_real_083a578288d60e79",
+          "rec_real_6cc1a79bf2fdeddc"
+        ],
+        "block_chars": 2556,
+        "left_out": 1,
+        "prompt_tokens": 827,
+        "completion_tokens": 171,
+        "finish_reasons": [
+          "stop"
+        ],
+        "wall_s": 2.101,
+        "peak_gpu_mb": 1751,
+        "error": null
+      }
+    ]
+  },
+  "prior_tool_256": {
+    "source": "committed pre-fix 256-token run",
+    "summary": {
+      "n": 20,
+      "correct": 0,
+      "accuracy": 0.0,
+      "source_ok": 0,
+      "grounded": 0,
+      "content_ok": 0,
+      "refusals": 0,
+      "errors": 20,
+      "answers_with_tools": 0,
+      "tool_calls": 0,
+      "mean_tool_calls": 0.0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "prompt_tokens_mean": 0.0,
+      "completion_tokens_mean": 0.0,
+      "wall_s_total": 86.706,
+      "wall_s_mean": 4.335,
+      "wall_s_median": 3.952,
+      "peak_gpu_mb": 1765,
+      "missing_token_counts": 20
+    },
+    "note": "0 calls recorded before the loop fix; 3 exhausted rows said they called tools"
+  },
+  "card": {
+    "peak_gpu_mb": 2041,
+    "card_busy": false,
+    "card_busy_reason": "",
+    "gpu_after_mb": 488,
+    "llama_server_state": null,
+    "health_after_http": 0,
+    "note": "one model at a time; the last app was stopped before this check"
+  },
+  "notes": [
+    "The 256 tool cap reran with the fixed loop; the committed pre-fix 256 rows had 0 calls because the error path dropped them.",
+    "The 512 and 768 runs use the same 20 questions, Q4 file, tool system and hard gate as the committed run.",
+    "The packed blocks use max_tokens 256 and the same 20 questions; the 5/3000 control is the committed packed arm, unchanged.",
+    "One model at a time; the source store hash is checked before and after; the working copy is removed."
+  ]
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +21,25 @@ def test_the_proof_prints_the_same_saved_project_line_as_the_page() -> None:
     assert proof._saved_project_line("alpha") == "This turn ran as Project alpha + shared."
     assert proof._saved_project_line("shared") == "This turn ran as Project shared only."
     assert proof._saved_project_line(None) == "Project: unknown, saved before projects."
+
+
+def test_the_proof_reads_store_counts_as_named_rows(tmp_path) -> None:
+    """A plain sqlite connection must still give table_counts named rows."""
+
+    database = tmp_path / "memory.sqlite3"
+    connection = sqlite3.connect(database)
+    for name in (
+        "raw_blob", "memory_record", "record_revision", "session", "assertion",
+        "contradiction", "graph_node", "graph_edge", "procedure", "evidence_pack",
+        "pass_run", "vector_entry",
+    ):
+        connection.execute(f"CREATE TABLE {name} (id INTEGER)")
+    connection.execute("INSERT INTO memory_record (id) VALUES (1)")
+    connection.commit()
+    connection.close()
+    counts = proof._counts(database)
+    assert counts["memory_record"] == 1
+    assert counts["graph_node"] == 0
 
 
 def test_the_proof_reads_the_done_event_and_the_saved_project() -> None:

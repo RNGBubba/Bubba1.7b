@@ -8,10 +8,14 @@ calls, the recorder and the citation gate, not model quality.
 
 from __future__ import annotations
 
+import http.server
 import json
 import shutil
 import sys
+import threading
 from pathlib import Path
+
+import pytest
 
 PROJECT = Path(__file__).resolve().parents[1]
 if str(PROJECT / "scripts") not in sys.path:
@@ -21,7 +25,7 @@ import measure_reasoning_memory as harness  # noqa: E402
 
 from bubba.cognition.memory.api import open_memory  # noqa: E402
 from bubba.serving.memory import MemoryReader  # noqa: E402
-from bubba.serving.tool_loop import ToolLoop  # noqa: E402
+from bubba.serving.tool_loop import ToolLoop, ToolLoopError  # noqa: E402
 
 FACT = (
     "The lighthouse access code is ZX-41. "
@@ -122,6 +126,15 @@ def test_report_shape_names_every_run_field() -> None:
         assert key in shape["store"]
     for key in ("health_after_http", "gpu_after_mb", "released"):
         assert key in shape["card"]
+    for key in ("rounds", "cap_reached", "cap_before_tool", "used_gold"):
+        assert key in shape["row_shape"]
+    for key in (
+        "answers_with_visible",
+        "used_gold",
+        "caps_reached",
+        "caps_before_tool",
+    ):
+        assert key in shape["summary_shape"]
 
 
 def test_the_frozen_store_and_source_are_still_pinned() -> None:
@@ -220,3 +233,210 @@ def test_the_copy_gets_the_bge_config_and_the_source_is_not_opened(
         assert (working / "store" / "memory.sqlite3").is_file()
     finally:
         shutil.rmtree(temp, ignore_errors=True)
+
+
+def _model_reply(
+    *,
+    content: str = "",
+    tool_calls: list[dict] | None = None,
+    finish: str = "stop",
+    prompt: int = 10,
+    completion: int = 5,
+) -> dict:
+    return {
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "test",
+        "choices": [
+            {
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": content or None,
+                    "tool_calls": tool_calls or None,
+                },
+                "finish_reason": finish,
+            }
+        ],
+        "usage": {
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "total_tokens": prompt + completion,
+        },
+        "timings": {
+            "prompt_n": prompt,
+            "predicted_n": completion,
+            "prompt_per_second": 1.0,
+            "predicted_per_second": 1.0,
+        },
+    }
+
+
+def test_the_loop_keeps_the_call_and_usage_when_the_cap_stops_it(
+    tmp_path: Path,
+) -> None:
+    root, record_id = _tiny_store(tmp_path)
+    reader = MemoryReader(root, limit=5, max_chars=3000)
+    question = _question(record_id)
+
+    class CapModel:
+        def __init__(self) -> None:
+            self.round = 0
+
+        def respond(self, _payload: dict) -> dict:
+            self.round += 1
+            if self.round == 1:
+                return _model_reply(
+                    tool_calls=[
+                        {
+                            "id": "call_search",
+                            "type": "function",
+                            "function": {
+                                "name": "search_memory",
+                                "arguments": json.dumps(
+                                    {"query": QUESTION, "limit": 5}
+                                ),
+                            },
+                        }
+                    ],
+                    finish="tool_calls",
+                    prompt=10,
+                    completion=5,
+                )
+            return _model_reply(
+                finish="length", prompt=20, completion=8
+            )
+
+    server, thread, url = harness.start_stub(CapModel())
+    try:
+        toolbox = harness.MemoryToolBox(
+            tmp_path / "tools",
+            memory=reader,
+            extra={
+                "read_record": (
+                    harness.READ_RECORD_SPEC,
+                    harness.ReadOneRecord(reader.db_path),
+                )
+            },
+        )
+        loop = ToolLoop(url, toolbox, max_rounds=3, max_tokens=64)
+        with pytest.raises(ToolLoopError) as info:
+            loop.run(QUESTION, system=harness.TOOL_SYSTEM)
+    finally:
+        harness.stop_stub(server, thread)
+        reader.close()
+
+    partial = info.value.partial
+    assert [step.name for step in partial["steps"]] == ["search_memory"]
+    assert partial["finish_reasons"] == ("tool_calls", "length")
+    assert partial["usage"][0]["completion_tokens"] == 5
+    assert partial["usage"][1]["completion_tokens"] == 8
+    assert partial["cap_reached"] is True
+    assert partial["cap_before_tool"] is False
+    assert partial["rounds"] == 2
+
+    row = harness._base_row(question)
+    harness._apply_tool_partial(row, question, info.value, thinking=True)
+    assert len(row["tool_calls"]) == 1
+    assert row["prompt_tokens"] == 30
+    assert row["completion_tokens"] == 13
+    assert row["cap_reached"] is True
+    assert row["cap_before_tool"] is False
+    assert row["used_gold"] is True
+    assert row["thinking"] is True
+
+
+def test_the_loop_marks_a_cap_before_any_tool_call(tmp_path: Path) -> None:
+    root, record_id = _tiny_store(tmp_path)
+    reader = MemoryReader(root, limit=5, max_chars=3000)
+    question = _question(record_id)
+
+    class FirstCap:
+        def respond(self, _payload: dict) -> dict:
+            return _model_reply(finish="length", prompt=12, completion=64)
+
+    server, thread, url = harness.start_stub(FirstCap())
+    try:
+        toolbox = harness.MemoryToolBox(
+            tmp_path / "tools",
+            memory=reader,
+            extra={
+                "read_record": (
+                    harness.READ_RECORD_SPEC,
+                    harness.ReadOneRecord(reader.db_path),
+                )
+            },
+        )
+        loop = ToolLoop(url, toolbox, max_rounds=3, max_tokens=64)
+        with pytest.raises(ToolLoopError) as info:
+            loop.run(QUESTION, system=harness.TOOL_SYSTEM)
+    finally:
+        harness.stop_stub(server, thread)
+        reader.close()
+
+    partial = info.value.partial
+    assert partial["steps"] == ()
+    assert partial["finish_reasons"] == ("length",)
+    assert partial["cap_reached"] is True
+    assert partial["cap_before_tool"] is True
+    assert partial["usage"][0]["completion_tokens"] == 64
+
+    row = harness._base_row(question)
+    harness._apply_tool_partial(row, question, info.value, thinking=True)
+    assert row["tool_calls"] == []
+    assert row["prompt_tokens"] == 12
+    assert row["completion_tokens"] == 64
+    assert row["cap_before_tool"] is True
+    assert row["used_gold"] is False
+
+
+def test_a_server_error_keeps_the_round_state(tmp_path: Path) -> None:
+    root, record_id = _tiny_store(tmp_path)
+    reader = MemoryReader(root, limit=5, max_chars=3000)
+
+    class FiveHundred(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802 - http.server's method name
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.send_response(500)
+            self.end_headers()
+            self.wfile.write(b"boom")
+
+        def log_message(self, *args) -> None:  # noqa: ANN002 - keep the test quiet
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FiveHundred)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        toolbox = harness.MemoryToolBox(
+            tmp_path / "tools",
+            memory=reader,
+            extra={
+                "read_record": (
+                    harness.READ_RECORD_SPEC,
+                    harness.ReadOneRecord(reader.db_path),
+                )
+            },
+        )
+        loop = ToolLoop(
+            f"http://127.0.0.1:{server.server_address[1]}",
+            toolbox,
+            max_rounds=2,
+            max_tokens=64,
+        )
+        with pytest.raises(ToolLoopError) as info:
+            loop.run(QUESTION, system=harness.TOOL_SYSTEM)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+        reader.close()
+
+    partial = info.value.partial
+    assert partial["steps"] == ()
+    assert partial["finish_reasons"] == ()
+    assert partial["usage"] == ()
+    assert partial["rounds"] == 1
+    assert partial["cap_reached"] is False
+    assert partial["cap_before_tool"] is False

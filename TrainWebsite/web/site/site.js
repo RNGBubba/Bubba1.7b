@@ -2,9 +2,10 @@
 
 const B = (() => {
   const API = '/api/v2';
-  const ROUTES = ['start', 'train', 'serve', 'chat', 'code', 'memory', 'eval', 'settings'];
+  const ROUTES = ['start', 'setup', 'train', 'serve', 'chat', 'code', 'memory', 'eval', 'settings'];
   const TITLES = {
     start: ['Start', 'One local workspace for training, serving, chat, code and checks.'],
+    setup: ['Setup', 'Check this PC, then make the safe local repair before the first run.'],
     train: ['Train', 'Add a model, choose a dataset, and start a run you can watch.'],
     serve: ['Serve', 'Start one model on the local card and read what the server reports.'],
     chat: ['Chat', 'Talk to the model the Serve page is running.'],
@@ -189,7 +190,13 @@ const B = (() => {
   async function boot() {
     applyTheme(localStorage.getItem('bubba-theme') || 'dark');
     bindChrome();
-    await refreshHealth();
+    const health = await refreshHealth();
+    // The first run opens the setup page once. The flag is in /health, so a
+    // normal page does not start the torch check. The header keeps a way back.
+    const setup = health && health.setup;
+    if (setup && setup.first_run && pageName() !== 'setup') {
+      history.replaceState({}, '', '/setup');
+    }
     await render();
     // A run killed while the site was down is closed on every page load and
     // refresh. The trainer script checks the recorded pid; a live run stays live.

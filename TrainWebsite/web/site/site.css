@@ -219,6 +219,23 @@ meter, progress { width: 100%; height: 7px; accent-color: var(--accent); }
 .loading { display: flex; align-items: center; gap: 10px; color: var(--muted); padding: 22px; }
 .subtle-hr { border: 0; border-top: 1px solid var(--line-soft); margin: 16px 0; }
 .badge-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.setup-grid { align-items: start; }
+.setup-needs, .setup-checks, .setup-steps { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.setup-needs li { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 12px; }
+.setup-needs li:last-child { border-bottom: 0; }
+.setup-needs strong { color: var(--text); }
+.setup-needs span { color: var(--muted); }
+.setup-check, .setup-step { padding: 10px 11px; border: 1px solid var(--line-soft); border-left: 3px solid var(--line); border-radius: 9px; background: var(--panel-2); }
+.setup-check.ok, .setup-step.good { border-left-color: var(--good); }
+.setup-check.bad, .setup-step.bad { border-left-color: var(--bad); }
+.setup-check p, .setup-step p { margin-top: 4px; font-size: 12px; }
+.setup-check .setup-action, .setup-step .setup-action { color: var(--text); }
+.setup-mark { width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; border: 1px solid var(--line); }
+.setup-mark.good { color: var(--good); border-color: var(--good); }
+.setup-mark.bad { color: var(--bad); border-color: var(--bad); }
+.setup-steps { counter-reset: setup-step; }
+.setup-step { position: relative; padding-left: 42px; }
+.setup-step::before { counter-increment: setup-step; content: counter(setup-step); position: absolute; left: 12px; top: 10px; color: var(--faint); font: 11px var(--mono); }
 code { background: var(--panel-2); border: 1px solid var(--line-soft); padding: 1px 5px; border-radius: 5px; font-size: .92em; }
 pre { background: var(--bg); border: 1px solid var(--line-soft); border-radius: 9px; padding: 12px; overflow: auto; font: 12px/1.6 var(--mono); }
 .kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 4px 12px; font-size: 12px; }

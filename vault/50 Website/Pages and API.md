@@ -8,12 +8,13 @@ path: TrainWebsite/app/main.py
 
 # Pages and API
 
-The rebuilt site has eight pages and one API prefix, `/api/v2`. The old `/api` prefix and the old static files remain only for the carried tests; the new pages do not call them.
+The rebuilt site has eight daily pages, the first-run Setup page and one API prefix, `/api/v2`. The old `/api` prefix and the old static files remain only for the carried tests; the new pages do not call them.
 
 ## The pages
 
 | Page | Route | Main reads | Main writes |
 | --- | --- | --- | --- |
+| Setup | `/setup` | setup checks, first-run flag | run safe setup steps, finish setup |
 | Start | `/` | health, models, datasets, runs, snapshots, budget, doctor | stop the active job by its kind |
 | Train | `/train` | defaults, models, datasets, runs, checkpoints, snapshots | create/resume run, recover, import/preview/delete dataset, stop/delete run |
 | Serve | `/serve` | engines, serve status, serve health, models, estimate, fixed-eval reports | start, stop, set GGUF path |
@@ -25,11 +26,11 @@ The rebuilt site has eight pages and one API prefix, `/api/v2`. The old `/api` p
 
 ## The API groups, measured
 
-The app registers **217 method routes** in total. The rebuilt `site_api.py` registers **98** method routes under `/api/v2`; the old group keeps **100** routes under `/api`; the rest are page and asset routes. The count was measured from the live FastAPI OpenAPI table on 2026-12-12, after the GET `/chat/sessions/{id}/stream` status route was added.
+The app registers **203 method routes** in total on 2026-12-12. The rebuilt `site_api.py` registers **103** method routes under `/api/v2`; the old group keeps **100** routes under `/api`; the rest are page and asset routes. The count was measured from the live FastAPI route table after the Setup routes were added.
 
 | `/api/v2` group | Examples |
 | --- | --- |
-| System | health, doctor, settings, processes |
+| System | health, setup, doctor, settings, processes |
 | Models | list, one, rescan |
 | Datasets | list, search, info, preview, download, import, delete |
 | Train | defaults, create, list, detail, checkpoints, recover, status, metrics, logs, stop, delete, export |

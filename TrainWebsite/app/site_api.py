@@ -26,7 +26,7 @@ import psutil
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from . import config, metrics, site_datasets, site_graph, site_jobs, site_llamacpp, site_models, site_tools
+from . import config, metrics, setup_check, site_datasets, site_graph, site_jobs, site_llamacpp, site_models, site_tools
 from . import snapshots as snapshot_store
 from bubba.cognition.memory.config import DEFAULT_PROJECT, clean_project_id, visible_projects
 from .site_store import (
@@ -163,6 +163,7 @@ def health() -> dict[str, Any]:
         "service": "BubbaAI site",
         "version": "2.0.0",
         "loopback": True,
+        "setup": setup_check.flag(),
         "gpu": gpu,
         "ram": ram_payload,
         "models": len(models),
@@ -174,6 +175,29 @@ def health() -> dict[str, Any]:
         "legacy_runs": site_jobs.legacy_count(),
         "paths": config.paths_payload(),
     }
+
+
+@router.get("/setup")
+def setup_status() -> dict[str, Any]:
+    """The first-run checks.  Read-only; the page may ask on every visit."""
+
+    return setup_check.status()
+
+
+@router.post("/setup/run")
+def setup_run(request: Request) -> dict[str, Any]:
+    """Make the safe missing steps, then stop at the first real blocker."""
+
+    _mutation(request)
+    return setup_check.run()
+
+
+@router.post("/setup/complete")
+def setup_complete(request: Request) -> dict[str, Any]:
+    """Remember that this PC finished setup.  Refused until every check is green."""
+
+    _mutation(request)
+    return setup_check.complete()
 
 
 @router.get("/doctor")

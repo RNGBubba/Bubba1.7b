@@ -137,6 +137,20 @@ def _apply_paths() -> None:
 _apply_paths()
 
 
+def base_model_path() -> Path | None:
+    """The frozen base folder named by ``base_model``, or None.
+
+    This is a check-only path.  It is deliberately not part of the settings
+    folder editor: the base is one large folder, not a cache the page may move
+    without a person choosing it.
+    """
+
+    raw = str(_PATHS.get("base_model") or "").strip()
+    if not raw:
+        return None
+    return _absolute(raw, raw)
+
+
 def trainer_python() -> str:
     """The interpreter a job that needs torch starts under.
 

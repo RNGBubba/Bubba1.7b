@@ -45,6 +45,7 @@ from bubba.serving.memory import (
     MemoryReader,
     MemoryRecord,
     build_block,
+    memory_off_meta,
     prepare_chat,
     refusal_prefix_before_fact,
     sourced_answer,
@@ -392,7 +393,7 @@ def test_the_proxy_strips_a_streamed_refusal() -> None:
 
 
 def test_memory_false_skips_retrieval_and_the_panel(monkeypatch) -> None:
-    """An explicit memory:false must not search or return panel data."""
+    """An explicit memory:false must not search; the proxy marks it unsourced."""
 
     root = _root()
     try:
@@ -415,6 +416,19 @@ def test_memory_false_skips_retrieval_and_the_panel(monkeypatch) -> None:
             )
             assert prepared is None
             assert calls == []
+            marker = memory_off_meta()
+            assert marker["used"] == []
+            assert marker["sourced"] is False
+            assert marker["unsourced"] is True
+            assert "memory is off" in marker["reason"]
+            annotated = json.loads(
+                _ProxyHandler._annotate_unsourced(
+                    json.dumps(
+                        {"choices": [{"message": {"content": "The code is ZX-41."}}]}
+                    ).encode("utf-8")
+                )
+            )
+            assert annotated["bubba_memory"] == marker
         finally:
             reader.close()
     finally:
@@ -722,7 +736,10 @@ def test_a_turn_with_memory_false_answers_without_memory(memory_app) -> None:
     question = "What is the lighthouse access code?"
     status, data = chat(app.base_url, question, memory=False)
     assert status == 200, data
-    assert "bubba_memory" not in data, data
+    marker = data["bubba_memory"]
+    assert marker["used"] == [], data
+    assert marker["sourced"] is False, data
+    assert marker["unsourced"] is True, data
     answer = str(data["choices"][0]["message"]["content"]).strip()
     assert answer, data
     assert row["record_id"] not in answer, data
@@ -760,7 +777,10 @@ def test_a_switch_off_turn_uses_a_fake_upstream_and_no_memory() -> None:
             memory=False,
         )
         assert status == 200, data
-        assert "bubba_memory" not in data, data
+        marker = data["bubba_memory"]
+        assert marker["used"] == [], data
+        assert marker["sourced"] is False, data
+        assert marker["unsourced"] is True, data
         assert data["choices"][0]["message"]["content"] == "No memory used."
         assert seen and seen[0]["messages"] == [
             {"role": "user", "content": "What is the lighthouse access code?"}

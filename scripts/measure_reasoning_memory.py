@@ -510,6 +510,10 @@ def _base_row(question: dict[str, Any]) -> dict[str, Any]:
         "finish_reasons": [],
         "memory": None,
         "error": None,
+        "rounds": 0,
+        "cap_reached": False,
+        "cap_before_tool": False,
+        "used_gold": False,
     }
 
 
@@ -519,6 +523,81 @@ def _usage_tokens(usage: dict[str, Any], timings: dict[str, Any]) -> tuple[int, 
         usage.get("completion_tokens") or timings.get("predicted_n") or 0
     )
     return prompt, completion
+
+
+def _tool_call_records(
+    steps: list[Any],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[str]]:
+    calls: list[dict[str, Any]] = []
+    outputs: list[dict[str, Any]] = []
+    used: set[str] = set()
+    for step in steps:
+        used.update(cited_ids(step.output))
+        calls.append(
+            {
+                "round": step.round,
+                "name": step.name,
+                "arguments": step.arguments,
+            }
+        )
+        outputs.append(
+            {
+                "round": step.round,
+                "name": step.name,
+                "arguments": step.arguments,
+                "output": step.output,
+            }
+        )
+    return calls, outputs, used
+
+
+def _usage_rounds(
+    usages: list[dict[str, Any]], timings: list[dict[str, Any]]
+) -> tuple[list[int], list[int]]:
+    prompt_by_round: list[int] = []
+    completion_by_round: list[int] = []
+    for usage, timing in zip(usages, timings):
+        prompt, completion = _usage_tokens(
+            dict(usage or {}), dict(timing or {})
+        )
+        prompt_by_round.append(prompt)
+        completion_by_round.append(completion)
+    return prompt_by_round, completion_by_round
+
+
+def _apply_tool_partial(
+    row: dict[str, Any],
+    question: dict[str, Any],
+    exc: Exception,
+    *,
+    thinking: bool,
+) -> None:
+    """Keep the calls and usage the loop spent before it stopped."""
+
+    partial = getattr(exc, "partial", None) or {}
+    steps = list(partial.get("steps") or [])
+    calls, outputs, used = _tool_call_records(steps)
+    prompt_by_round, completion_by_round = _usage_rounds(
+        list(partial.get("usage") or []), list(partial.get("timings") or [])
+    )
+    row.update(score_question(question, "", used))
+    row.update(
+        {
+            "tool_calls": calls,
+            "tool_outputs": outputs,
+            "tool_output_ids": sorted(used),
+            "prompt_tokens": sum(prompt_by_round),
+            "completion_tokens": sum(completion_by_round),
+            "prompt_tokens_by_round": prompt_by_round,
+            "completion_tokens_by_round": completion_by_round,
+            "finish_reasons": list(partial.get("finish_reasons") or []),
+            "rounds": int(partial.get("rounds") or 0),
+            "cap_reached": bool(partial.get("cap_reached")),
+            "cap_before_tool": bool(partial.get("cap_before_tool")),
+            "used_gold": bool(set(question.get("gold_ids") or []) & used),
+            "thinking": thinking,
+        }
+    )
 
 
 def _post_json(
@@ -835,6 +914,12 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
             for row in rows
             if not row.get("prompt_tokens") or not row.get("completion_tokens")
         ),
+        "answers_with_visible": sum(
+            1 for row in rows if str(row.get("answer") or "").strip()
+        ),
+        "used_gold": sum(1 for row in rows if row.get("used_gold")),
+        "caps_reached": sum(1 for row in rows if row.get("cap_reached")),
+        "caps_before_tool": sum(1 for row in rows if row.get("cap_before_tool")),
     }
 
 
@@ -1169,6 +1254,10 @@ def report_shape() -> dict[str, Any]:
             "memory": None,
             "error": None,
             "thinking": None,
+            "rounds": None,
+            "cap_reached": None,
+            "cap_before_tool": None,
+            "used_gold": None,
         },
         "arms": arms,
         "summary": {
@@ -1200,6 +1289,10 @@ def report_shape() -> dict[str, Any]:
             "wall_s_median": None,
             "peak_gpu_mb": None,
             "missing_token_counts": None,
+            "answers_with_visible": None,
+            "used_gold": None,
+            "caps_reached": None,
+            "caps_before_tool": None,
             "tool_use": None,
         },
         "card": {
@@ -1377,38 +1470,14 @@ def run_tool_stub(
             except Exception as exc:  # noqa: BLE001 - one bad answer is a row, not a run stop
                 row["wall_s"] = round(time.perf_counter() - started, 3)
                 row["error"] = f"{type(exc).__name__}: {exc}"
-                row.update(score_question(question, "", set()))
+                _apply_tool_partial(row, question, exc, thinking=thinking)
                 rows.append(row)
                 continue
             row["wall_s"] = round(time.perf_counter() - started, 3)
-            used: set[str] = set()
-            outputs: list[dict[str, Any]] = []
-            calls: list[dict[str, Any]] = []
-            for step in run.steps:
-                used.update(cited_ids(step.output))
-                outputs.append(
-                    {
-                        "round": step.round,
-                        "name": step.name,
-                        "arguments": step.arguments,
-                        "output": step.output,
-                    }
-                )
-                calls.append(
-                    {
-                        "round": step.round,
-                        "name": step.name,
-                        "arguments": step.arguments,
-                    }
-                )
-            prompt_by_round: list[int] = []
-            completion_by_round: list[int] = []
-            for usage, timings in zip(run.usage, run.timings):
-                prompt, completion = _usage_tokens(
-                    dict(usage or {}), dict(timings or {})
-                )
-                prompt_by_round.append(prompt)
-                completion_by_round.append(completion)
+            calls, outputs, used = _tool_call_records(list(run.steps))
+            prompt_by_round, completion_by_round = _usage_rounds(
+                list(run.usage), list(run.timings)
+            )
             row.update(score_question(question, run.answer, used))
             row.update(
                 {
@@ -1423,6 +1492,14 @@ def run_tool_stub(
                     "finish_reasons": list(run.finish_reasons),
                     "memory": run.memory or None,
                     "thinking": thinking,
+                    "rounds": len(run.finish_reasons),
+                    "cap_reached": "length" in run.finish_reasons,
+                    "cap_before_tool": bool(
+                        run.finish_reasons
+                        and run.finish_reasons[0] == "length"
+                        and not run.steps
+                    ),
+                    "used_gold": bool(set(question.get("gold_ids") or []) & used),
                 }
             )
             rows.append(row)
@@ -1716,39 +1793,15 @@ def _tool_answers_real(
                 row["wall_s"] = round(time.perf_counter() - started, 3)
                 row["peak_gpu_mb"] = sampler.peak_since(mark)
                 row["error"] = f"{type(exc).__name__}: {exc}"
-                row.update(score_question(question, "", set()))
+                _apply_tool_partial(row, question, exc, thinking=thinking)
                 rows.append(row)
                 continue
             row["wall_s"] = round(time.perf_counter() - started, 3)
             row["peak_gpu_mb"] = sampler.peak_since(mark)
-            used: set[str] = set()
-            calls: list[dict[str, Any]] = []
-            outputs: list[dict[str, Any]] = []
-            for step in run.steps:
-                used.update(cited_ids(step.output))
-                calls.append(
-                    {
-                        "round": step.round,
-                        "name": step.name,
-                        "arguments": step.arguments,
-                    }
-                )
-                outputs.append(
-                    {
-                        "round": step.round,
-                        "name": step.name,
-                        "arguments": step.arguments,
-                        "output": step.output,
-                    }
-                )
-            prompt_by_round: list[int] = []
-            completion_by_round: list[int] = []
-            for usage, timings in zip(run.usage, run.timings):
-                prompt, completion = _usage_tokens(
-                    dict(usage or {}), dict(timings or {})
-                )
-                prompt_by_round.append(prompt)
-                completion_by_round.append(completion)
+            calls, outputs, used = _tool_call_records(list(run.steps))
+            prompt_by_round, completion_by_round = _usage_rounds(
+                list(run.usage), list(run.timings)
+            )
             row.update(score_question(question, run.answer, used))
             row.update(
                 {
@@ -1763,6 +1816,14 @@ def _tool_answers_real(
                     "finish_reasons": list(run.finish_reasons),
                     "memory": run.memory or None,
                     "thinking": thinking,
+                    "rounds": len(run.finish_reasons),
+                    "cap_reached": "length" in run.finish_reasons,
+                    "cap_before_tool": bool(
+                        run.finish_reasons
+                        and run.finish_reasons[0] == "length"
+                        and not run.steps
+                    ),
+                    "used_gold": bool(set(question.get("gold_ids") or []) & used),
                 }
             )
             rows.append(row)
