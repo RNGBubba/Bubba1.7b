@@ -15,7 +15,7 @@ The question is whether the model answers better when memory is **inside the rea
 The questions and gold ids are the frozen real set, not new ones:
 
 - File: `data/eval/memory/real_questions_frozen_2026-12-12.json`, frozen `2026-12-12`.
-- Source: `data/eval/memory/real_questions.json`, sha256 `c1aec135…` (checked by the harness).
+- Source: `data/eval/memory/real_questions.json`, sha256 `7a077512…` (checked by the harness).
 - Store: `E:/BubbaAIv2/real-store/store/memory.sqlite3`, sha256 `b887be6dfea09631ba3cb7b6efc2a17e312bc09068f619198502a22fe5387157`, **6,103 active records**, schema 4.
 - Selection rule: the first **10 same-words** and first **10 different-words** in frozen file order whose gold id is in the **top 20** of the frozen store at selection time (`live_check=False`).
 - Candidates: **31** (same **19/20**, different **12/20**); selected **20**, 10 + 10, shortfall 0.
@@ -51,7 +51,7 @@ The source store hash `b887be6d…` was unchanged after the run. The working cop
 - The hard gate is a **used gold record id** plus at least 0.5 of the answer-hint words and no refusal. A right hint without a source fails.
 - The visible answer is the text **after** any ` thinking` block; the completion-token total is the full generated count, including reasoning. The packed answers are 131.8 words on average; the tool-off answers 38.9 words on average.
 - The packed arm had **14 `length` finishes and 6 `stop`**; the 3 correct packed answers are `real-same-04` (`length`), `real-diff-22` (`length`) and `real-diff-30` (`stop`).
-- The packed 3 are **quotes** from the gold record. The tool-off's one correct answer (`real-diff-34`) is **composed in its own words**, cites four record ids and is the only composed, sourced answer in the whole run.
+- The packed 3 are **quotes** from the gold record. The tool-off's one correct answer (`real-diff-34`) is **composed in its own words**, cites five record ids and is the only composed, correct answer in the whole run.
 - The tool-on 0 calls and 0 tokens are the **old error path**, not the cost: the 3 exhausted rows did call tools. The next pass fixed the path and reran the 256 cap.
 
 ## The loop error fix
@@ -62,7 +62,7 @@ The source store hash `b887be6d…` was unchanged after the run. The working cop
 - **39,146 prompt tokens**, **7,607 completion tokens**, wall mean **2.925 s**, peak **1,748 MiB**.
 - The old 256 report said **0 calls and 0 tokens**. That was a broken measurement. The new row keeps the calls and usage; nothing else changed.
 
-The 500 path also carries the prior state: the request that fails has no usage of its own, but the steps and earlier rounds are kept. The tool-off error rows are fixed in the harness but the tool-off arm was not rerun; its first-run calls and tokens remain floors, not the corrected total. The three new focused tests cover a cap after a tool call, a cap before any tool call and a server error, including the partial row; the harness has **10 passed**; with the two memory-off route tests the focused set is **12 passed**.
+A stream cut in the middle of a chunk also carries its state: the calls and usage already read are kept, and the call it was still emitting is recorded as a refused step ("the stream was cut before the tool call completed"). The 500 path carries the prior state too: the request that fails has no usage of its own, but the steps and earlier rounds are kept. The tool-off error rows are fixed in the harness but the tool-off arm was not rerun; its first-run calls and tokens remain floors, not the corrected total. The four new focused tests cover a cap after a tool call, a cap before any tool call, a server error and a truncated stream chunk, including the partial row; the harness has **11 passed**; with the two memory-off route tests the focused set is **13 passed**.
 
 ## The thinking-on cap table
 
@@ -75,6 +75,8 @@ Same 20 questions, same Q4 file, same tool system, same hard gate. The packed co
 | **768** | **6** | **20** | **17** | 5 | 3 | **2** | 2 | **0** | 68 | 92,414 | 22,618 | 10.585 | 1,839 |
 | 1024 | not run | — | — | — | — | — | — | — | — | — | — | — | — |
 | **packed 5/3,000 (control)** | **20** | 0 | 6 (in answers) | 6 | 12 | **3** | 14 | 0 | 0 | 15,965 | 4,763 | 2.683 | 1,752 |
+
+The packed control is a **prior-shape arm**: its rows predate `rounds`, `cap_reached`, `cap_before_tool` and `used_gold`, so its cap counts are read from `finish_reasons`, not from the new keys.
 
 - **The cap never lands before a tool call.** At every cap the model calls a tool first; the cap lands on the **next round**, after the tool result. The earlier "cap before a tool" reading was the old error path's missing calls, not the model's behaviour. The 256 arm called tools in all 20 answers and put the gold record in 16 tool outputs; it still produced no visible answer.
 - **The cap has to reach 768 before the model answers enough to score.** 256: 0 visible. 512: 3 visible, 2 source, 1 content, **0 correct**, 17 errors. 768: 6 visible, 5 source, 3 content, **2 correct**, 14 errors, 2 caps, 12 exhausted.
@@ -104,7 +106,7 @@ That diagnostic cannot be routed. The rule is now in the code:
 
 - `bubba/serving/memory.py` has `memory_off_meta()` and `MEMORY_OFF_REASON`: `used` empty, `sourced` false, **`unsourced` true**, with the reason "memory is off for this request; the answer is not memory-grounded". `prepare_chat` still returns no block for `memory:false`.
 - `bubba/serving/llamacpp.py` detects `memory:false` before the memory path, keeps the body unchanged, adds the marker to a finished answer as `bubba_memory` and sends the same marker in `X-Bubba-Memory`. The answer cannot read as memory-grounded because the result object is present and empty.
-- `tests/test_serving_memory.py` runs the marker and the annotation: `used == []`, `sourced is False`, `unsourced is True`, and `bubba_memory` equals the marker. The two route tests (`test_memory_false_skips_retrieval_and_the_panel` and `test_a_switch_off_turn_uses_a_fake_upstream_and_no_memory`) now expect the marker instead of no `bubba_memory`. The focused set is **12 passed**: 10 in the harness and 2 memory-off route tests.
+- `tests/test_serving_memory.py` runs the marker and the annotation: `used == []`, `sourced is False`, `unsourced is True`, and `bubba_memory` equals the marker. The two route tests (`test_memory_false_skips_retrieval_and_the_panel` and `test_a_switch_off_turn_uses_a_fake_upstream_and_no_memory`) now expect the marker instead of no `bubba_memory`. The focused set is **13 passed**: 11 in the harness and 2 memory-off route tests.
 
 The route says **unsourced**; it does not imply the model used memory. The diagnostic remains a measurement only.
 
@@ -120,7 +122,7 @@ The proposed routing rule was: **thinking on uses the tool path, thinking off us
 
 ## The card
 
-The first run's peaks: packed **1,752 MiB**, tool-off **1,751 MiB**, tool-on **1,765 MiB**. The next pass's peaks: 256 **1,748**, 512 **1,806**, 768 **1,839**, 3/1,500 **1,762**, 2/1,000 **2,041**; the overall peak is **2,041 MiB**. The last app released with `health_after_http: 0`, `gpu_after_mb: 473`, `llama_server_running: false`, `card_busy: false` and `released: true`. The final independent check after the script: **`/health` 0** (connection refused), GPU **488 MiB**, `LlamaServer.current()` **null**, no `llama-server` process and `card_busy: false`. The card is free for Chat 4 on the CPU. The source store hash is `b887be6d…` before and after; the working copy hash is unchanged; the working copy is removed.
+The first run's peaks: packed **1,752 MiB**, tool-off **1,751 MiB**, tool-on **1,765 MiB**. The next pass's peaks: 256 **1,748**, 512 **1,806**, 768 **1,839**, 3/1,500 **1,762**, 2/1,000 **2,041**; the overall peak is **2,041 MiB**. The last app (the 2/1,000 block) released with `health_after_http: 0`, `gpu_after_mb: 488`, `llama_server_running: false`, `card_busy: false` and `released: true`; the 768 cap and the 3/1,500 block each released at 473 MiB. The final independent check after the script: **`/health` 0** (connection refused), GPU **488 MiB**, `LlamaServer.current()` **null**, no `llama-server` process and `card_busy: false`. The card is free for Chat 4 on the CPU. The source store hash is `b887be6d…` before and after; the working copy hash is unchanged; the working copy is removed.
 
 ## What is recorded
 
@@ -137,7 +139,7 @@ One row per answer:
 
 The summary adds `answers_with_visible`, `used_gold`, `caps_reached` and `caps_before_tool` for the cap table. The report shape is `data/eval/memory/reasoning_memory_report_shape.json`; it has a `row_shape` for every answer key, a `summary_shape` for every arm summary key, the units, the scoring rules and the code block.
 
-The report also records the `code` state: the git HEAD, every dirty path, and the sha256 of the serving, loop and harness files. The packed control reads the proxy's `bubba_memory` annotation, so the exact worktree that produced it is part of the evidence.
+The shape file also records the `code` state: the git HEAD, every dirty path, and the sha256 of the serving, loop and harness files. The packed control reads the proxy's `bubba_memory` annotation, so the exact worktree that produced it is part of the evidence.
 
 ## The CPU stub proof
 
@@ -150,7 +152,7 @@ The report also records the `code` state: the git HEAD, every dirty path, and th
 - No model, no card, no GPU figure; the stub's token counts are estimates and the report says so.
 - The source store is unchanged; the working copy is removed after the report.
 
-The focused CPU tests are **10 passed** in `tests/test_reasoning_memory_harness.py`; with the two memory-off route tests in `tests/test_serving_memory.py` the set is **12 passed**: the source gate (including a gold id that was not used), the report shape, the frozen store pin, the read tool, the two tool calls with a citation, the packed gate, the BGE config on the working copy, the cap-after-tool partial, the cap-before-tool partial and the server-error partial.
+The focused CPU tests are **11 passed** in `tests/test_reasoning_memory_harness.py`; with the two memory-off route tests in `tests/test_serving_memory.py` the set is **13 passed**: the source gate (including a gold id that was not used), the report shape, the frozen store pin, the read tool, the two tool calls with a citation, the packed gate, the BGE config on the working copy, the cap-after-tool partial, the cap-before-tool partial, the server-error partial and the truncated-stream partial.
 
 ## What remains
 

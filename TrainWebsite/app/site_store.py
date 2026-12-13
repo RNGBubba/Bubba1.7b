@@ -161,6 +161,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "code": {"max_edit_bytes": 200_000, "max_view_bytes": 2_000_000},
     "chat": {"tools": True, "tool_folder": "toolbox"},
     "server": {"host": "127.0.0.1", "port": 8765, "model_port": 8000},
+    "setup": {"quant": None, "context": 8192, "chosen": False},
 }
 
 
@@ -188,7 +189,7 @@ def settings() -> dict[str, Any]:
 
 
 def update_settings(update: dict[str, Any]) -> dict[str, Any]:
-    for key in ("training", "code", "ui"):
+    for key in ("training", "code", "ui", "setup"):
         if key in update and not isinstance(update[key], dict):
             raise SiteError(400, "invalid_setting", f"{key} must be an object", field=key)
     if "training" in update:

@@ -11,6 +11,7 @@
   "gguf_root": "F:/bubba-cache/gguf",
   "converter_path": "F:/bubba-cache/py-gguf",
   "base_model": "F:/bubba-cache/lfm3",
+  "model_source": "LiquidAI/LFM3-1.7B",
   "llama_cpp_path": "E:/BubbaAIv2/tools/llama.cpp",
   "chain_root": "F:/bubba-cache/scratch/chain",
   "chain_dataset": "F:/bubba-cache/scratch/chain/data",

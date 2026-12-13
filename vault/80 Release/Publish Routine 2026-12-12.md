@@ -3,6 +3,7 @@ title: Publish Routine
 tags: [release, publish]
 status: active
 updated: 2026-12-13
+summary: The publish routine, its id rule, protected files and the README and vault guard.
 path: scripts/publish.py
 ---
 
@@ -45,3 +46,11 @@ Two scratch remotes are used before a real publish:
 - Protected-file conflict: a source with one protected file changed. The run must stop before the content commit and name the file, both blob ids and the diff.
 
 The full command reports are kept with the release record.
+
+## README and vault guard
+
+`scripts/check_release.py` now has two checks. `README shape` fails above 90 lines and warns above 80. It requires exactly the six sections in order. It fails with a line number for a fenced block over 8 lines, a table over 4 data rows, a bare 40-character hash, a commit id, a test-count sentence, a run or proof file path, a badge wall, or a repeated performance table. A number needs a date and an adjacent relative link to a vault note, or the word `estimate`. Every relative link must resolve.
+
+`vault freshness` requires every README-linked vault note to exist and carry a date and a one-line `summary`. It fails when a code or site path changes in the new commits since the published id and its note does not change. The owner is the note's own `path:` frontmatter: a changed file must match that path or a directory prefix. A small fallback covers scripts, configs, web, tests and root start scripts, so `bubba/cognition/memory/retrieval.py` stays with `Retrieval` and `db.py` with `Store Layout and Honesty`. The test-contradiction check reads `N passed` next to one `test_*.py` and compares it with the `def test_` count; it does not parse other prose claims, so a person still reviews a note against its test.
+
+The rule is five numbered lines in `AGENTS.md`. The guard is proven on scratch copies only. It fails a 120-line README with the count, a test-count sentence with its line, a number with no date or link, and a code change with no note; each restored copy passes.

@@ -2,7 +2,8 @@
 title: The llama.cpp Serving Path
 tags: [serving, llamacpp, gguf, measured, tools]
 status: in progress
-updated: 2026-12-12
+updated: 2026-12-13
+summary: The GGUF serving path, its proxy and its measured answers.
 path: bubba/serving/llamacpp.py
 ---
 
@@ -305,7 +306,7 @@ So `auto` is allowed; the rule is not "force the first call, then auto". One luc
 
 ### One loop, and the three lines a page needs
 
-The loop is the one implementation. The page owner adds this import and does not repeat the steps. The site now imports it: `TrainWebsite/app/site_tools.py` builds `ToolBox` and `ToolLoop`, tees the stream and saves its trail; there is no second request/run/append loop. `TrainWebsite/tests/test_chat_tools.py` (17 passed) and the real page turn that listed `docs` and read `31-F` prove it. The exact import and the three lines a page needs:
+The loop is the one implementation. The page owner adds this import and does not repeat the steps. The site now imports it: `TrainWebsite/app/site_tools.py` builds `ToolBox` and `ToolLoop`, tees the stream and saves its trail; there is no second request/run/append loop. `TrainWebsite/tests/test_chat_tools.py` (22 passed) and the real page turn that listed `docs` and read `31-F` prove it. The exact import and the three lines a page needs:
 
 ```python
 from bubba.serving.tool_loop import ToolBox, ToolLoop

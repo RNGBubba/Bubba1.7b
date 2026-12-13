@@ -3,6 +3,7 @@ title: What This Is
 tags: [start, overview]
 status: done
 updated: 2026-12-12
+summary: The parts of Bubba 1.7B and what each one does.
 path: README.md
 ---
 

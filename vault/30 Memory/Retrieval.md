@@ -3,6 +3,7 @@ title: Retrieval
 tags: [memory, retrieval, rag]
 status: in progress
 updated: 2026-12-12
+summary: The keyword, meaning and graph retrieval turn with its budget.
 path: bubba/cognition/memory/retrieval.py
 ---
 

@@ -48,6 +48,49 @@ REQUIRED_SECTIONS = (
     "How memory works",
     "Licence and status",
 )
+README_LIMIT = 90
+README_WARN = 80
+MAX_FENCE_LINES = 8
+MAX_TABLE_ROWS = 4
+MAX_BADGES = 3
+HASH40 = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{40}(?![0-9a-fA-F])")
+TEST_COUNT = re.compile(
+    r"(?i)\b\d[\d,]*\s+(?:tests?|passed|failed|skipped)\b|"
+    r"\b(?:tests?|passed|failed|skipped)\s*[:=]?\s*\d[\d,]*\b|"
+    r"\btest[- ]counts?\b"
+)
+RUN_PROOF_PATH = re.compile(
+    r"(?i)(?:\b(?:runs?|proofs?|artifacts?)/|"
+    r"(?:[A-Za-z]:[\\/]|/)[^\s`<>|]*\b(?:runs?|proofs?|artifacts?)\b)"
+)
+BADGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+VAULT_LINK = re.compile(r"\]\(vault/[^)]+\)")
+NUMBER = re.compile(
+    r"(?<![\w.])\$?\d[\d,]*(?:\.\d+)?"
+    r"(?:\s*(?:GB|MB|MiB|GiB|M|B|ms|s|%|million|tokens?|records?|tests?))?"
+)
+ESTIMATE = re.compile(r"(?i)\bestimat(?:e|ed|es|ing)?\b|\bnot measured\b")
+MODEL_OR_QUANT = re.compile(
+    r"(?i)\b1\.7B\b|\b(?:F\d+|Q\d+(?:_[A-Z0-9]+)+)\b"
+)
+SECTION_TERM = re.compile(r"(?i)\bSection\s+\d+[a-z]?\b")
+LICENCE_NUMBER = re.compile(
+    r"(?i)\$?10\s*million(?:\s+US\s+dollars\s+a\s+year)?|\$?10M\b|"
+    r"LFM Open License v\d+(?:\.\d+)*"
+)
+CODE_NOTE_FALLBACK = (
+    ("scripts/", "vault/80 Release/Publish Routine 2026-12-12.md"),
+    ("configs/", "vault/50 Website/Pages/Setup.md"),
+    ("TrainWebsite/app/", "vault/50 Website/Pages/Setup.md"),
+    ("TrainWebsite/web/", "vault/50 Website/Pages/Setup.md"),
+    ("TrainWebsite/tests/", "vault/50 Website/Pages/Setup.md"),
+    ("bubba/", "vault/10 Architecture/The llama.cpp Serving Path.md"),
+    ("tests/", "vault/60 Testing/60 Testing.md"),
+    ("tools/", "vault/10 Architecture/The llama.cpp Serving Path.md"),
+    ("Start-TrainWebsite.cmd", "vault/00 Start Here/How to Run It.md"),
+    ("setup.ps1", "vault/00 Start Here/How to Run It.md"),
+    ("start.ps1", "vault/00 Start Here/How to Run It.md"),
+)
 ENV_CODE_SUFFIXES = {
     ".py", ".js", ".jsx", ".ts", ".tsx", ".sh", ".ps1", ".bat", ".cmd",
     ".c", ".h", ".cpp", ".rs", ".go", ".java", ".rb",
@@ -107,7 +150,7 @@ def env_assign_applies(path: str) -> bool:
     return name.name.startswith(".env") or name.suffix.lower() not in ENV_CODE_SUFFIXES
 
 
-def relative_links(text: str) -> list[tuple[str, str]]:
+def relative_links(text: str) -> list[tuple[str, str, int]]:
     links = []
     for match in re.finditer(r"\[([^\]]*)\]\(([^)]+)\)", text):
         raw = match.group(2).strip()
@@ -115,7 +158,8 @@ def relative_links(text: str) -> list[tuple[str, str]]:
             continue
         target = urllib.parse.unquote(raw.split("#", 1)[0].split("?", 1)[0])
         if target:
-            links.append((match.group(1).strip(), target))
+            line = text.count("\n", 0, match.start()) + 1
+            links.append((match.group(1).strip(), target, line))
     return links
 
 
@@ -419,51 +463,387 @@ def check_privacy(history_base: str | None = None, full: bool = False) -> tuple[
     return fails, summary
 
 
-def check_readme() -> tuple[list[str], str, list[tuple[str, str]]]:
-    fails = []
+def frontmatter_fields(text: str) -> dict[str, str]:
+    """Read the small YAML frontmatter the vault uses, without a YAML dependency."""
+    match = re.match(r"^---\s*\n(.*?)\n---\s*\n", text, flags=re.S)
+    if not match:
+        return {}
+    fields = {}
+    for line in match.group(1).splitlines():
+        key, separator, value = line.partition(":")
+        key = key.strip().lower()
+        if separator and re.fullmatch(r"[a-z_][a-z0-9_-]*", key):
+            fields[key] = value.strip()
+    return fields
+
+
+def mask_fences(lines: list[str]) -> list[str]:
+    """Blank fenced code so structure scans read prose only."""
+    masked: list[str] = []
+    in_fence = False
+    for line in lines:
+        if re.match(r"^\s*(```|~~~)", line):
+            in_fence = not in_fence
+            masked.append(" " * len(line))
+            continue
+        masked.append(" " * len(line) if in_fence else line)
+    return masked
+
+
+def readme_paragraphs(lines: list[str]) -> list[list[tuple[int, str]]]:
+    """Blank-line paragraphs with line numbers; fenced code is not prose."""
+    paragraphs: list[list[tuple[int, str]]] = []
+    current: list[tuple[int, str]] = []
+    in_fence = False
+    for number, line in enumerate(lines, 1):
+        if re.match(r"^\s*(```|~~~)", line):
+            in_fence = not in_fence
+            if current:
+                paragraphs.append(current)
+                current = []
+            continue
+        if in_fence:
+            continue
+        if not line.strip():
+            if current:
+                paragraphs.append(current)
+                current = []
+            continue
+        current.append((number, line))
+    if current:
+        paragraphs.append(current)
+    return paragraphs
+
+
+def visible_text(text: str) -> str:
+    """Drop link targets and inline code before the number scan."""
+    text = re.sub(r"\]\([^)]+\)", "]", text)
+    return re.sub(r"`[^`]*`", "", text)
+
+
+def number_problem(paragraph: list[tuple[int, str]]) -> tuple[int, str] | None:
+    """A number needs a date and a vault link on its line, or estimate there."""
+    for number, line in paragraph:
+        visible = visible_text(line)
+        if TEST_COUNT.search(visible):
+            continue
+        if ESTIMATE.search(visible):
+            continue
+        clean = LICENCE_NUMBER.sub("", visible)
+        clean = MODEL_OR_QUANT.sub("", clean)
+        clean = DATE.sub("", clean)
+        clean = SECTION_TERM.sub("", clean)
+        if not NUMBER.search(clean):
+            continue
+        if DATE.search(visible) and VAULT_LINK.search(line):
+            continue
+        return number, " ".join(line.split())[:120]
+    return None
+
+
+def table_at(lines: list[str], index: int) -> tuple[int, int] | None:
+    """Return (last line index, data-row count) for a Markdown table."""
+    if "|" not in lines[index] or index + 1 >= len(lines):
+        return None
+    separator = lines[index + 1].strip()
+    if "|" not in separator or not re.match(r"^\|?\s*:?-{3,}", separator):
+        return None
+    end = index + 2
+    rows = 0
+    while end < len(lines) and lines[end].strip() and "|" in lines[end]:
+        rows += 1
+        end += 1
+    return end - 1, rows
+
+
+def check_readme_shape() -> tuple[list[str], str, list[tuple[str, str, int]]]:
+    fails: list[str] = []
     readme = read_text(ROOT / "README.md")
+    lines = readme.splitlines()
+    masked_lines = mask_fences(lines)
+    masked = "\n".join(masked_lines)
+    count = len(lines)
+    if count > README_LIMIT:
+        fails.append(
+            f"README has {count} lines; limit {README_LIMIT} "
+            f"(warn above {README_WARN})"
+        )
     if not readme.lstrip().startswith("# Bubba"):
-        fails.append("README has no title")
-    heading_matches = list(re.finditer(r"^##\s+(.+?)\s*$", readme, flags=re.M))
-    headings = [match.group(1) for match in heading_matches]
-    for section in REQUIRED_SECTIONS:
-        found = [i for i, heading in enumerate(headings) if heading == section]
-        if not found:
+        fails.append("line 1: README has no title")
+
+    heading_matches = list(re.finditer(r"^##\s+(.+?)\s*$", masked, flags=re.M))
+    headings = [
+        (masked.count("\n", 0, match.start()) + 1, match.group(1))
+        for match in heading_matches
+    ]
+    if len(headings) != 6:
+        fails.append(f"README has {len(headings)} sections; exactly 6 are required")
+    for number, heading in headings:
+        if heading not in REQUIRED_SECTIONS:
+            fails.append(f"line {number}: extra README section: {heading}")
+    for index, section in enumerate(REQUIRED_SECTIONS):
+        found = next(
+            ((number, heading) for number, heading in headings if heading == section),
+            None,
+        )
+        if found is None:
             fails.append(f"missing README section: {section}")
             continue
-        index = found[0]
-        body_end = heading_matches[index + 1].start() if index + 1 < len(heading_matches) else len(readme)
-        body = " ".join(readme[heading_matches[index].end():body_end].split())
+        number, _ = found
+        if index < len(headings) and headings[index][1] != section:
+            fails.append(f"line {number}: README section {section} is out of order")
+        body_end = (
+            heading_matches[index + 1].start()
+            if index + 1 < len(heading_matches)
+            else len(masked)
+        )
+        body = " ".join(masked[heading_matches[index].end():body_end].split())
         if len(body) < 40:
-            fails.append(f"empty README section: {section}")
-    links = relative_links(readme)
-    for label, target in links:
+            fails.append(f"line {number}: empty README section: {section}")
+
+    links = relative_links(masked)
+    broken = 0
+    for label, target, line in links:
         path = (ROOT / target).resolve()
         if not path.is_relative_to(ROOT.resolve()) or not path.is_file():
-            fails.append(f"broken link: {label or target} -> {target}")
-    sections = len(headings)
+            broken += 1
+            fails.append(f"line {line}: broken link: {label or target} -> {target}")
+
+    fence_start = 0
+    fence_lines = 0
+    in_fence = False
+    for number, line in enumerate(lines, 1):
+        marker = re.match(r"^\s*(```|~~~)", line)
+        if marker and not in_fence:
+            in_fence = True
+            fence_start = number
+            fence_lines = 0
+        elif marker and in_fence:
+            if fence_lines > MAX_FENCE_LINES:
+                fails.append(
+                    f"line {fence_start}: fenced block has {fence_lines} lines; "
+                    f"limit {MAX_FENCE_LINES}"
+                )
+            in_fence = False
+        elif in_fence:
+            fence_lines += 1
+    if in_fence:
+        fails.append(f"line {fence_start}: unclosed fenced block")
+
+    performance_tables: list[int] = []
+    index = 0
+    while index < len(masked_lines):
+        table = table_at(masked_lines, index)
+        if table is None:
+            index += 1
+            continue
+        end, rows = table
+        if rows > MAX_TABLE_ROWS:
+            fails.append(
+                f"line {index + 1}: table has {rows} data rows; limit {MAX_TABLE_ROWS}"
+            )
+        body = "\n".join(masked_lines[index:end + 1])
+        if PERFORMANCE.search(body) or (
+            MEMORY_UNIT.search(body) and MEMORY_CONTEXT.search(body)
+        ):
+            performance_tables.append(index + 1)
+        index = end + 1
+    if len(performance_tables) > 1:
+        fails.append(
+            f"line {performance_tables[1]}: repeated performance table"
+        )
+
+    badge_lines = [
+        (number, line)
+        for number, line in enumerate(masked_lines, 1)
+        if BADGE.search(line)
+    ]
+    if len(badge_lines) >= MAX_BADGES:
+        fails.append(
+            f"line {badge_lines[0][0]}: badge wall ({len(badge_lines)} badges)"
+        )
+
+    for number, line in enumerate(masked_lines, 1):
+        if HASH40.search(line):
+            fails.append(f"line {number}: bare 40-character hash")
+        if re.search(r"(?i)\bcommit\b", line) and re.search(
+            r"(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])", line, re.I
+        ):
+            fails.append(f"line {number}: commit id in the README")
+        if TEST_COUNT.search(line):
+            fails.append(f"line {number}: test-count sentence in the README")
+        if RUN_PROOF_PATH.search(line):
+            fails.append(f"line {number}: run or proof file path in the README")
+
+    for paragraph in readme_paragraphs(lines):
+        problem = number_problem(paragraph)
+        if problem is not None:
+            number, snippet = problem
+            fails.append(
+                f"line {number}: number without a date and adjacent vault-note "
+                f"link, or estimate: {snippet}"
+            )
+
+    section_count = len(headings)
+    line_state = f"{count} lines/90"
+    if README_WARN < count <= README_LIMIT:
+        line_state += " WARNING above 80"
     summary = (
-        f"{sections}/6 sections; {len(links)} relative links, "
-        f"{len([f for f in fails if f.startswith('broken link')])} broken"
+        f"{section_count}/6 sections; {len(links)} relative links, {broken} broken; "
+        f"{line_state}"
     )
     return fails, summary, links
 
 
-def check_vault(links: list[tuple[str, str]]) -> tuple[list[str], str]:
-    fails = []
-    notes = {}
-    for _, target in links:
+def changed_paths(base: str | None) -> set[str]:
+    """Paths changed by the new commits, or an empty set without a base."""
+    if not base or not re.fullmatch(r"[0-9a-f]{40}", base):
+        return set()
+    if git("cat-file", "-e", base + "^{commit}", check=False).returncode != 0:
+        return set()
+    if git("merge-base", "--is-ancestor", base, "HEAD", check=False).returncode != 0:
+        return set()
+    result = git("diff", "--name-only", f"{base}..HEAD", check=False)
+    if result.returncode != 0:
+        return set()
+    return {line for line in result.stdout.splitlines() if line}
+
+
+def code_note_claims(notes: dict[str, Path]) -> list[tuple[str, str]]:
+    """The linked notes' own ``path:`` claims, plus the publish routine note."""
+    claims: list[tuple[str, str]] = []
+    candidates = dict(notes)
+    extra = ROOT / "vault/80 Release/Publish Routine 2026-12-12.md"
+    if extra.is_file():
+        candidates[extra.relative_to(ROOT).as_posix()] = extra
+    for relative, note in candidates.items():
+        fields = frontmatter_fields(read_text(note))
+        raw = fields.get("path", "").strip().replace("\\", "/").strip("/")
+        if raw:
+            claims.append((raw, relative))
+    return claims
+
+
+def check_vault_freshness(
+    links: list[tuple[str, str, int]], history_base: str | None
+) -> tuple[list[str], str]:
+    """Each linked note is labelled; code changes touch their mapped note."""
+    fails: list[str] = []
+    notes: dict[str, Path] = {}
+    for _, target, _ in links:
         if not target.startswith("vault/"):
             continue
         path = (ROOT / target).resolve()
-        if not path.is_file():
-            continue
-        notes[target] = path
+        if path.is_file():
+            notes[target] = path
+
+    base = history_base
+    if base is None:
+        marker = git("show", f"HEAD:{HISTORY_MARKER}", check=False)
+        if marker.returncode == 0:
+            base = marker.stdout.strip()
+    changed = changed_paths(base)
+    changed_vault = {path for path in changed if path.startswith("vault/")}
+
     for target, path in notes.items():
-        body = note_body(read_text(path))
+        text = read_text(path)
+        body = note_body(text)
         if len(body) < MIN_NOTE_BODY:
             fails.append(f"empty stub: {target}")
-    return fails, f"{len(notes)} linked vault notes; {len(fails)} empty stubs"
+        fields = frontmatter_fields(text)
+        day = fields.get("updated") or fields.get("date")
+        if not day or not DATE.fullmatch(day):
+            fails.append(f"note has no date: {target}")
+        summary = fields.get("summary", "").strip()
+        if not summary:
+            fails.append(f"note has no one-line summary: {target}")
+
+    for target, path in notes.items():
+        text = read_text(path)
+        for match in re.finditer(r"(\d{1,4})\s+passed", text, re.I):
+            start = max(0, match.start() - 240)
+            end = min(len(text), match.end() + 240)
+            window = text[start:end]
+            paths = [
+                item
+                for item in re.finditer(r"`([^`]+\.py)`", window)
+                if Path(item.group(1).strip()).name.startswith("test_")
+                or "/tests/" in f"/{item.group(1).strip()}"
+            ]
+            if not paths:
+                continue
+            count_position = match.start() - start
+            nearby = [
+                item for item in paths if abs(item.start() - count_position) <= 90
+            ]
+            if len(nearby) != 1:
+                continue
+            nearest = nearby[0]
+            between = window[
+                min(nearest.start(), count_position):max(nearest.end(), count_position)
+            ]
+            if re.search(r"[.;!?]\s", between):
+                continue
+            test_path = nearest.group(1).strip()
+            candidates = [
+                ROOT / test_path,
+                ROOT / "tests" / test_path,
+                ROOT / "TrainWebsite" / "tests" / test_path,
+            ]
+            test_file = next((item.resolve() for item in candidates if item.is_file()), None)
+            if test_file is None or not test_file.is_relative_to(ROOT.resolve()):
+                fails.append(
+                    f"doc/test mismatch: {target} names {test_path}, which is missing"
+                )
+                continue
+            actual = len(re.findall(r"(?m)^def test_", read_text(test_file)))
+            stated = int(match.group(1))
+            if actual != stated:
+                display = test_file.relative_to(ROOT).as_posix()
+                fails.append(
+                    f"doc/test mismatch: {target} says {stated} passed in {test_path}; "
+                    f"{display} has {actual} test functions; the note is wrong"
+                )
+
+    claims = code_note_claims(notes)
+    for path in sorted(changed):
+        if path.startswith("vault/") or path in {
+            "README.md",
+            "AGENTS.md",
+            "MODEL_CARD.md",
+            "LICENSE",
+        }:
+            continue
+        matched = [
+            (prefix, note)
+            for prefix, note in claims
+            if path == prefix or path.startswith(prefix + "/")
+        ]
+        if matched:
+            longest = max(len(prefix) for prefix, _ in matched)
+            matches = sorted(
+                {note for prefix, note in matched if len(prefix) == longest}
+            )
+        else:
+            matches = sorted(
+                {
+                    note
+                    for prefix, note in CODE_NOTE_FALLBACK
+                    if path == prefix or path.startswith(prefix + "/")
+                }
+            )
+        if matches and not any(note in changed_vault for note in matches):
+            fails.append(
+                f"code/site change {path} needs a vault note update: "
+                f"{', '.join(matches)}"
+            )
+
+    base_label = f"{base[:12]}" if base else "no published base"
+    summary = (
+        f"{len(notes)} linked notes; {len(changed)} new files since {base_label}; "
+        f"{len(fails)} failures"
+    )
+    return fails, summary
 
 
 def performance_hit(text: str) -> bool:
@@ -509,10 +889,10 @@ def main() -> int:
     checks.append(("privacy", privacy_fails, privacy_summary))
     id_fails, id_summary = check_published_ids()
     checks.append(("ids", id_fails, id_summary))
-    readme_fails, readme_summary, links = check_readme()
-    checks.append(("README", readme_fails, readme_summary))
-    vault_fails, vault_summary = check_vault(links)
-    checks.append(("vault", vault_fails, vault_summary))
+    readme_fails, readme_summary, links = check_readme_shape()
+    checks.append(("README shape", readme_fails, readme_summary))
+    vault_fails, vault_summary = check_vault_freshness(links, args.history_base)
+    checks.append(("vault freshness", vault_fails, vault_summary))
     performance_fails, performance_summary = check_performance(readme)
     checks.append(("performance", performance_fails, performance_summary))
 

@@ -3,6 +3,7 @@ title: Release Plan
 tags: [release, gguf, model-card]
 status: planned
 updated: 2026-12-12
+summary: The release artefacts, open work and publish order.
 path: docs
 ---
 

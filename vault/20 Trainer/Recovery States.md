@@ -3,6 +3,7 @@ title: Recovery States
 tags: [trainer, site, recovery, states]
 status: done
 updated: 2026-12-12
+summary: The four run states and how the page resumes each one.
 path: TrainWebsite/trainer/recover.py
 ---
 

@@ -57,7 +57,7 @@ DEFAULT_TRAIN_CONTEXT = 8192
 # spills into system memory, about 11 times slower; measured 2026-12-12.
 CONTEXT_WARNING_ABOVE = 8192
 CONTEXT_WARNING = (
-    "Above 8,192 tokens the run no longer fits the 12 GB card. At 8,192 it used "
+    "Above 8,192 tokens the run no longer keeps its working set in the card. At 8,192 it used "
     "8.3 GiB and ran at 954 tokens/s. At 32,768 it used 12,012 MiB while "
     "PyTorch reserved 19.0 GB, so it spilled into system memory: one step took "
     "380.8 s at 86 tokens/s, about 11 times slower. Measured 2026-12-12 on a "
@@ -181,6 +181,20 @@ def health() -> dict[str, Any]:
 def setup_status() -> dict[str, Any]:
     """The first-run checks.  Read-only; the page may ask on every visit."""
 
+    return setup_check.status()
+
+
+@router.post("/setup/select")
+def setup_select(request: Request, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    """Save the quant and context that the checks and the next run use."""
+
+    _mutation(request)
+    body = _body(payload)
+    try:
+        context = int(body.get("context") or 0)
+    except (TypeError, ValueError):
+        context = 0
+    setup_check.select(str(body.get("quant") or ""), context)
     return setup_check.status()
 
 
@@ -406,14 +420,32 @@ def _defaults() -> dict[str, Any]:
     models = _model_list()
     datasets = site_datasets.list_datasets()
     training = settings().get("training", {})
+    setup_choice = settings().get("setup", {})
     context = int(training.get("context") or DEFAULT_TRAIN_CONTEXT)
+    context_source = "training" if training.get("context") else "default"
+    # A default setup value is not a choice. Only a saved pick may override the
+    # training default; otherwise a fresh store would silently change a setting
+    # the owner never touched.
+    if setup_choice.get("chosen"):
+        try:
+            candidate = int(setup_choice.get("context") or 0)
+        except (TypeError, ValueError):
+            candidate = 0
+        if MIN_CONTEXT <= candidate <= MAX_TRAIN_CONTEXT:
+            context = candidate
+            context_source = "setup"
+    if context < MIN_CONTEXT or context > MAX_TRAIN_CONTEXT:
+        context = int(training.get("context") or DEFAULT_TRAIN_CONTEXT)
+        context_source = "training"
     if context < MIN_CONTEXT or context > MAX_TRAIN_CONTEXT:
         context = DEFAULT_TRAIN_CONTEXT
+        context_source = "default"
     gpu = _gpu()
     return {
         "models": models,
         "datasets": datasets,
         "context": context,
+        "context_source": context_source,
         "context_min": MIN_CONTEXT,
         "context_max": MAX_TRAIN_CONTEXT,
         "context_warning_above": CONTEXT_WARNING_ABOVE,
@@ -1249,6 +1281,7 @@ def serve_engines() -> dict[str, Any]:
 
     models = _model_list(servable=True)
     llama = site_llamacpp.facts()
+    llama["setup"] = setup_check.selection()
     torch_ready = bool(models)
     return {
         "llamacpp": llama,
@@ -1509,7 +1542,10 @@ def _serve_llamacpp(body: dict[str, Any]) -> JSONResponse:
             action=f"Fix {facts.get('config_path')}, then try again.",
             details={"config_path": facts.get("config_path"), "issues": facts.get("issues") or []},
         )
-    context = int(body.get("context") or facts.get("context") or DEFAULT_TRAIN_CONTEXT)
+    choice = setup_check.selection()
+    selected_gguf = choice.get("gguf") if choice.get("built") else None
+    gguf = selected_gguf or facts.get("gguf")
+    context = int(body.get("context") or choice.get("context") or facts.get("context") or DEFAULT_TRAIN_CONTEXT)
     warnings = site_llamacpp.context_warnings(context)
     port = _serve_port(body, default=int(facts.get("port") or 8000))
     serve_id = f"serve-{time.strftime('%Y%m%d-%H%M%S')}-{token()[:4]}"
@@ -1519,7 +1555,8 @@ def _serve_llamacpp(body: dict[str, Any]) -> JSONResponse:
         "model_id": alias,
         "engine": "llamacpp",
         "alias": alias,
-        "gguf": facts.get("gguf"),
+        "gguf": gguf,
+        "quant": choice.get("quant"),
         "config_path": facts.get("config_path"),
         "context": context,
         "port": port,
@@ -1530,14 +1567,18 @@ def _serve_llamacpp(body: dict[str, Any]) -> JSONResponse:
         "model_id": alias,
         "engine": "llamacpp",
         "alias": alias,
-        "gguf": facts.get("gguf"),
+        "gguf": gguf,
         "context": context,
         "port": port,
         "warning": warning,
     }
     return _launch_serve(
         serve_id,
-        site_llamacpp.command(context, port),
+        site_llamacpp.command(
+            context,
+            port,
+            gguf=selected_gguf if gguf != facts.get("gguf") else None,
+        ),
         extra,
         record,
         cwd=str(config.PROJECT),

@@ -3,6 +3,7 @@ title: Hardware Budget
 tags: [trainer, hardware, vram]
 status: in progress
 updated: 2026-12-12
+summary: The measured RTX 3060 card, its limits and the training budget.
 path: TrainWebsite/trainer/train.py
 ---
 

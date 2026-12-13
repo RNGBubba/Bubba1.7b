@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,7 @@ from bubba.evaluation.memory_eval import (
     strict_at_k,
     validate_questions,
 )
-from bubba.cognition.memory.embeddings import HashingEmbedder
+from bubba.cognition.memory.embeddings import HashingEmbedder, VectorIndex
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -162,6 +163,36 @@ def test_vector_read_path_does_not_write_the_shard(config: EvalConfig, live_snap
     assert before == after
     assert hits
     assert all(record_id.startswith("rec_") for record_id, _score in hits)
+
+
+def test_read_only_and_cached_indexes_return_identical_results(
+    config: EvalConfig, live_snapshot
+) -> None:
+    """The read-only opt-out must agree with the normal cached path."""
+
+    connection, _provenance, _snapshot = live_snapshot
+    embedder = HashingEmbedder()
+    source = config.vector_dir / embedder.name
+    if not (source / "vectors.f32").is_file():
+        pytest.skip("the hashing shard is not present")
+    with tempfile.TemporaryDirectory(prefix="s14-vector-", dir=config.snapshot_root) as temp:
+        root = Path(temp)
+        target = root / "vectors" / embedder.name
+        target.parent.mkdir(parents=True)
+        shutil.copytree(source, target)
+        cached = VectorIndex(root, connection, embedder.name, embedder.dim)
+        read_only = ReadOnlyVectorIndex(
+            target / "vectors.f32", connection, embedder.name, embedder.dim
+        )
+        query = embedder.embed(["memory store retrieval"])[0]
+        cached_hits = cached.search(query, limit=10)
+        read_hits = read_only.search(query, limit=10)
+        assert [record_id for record_id, _score in cached_hits] == [
+            record_id for record_id, _score in read_hits
+        ]
+        assert [round(score, 6) for _record_id, score in cached_hits] == [
+            round(score, 6) for _record_id, score in read_hits
+        ]
 
 
 def test_state_questions_match_the_store(live_snapshot) -> None:

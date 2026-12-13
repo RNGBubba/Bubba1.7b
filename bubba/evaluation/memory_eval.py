@@ -30,6 +30,7 @@ import os
 import shutil
 import sqlite3
 import statistics
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -192,8 +193,9 @@ class ReadOnlyVectorIndex(VectorIndex):
 
     ``VectorIndex.__init__`` creates the folder, an empty shard and a
     ``meta.json``. That is right on a write path and wrong on a measurement of
-    the owner's store, so this subclass sets the five read attributes directly
-    and inherits ``search`` unchanged.
+    the owner's store, so this subclass sets the read attributes directly and
+    inherits ``search`` unchanged. The matrix cache is explicitly off: this
+    path must not build a resident copy or write anything to the shard folder.
     """
 
     def __init__(self, shard: Path, connection: sqlite3.Connection, model: str, dim: int) -> None:
@@ -206,6 +208,11 @@ class ReadOnlyVectorIndex(VectorIndex):
         self.path = Path(shard)
         self.lock_path = self.directory / "vectors.lock"
         self.meta_path = self.directory / "meta.json"
+        self.matrix_cache_enabled = False
+        # The opt-out is explicit. The attributes also make it safe to enable
+        # the inherited cache later without a partial initialisation.
+        self._matrix_cache = None
+        self._matrix_cache_lock = threading.Lock()
 
 
 def open_readonly(db_path: Path) -> sqlite3.Connection:

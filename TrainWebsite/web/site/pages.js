@@ -34,7 +34,8 @@ B.pages.serve = async function servePage() {
   const server = (health && health.result) || {};
   const up = !!(health && health.status === 'ok');
   const modelDown = !!(running && health && health.status && !['ok', 'loading'].includes(health.status));
-  const context = Number((running && status.context) || B.serveContext || facts.context || 8192);
+  const setupContext = isLlama && llama.setup ? Number(llama.setup.context || 0) : 0;
+  const context = Number((running && status.context) || B.serveContext || setupContext || facts.context || 8192);
   const warnAbove = Number(facts.warn_above || 0);
   const longNote = isLlama && warnAbove && context > warnAbove
     ? `This context is above ${Number(warnAbove || 0).toLocaleString('en-US')} tokens. The prompt reads slowly and the cache takes more than a gigabyte of video memory. It is allowed.`
@@ -63,7 +64,7 @@ B.pages.serve = async function servePage() {
         <dt>Server</dt><dd><span class="pill good">up</span> status ${B.esc(health.status)}</dd>
         <dt>Engine</dt><dd>${B.esc(health.engine || facts.label)}</dd>
         <dt>Model</dt><dd>${B.esc(server.alias || status.alias || 'not reported')}</dd>
-        <dt>File</dt><dd class="mono small">${B.esc(server.gguf || status.gguf || 'not reported')}</dd>
+        <dt>File</dt><dd class="mono small">${B.esc(server.gguf || status.gguf || 'not reported')}</dd>${llama.setup && llama.setup.quant ? `<dt>Setup choice</dt><dd>${B.esc(llama.setup.quant)} at ${B.esc(Number(llama.setup.context || 0).toLocaleString('en-US'))} tokens</dd>` : ''}
         <dt>Context</dt><dd>${server.context ? exact(server.context) + ' tokens' : 'not reported'}</dd>
         <dt>Key cache</dt><dd class="mono">${B.esc(server.cache_type_k || 'not reported')}</dd>
         <dt>Value cache</dt><dd class="mono">${B.esc(server.cache_type_v || 'not reported')}</dd>
@@ -98,7 +99,7 @@ B.pages.serve = async function servePage() {
       <article class="card">
         <div class="spread"><h3>Start one model</h3>${running ? B.pill(modelDown ? 'down' : state || 'running') : '<span class="pill">stopped</span>'}</div>
         <div class="field" style="margin-top:14px"><label for="serve-engine">Engine</label><select class="select" id="serve-engine" ${running ? 'disabled' : ''}><option value="llamacpp" ${isLlama ? 'selected' : ''}>llama.cpp - the release path (no torch)</option><option value="pytorch" ${isLlama ? '' : 'selected'}>PyTorch - development (needs torch and a model folder)</option></select></div>
-        ${isLlama ? `<div class="kv" style="margin-top:12px"><dt>Model</dt><dd>${B.esc(llama.model_name || 'not named')} <span class="mono small">(${B.esc(llama.alias || 'no alias')})</span></dd><dt>File</dt><dd class="mono small">${B.esc(llama.gguf || 'not set')}</dd><dt>Cache</dt><dd>${configCache || 'not set in the engine config'}</dd><dt>Config</dt><dd class="mono small">${B.esc(llama.config_path || 'missing')}</dd></div><p class="small faint" style="margin-top:8px">The flags live in the engine config. The page starts the backend's own command and shows the exact command the server ran.</p>${engineIssues.length ? `<div class="note bad" style="margin-top:10px"><strong>The engine config is not ready.</strong><p>${B.esc(engineIssues.join(' '))}</p></div>` : ''}` : `<div class="field" style="margin-top:12px"><label for="serve-model">Model</label><select class="select" id="serve-model" ${!list.length || running ? 'disabled' : ''}>${list.map((model) => `<option value="${B.esc(model.id)}" ${model.id === selectedTorch ? 'selected' : ''}>${B.esc(model.display_name)} - ${B.esc(model.status)} - ${B.bytes(model.weights_bytes)}</option>`).join('')}</select><span class="hint">${servable.length ? 'The PyTorch engine loads this folder into Python.' : 'No model folder is ready. Add one on Train, or use llama.cpp.'}</span></div>${currentTorch.issues && currentTorch.issues.length ? `<div class="note warn" style="margin-top:10px">${B.esc(currentTorch.issues.join('; '))}</div>` : ''}`}
+        ${isLlama ? `<div class="kv" style="margin-top:12px"><dt>Model</dt><dd>${B.esc(llama.model_name || 'not named')} <span class="mono small">(${B.esc(llama.alias || 'no alias')})</span></dd><dt>File</dt><dd class="mono small">${B.esc((llama.setup && llama.setup.gguf) || llama.gguf || 'not set')}</dd><dt>Cache</dt><dd>${configCache || 'not set in the engine config'}</dd><dt>Config</dt><dd class="mono small">${B.esc(llama.config_path || 'missing')}</dd></div><p class="small faint" style="margin-top:8px">The flags live in the engine config. The page starts the backend's own command and shows the exact command the server ran.</p>${engineIssues.length ? `<div class="note bad" style="margin-top:10px"><strong>The engine config is not ready.</strong><p>${B.esc(engineIssues.join(' '))}</p></div>` : ''}` : `<div class="field" style="margin-top:12px"><label for="serve-model">Model</label><select class="select" id="serve-model" ${!list.length || running ? 'disabled' : ''}>${list.map((model) => `<option value="${B.esc(model.id)}" ${model.id === selectedTorch ? 'selected' : ''}>${B.esc(model.display_name)} - ${B.esc(model.status)} - ${B.bytes(model.weights_bytes)}</option>`).join('')}</select><span class="hint">${servable.length ? 'The PyTorch engine loads this folder into Python.' : 'No model folder is ready. Add one on Train, or use llama.cpp.'}</span></div>${currentTorch.issues && currentTorch.issues.length ? `<div class="note warn" style="margin-top:10px">${B.esc(currentTorch.issues.join('; '))}</div>` : ''}`}
         <div id="serve-start-error"></div>
         <form id="serve-form" class="stack" style="margin-top:14px">
           <div class="form-grid">
@@ -872,10 +873,25 @@ function drawSetup(state) {
   const failed = (state.checks || []).filter((check) => !check.ok);
   const ready = !!state.ready;
   const completed = !!state.completed;
+  const source = String(state.model_source || '').trim();
+  const sourceHref = source.split('/').map((part) => encodeURIComponent(part)).join('/');
+  const modelSource = source
+    ? `<a href="https://huggingface.co/${sourceHref}" target="_blank" rel="noopener">${B.esc(source)}</a>`
+    : 'not set in configs/paths.json';
   const buttonLabel = !ready
     ? (completed ? 'Fix what changed' : 'Set up what is missing')
     : completed ? 'Run the check again' : 'Finish setup';
   const stepBlock = (state.steps || []).length ? `<section class="section"><div class="section-head"><div><h2>What the button did</h2><p>It stops at the first failure. A step after that was not run.</p></div><span class="pill ${state.stopped_at ? 'bad' : 'good'}">${state.stopped_at ? 'stopped' : 'ready'}</span></div><ol class="setup-steps">${state.steps.map(setupStepRow).join('')}</ol>${state.stopped_at ? `<div class="note bad" style="margin-top:12px"><strong>Stopped at ${B.esc(state.stopped_at)}.</strong><p>${B.esc(state.stopped_reason || 'The first missing step did not pass.')}</p></div>` : ''}</section>` : '';
+  const quantRows = state.quant_options || [];
+  const selected = state.selection || {};
+  const contexts = state.context_choices || [];
+  const fit = state.fit || null;
+  const fitClass = fit && fit.ok ? 'good' : fit ? 'bad' : 'plain';
+  const verdictClass = (row) => row.verdict === 'fits' ? 'good' : (row.verdict === 'fits_smaller' ? 'warn' : 'bad');
+  const verdictText = (row) => row.verdict === 'fits' ? 'fits' : row.verdict === 'fits_smaller' ? `fits at ${Number(row.fits_context || 0).toLocaleString('en-US')}` : row.verdict === 'not_built' ? 'not built yet' : 'does not fit';
+  const contextLabel = (value) => Number(value || 0).toLocaleString('en-US');
+  const quantTable = quantRows.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Quant</th><th>File</th><th>Needs at ${contextLabel(selected.context)}</th><th>Verdict</th></tr></thead><tbody>${quantRows.map((row) => `<tr><td><strong>${B.esc(row.label)}</strong></td><td>${row.built ? B.bytes(row.bytes) : 'not built yet'}</td><td>${row.needs_bytes === null || row.needs_bytes === undefined ? 'not measured' : B.bytes(row.needs_bytes)}</td><td><span class="pill ${verdictClass(row)}">${B.esc(verdictText(row))}</span><p class="tiny faint" style="margin-top:4px">${B.esc(row.detail || '')}</p></td></tr>`).join('')}</tbody></table></div>` : '<p class="small faint" style="margin-top:10px">No GGUF file is on disk yet. Build or download one, then run the check again.</p>';
+  const chooserBlock = quantRows.length ? `<section class="section"><div class="card"><div class="spread"><h3>Quant and context</h3><span class="pill ${fit && fit.ok ? 'good' : fit ? 'bad' : ''}">${fit ? B.esc(fit.status || 'not measured') : 'not measured'}</span></div><p class="small" style="margin-top:8px">The fit uses the real file size plus the measured KV cost at this context. The card's free memory is read when the check runs. Anything scaled from the measured point is an estimate.</p><div class="grid two" style="margin-top:12px"><div class="field"><label for="setup-quant">Quant</label><select class="select" id="setup-quant">${quantRows.map((row) => `<option value="${B.esc(row.label)}" ${row.label === selected.quant ? 'selected' : ''} ${row.built ? '' : 'disabled'}>${B.esc(row.label)}${row.built ? ' - ' + B.bytes(row.bytes) : ' - not built yet'}</option>`).join('')}</select></div><div class="field"><label for="setup-context">Context tokens</label><select class="select" id="setup-context">${contexts.map((value) => `<option value="${B.esc(value)}" ${Number(value) === Number(selected.context) ? 'selected' : ''}>${contextLabel(value)}</option>`).join('')}</select><span class="hint">The chosen context is the default for the next Serve start. At 32,768 or less it is also the default for the next training run.</span></div></div><div class="row" style="margin-top:12px"><button class="btn primary small" type="button" data-setup-choose>${fit && fit.ok ? 'Use this fit' : 'Save anyway'}</button>${fit && !fit.ok ? '<span class="hint">Saving this choice will not make it fit. Pick a smaller context or quant.</span>' : ''}</div>${fit ? `<div class="note ${fitClass}" style="margin-top:12px"><strong>${fit.ok ? 'This choice fits.' : 'This choice does not fit.'}</strong><p>${B.esc(fit.detail || '')}</p>${fit.action ? `<p class="small"><strong>What to do:</strong> ${B.esc(fit.action)}</p>` : ''}</div>` : ''}${quantTable}<p class="small faint" style="margin-top:10px">Quant files are read from the base folder, the GGUF cache and the serving config. A quant with no file is listed as not built; its size is never invented.</p></div></section>` : '';
   root.innerHTML = `
     <section class="hero">
       <span class="kicker">first run · local only</span>
@@ -896,9 +912,26 @@ function drawSetup(state) {
         <p class="small faint" style="margin-top:8px">${ready ? (completed ? 'The local setup is recorded. The header link runs the checks again.' : 'All checks pass. Finish setup to open Start next time.') : 'The button makes the safe missing local repair. If a step cannot be fixed here, it stops with the plain reason and the next action.'}</p>
       </article>
     </div>
+    ${chooserBlock}
     ${failed.length ? `<div class="note warn" style="margin-top:16px"><strong>The first thing to fix is ${B.esc(failed[0].label)}.</strong><p>${B.esc(failed[0].detail)} ${B.esc(failed[0].action)}</p></div>` : ''}
     ${stepBlock}
-    <section class="section"><div class="card"><h3>Where this runs</h3><div class="kv" style="margin-top:10px"><dt>Project</dt><dd class="mono small">${B.esc(state.project || 'not reported')}</dd><dt>Base folder</dt><dd class="mono small">${B.esc(state.base_model || 'not set in configs/paths.json')}</dd><dt>Store</dt><dd class="mono small">${B.esc(state.store || 'not reported')}</dd><dt>Port</dt><dd>${B.esc(state.port || 'not reported')} (loopback only)</dd></div><p class="small" style="margin-top:10px"><strong>Model files:</strong> the public copy is <a href="https://huggingface.co/LiquidAI/LFM3-1.7B" target="_blank" rel="noopener">huggingface.co/LiquidAI/LFM3-1.7B</a>. It needs no account or token. The LFM Open License v1.0 applies: free for annual revenue under $10 million, not open source. This page does not download the files.</p><p class="small faint" style="margin-top:8px">The page reads the paths and checks the machine. It never downloads model weights and never signs in to a service.</p></div></section>`;
+    <section class="section"><div class="card"><h3>Where this runs</h3><div class="kv" style="margin-top:10px"><dt>Project</dt><dd class="mono small">${B.esc(state.project || 'not reported')}</dd><dt>Base folder</dt><dd class="mono small">${B.esc(state.base_model || 'not set in configs/paths.json')}</dd><dt>Store</dt><dd class="mono small">${B.esc(state.store || 'not reported')}</dd><dt>Port</dt><dd>${B.esc(state.port || 'not reported')} (loopback only)</dd></div><p class="small" style="margin-top:10px"><strong>Model files:</strong> the source is ${modelSource}. It needs no account or token. The LFM Open License v1.0 applies: free for annual revenue under $10 million, not open source. This page does not download the files.</p><p class="small faint" style="margin-top:8px">The page reads the paths and checks the machine. It never downloads model weights and never signs in to a service.</p></div></section>`;
+  const choose = B.$('[data-setup-choose]', root);
+  if (choose) choose.addEventListener('click', async () => {
+    const quant = B.$('#setup-quant')?.value;
+    const context = Number(B.$('#setup-context')?.value || 0);
+    if (!quant || !context) return B.toast('Choose a quant and a context.', true);
+    if (fit && !fit.ok) B.toast('Saving a choice that does not fit. Pick a smaller context or quant if you want it to run.', true);
+    choose.disabled = true;
+    try {
+      const fresh = await B.post('/setup/select', { quant, context });
+      drawSetup(fresh);
+      B.toast(fresh.fit && fresh.fit.ok ? 'This choice fits. It is saved for the next run.' : 'The choice is saved, but it does not fit. Read the shortfall.', !(fresh.fit && fresh.fit.ok));
+    } catch (error) {
+      B.toast(error.message, true);
+      choose.disabled = false;
+    }
+  });
   const run = B.$('[data-setup-run]', root);
   if (run) run.addEventListener('click', async () => {
     run.disabled = true;

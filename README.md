@@ -11,7 +11,7 @@ The wrapper adds memory and a graph without video-memory cost.
 ## What you need
 
 - Windows, a current Python, and one NVIDIA card with 12 GB or more. The card and disk figures are dated 2026-12-12 in [Hardware Budget](vault/20%20Trainer/Hardware%20Budget.md).
-- The public LFM3-1.7B files. They are not gated: no account and no token are needed.
+- The public base files named by `model_source` in `configs/paths.json`. They are not gated: no account and no token are needed.
 - The first-run page checks the machine and names every missing item.
 - Enough free disk space for the project and the model. [Setup](vault/50%20Website/Pages/Setup.md) (the first-run page names every check and the free space).
 
@@ -21,13 +21,13 @@ Run `Start-TrainWebsite.cmd` from the project folder. It makes the local environ
 
 It creates the local virtual environment only when it is missing or incomplete. The site starts training jobs under the interpreter named by `trainer_python`; a missing value falls back to the site's Python.
 
-In a second terminal, download the public model files:
+If the model is already on this machine, skip the download. If it is not, run:
 
 ```powershell
-.\.venv\Scripts\hf.exe download LiquidAI/LFM3-1.7B --local-dir <model-folder>
+.\.venv\Scripts\python.exe scripts/download_model.py
 ```
 
-If the files are elsewhere, set `base_model` in `configs/paths.json`. Open the site and follow the first-run page.
+The helper reads `model_source` and `base_model` from `configs/paths.json`. If the files are elsewhere, set `base_model`. Open the site and follow the first-run page.
 
 Serve the base:
 
@@ -53,7 +53,7 @@ The store is local; the wrapper does not send memory to a cloud service.
 
 It never deletes a fact on its own: a correction closes the old one with a date and shows both. A fact with no source is not a fact. Decay lowers a ranking; it does not delete.
 
-The store, the test counts and the measured results are in [Memory Detail](vault/30%20Memory/Memory%20Detail%202026-12-12.md) with their dates and paths. [Memory Tiers](vault/30%20Memory/Memory%20Tiers.md) (working to procedural). [Retrieval](vault/30%20Memory/Retrieval.md) (the steps). [Store Layout and Honesty](vault/30%20Memory/Store%20Layout%20and%20Honesty.md) (files and write rules).
+The store, the tests and the measured results are in [Memory Detail](vault/30%20Memory/Memory%20Detail%202026-12-12.md) with their dates and paths. [Memory Tiers](vault/30%20Memory/Memory%20Tiers.md) (working to procedural). [Retrieval](vault/30%20Memory/Retrieval.md) (the steps). [Store Layout and Honesty](vault/30%20Memory/Store%20Layout%20and%20Honesty.md) (files and write rules).
 
 ## Licence and status
 
@@ -63,6 +63,6 @@ Bubba 1.7B is a derivative of LFM3-1.7B by Liquid AI, Inc., used under the LFM O
 
 The code is MIT licensed (`LICENSE`); that licence does not cover the weights.
 
-The code and the site are here. Weights and GGUFs publish to Hugging Face when they are ready. This repository never carries them because a Git repository is the wrong place for multi-gigabyte files. No adapter is trained for release yet. Expected sizes, not measured: F16 weights about 3.5 GB; Q5_K_M about 1.2 GB; Q6_K about 1.4 GB; the LoRA adapter under 0.2 GB.
+The code and the site are here. Weights and GGUFs publish to Hugging Face when they are ready. This repository never carries them because a Git repository is the wrong place for multi-gigabyte files. No adapter is trained for release yet. Estimate, not measured: F16 weights about 3.5 GB; Q5_K_M about 1.2 GB; Q6_K about 1.4 GB; the LoRA adapter under 0.2 GB.
 
 **Status, 2026-12-12:** no release adapter or release merge. The serving path is proven; the training path and memory are tested. The open list is in [Release Plan](vault/80%20Release/Release%20Plan.md). The model card is [MODEL_CARD.md](MODEL_CARD.md).

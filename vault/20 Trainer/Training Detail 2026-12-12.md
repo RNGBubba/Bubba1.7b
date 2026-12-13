@@ -3,6 +3,7 @@ title: Training Detail 2026-12-12
 tags: [trainer, training, detail, 2026-12-12]
 status: active
 updated: 2026-12-13
+summary: The training measurements, run plan, checkpoint policy and recovery.
 path: TrainWebsite/trainer/train.py
 ---
 

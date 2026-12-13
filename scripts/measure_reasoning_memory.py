@@ -556,7 +556,11 @@ def _usage_rounds(
 ) -> tuple[list[int], list[int]]:
     prompt_by_round: list[int] = []
     completion_by_round: list[int] = []
-    for usage, timing in zip(usages, timings):
+    # A cut round can carry usage without a timings chunk, so the lists are
+    # not always the same length: read the usage side and fall back to no
+    # timing rather than silently dropping the round.
+    for index, usage in enumerate(usages):
+        timing = timings[index] if index < len(timings) else {}
         prompt, completion = _usage_tokens(
             dict(usage or {}), dict(timing or {})
         )

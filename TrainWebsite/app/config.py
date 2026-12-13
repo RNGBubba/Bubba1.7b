@@ -110,13 +110,16 @@ BACKUP = Path("")
 # The gguf Python package the converter needs; empty when the project uses the
 # package already in the venv.
 CONVERTER_PATH = ""
+# The public repo id the setup page and the download helper name. Change this
+# one value when our own weights move; the README and the page read it.
+MODEL_SOURCE = ""
 
 
 def _apply_paths() -> None:
     """Read names out of ``_PATHS`` into the module globals every caller uses."""
 
     global MODEL_ROOTS, DATASETS, SNAPSHOTS, GGUF, TOKEN_CACHE, EVALSCOPE, BACKUP
-    global CONVERTER_PATH
+    global CONVERTER_PATH, MODEL_SOURCE
     MODEL_ROOTS = [
         _absolute(item, "TrainWebsite/exports")
         for item in (_PATHS.get("model_roots") or _DEFAULT_PATHS["model_roots"])
@@ -128,6 +131,7 @@ def _apply_paths() -> None:
     EVALSCOPE = _absolute(_PATHS.get("evalscope_root"), _DEFAULT_PATHS["evalscope_root"])
     BACKUP = _absolute(_PATHS.get("backup_root"), _DEFAULT_PATHS["backup_root"])
     CONVERTER_PATH = str(_PATHS.get("converter_path") or "")
+    MODEL_SOURCE = str(_PATHS.get("model_source") or "").strip()
     # Hugging Face writes its cache under the user profile on C: unless told
     # otherwise, and this project keeps nothing there. An owner's own HF_HOME
     # still wins; a fresh machine gets a cache beside its dataset folder.
@@ -208,6 +212,8 @@ def paths_payload() -> dict[str, Any]:
         payload["converter_path"] = _PATHS["converter_path"]
     if _PATHS.get("trainer_python"):
         payload["trainer_python"] = _PATHS["trainer_python"]
+    if MODEL_SOURCE:
+        payload["model_source"] = MODEL_SOURCE
     return payload
 
 

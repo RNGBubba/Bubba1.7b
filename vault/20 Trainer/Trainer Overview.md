@@ -3,6 +3,7 @@ title: Trainer Overview
 tags: [trainer, overview]
 status: in progress
 updated: 2026-12-12
+summary: The trainer modules, the run lifecycle and the config keys.
 path: TrainWebsite/trainer
 ---
 

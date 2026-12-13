@@ -30,7 +30,6 @@ import psutil
 from . import config, site_store
 
 MIN_FREE_BYTES = 20_000_000_000
-MIN_VRAM_MIB = 11_264
 MIN_PYTHON = (3, 12)
 MARKER_NAME = "setup.json"
 CHECK_ORDER = (
@@ -40,6 +39,7 @@ CHECK_ORDER = (
     "torch",
     "base",
     "model",
+    "fit",
     "disk_project",
     "disk_model",
     "store",
@@ -48,12 +48,25 @@ CHECK_ORDER = (
 NEEDS = (
     ("Windows", "Windows 10 or 11. This site is local-only and Windows-only."),
     ("Python", "Python 3.12 or newer, running in a local virtual environment."),
-    ("Card", "One NVIDIA card with 12 GB or more for training; the setup check reads the card but does not load a model."),
+    ("Card", "One NVIDIA card. The next step tests the chosen quant and context against its free memory; it does not assume a card size."),
     ("Disk", "At least 20 GB free on the project drive and 20 GB on the model drive."),
-    ("Model", "The LFM3-1.7B folder: config.json, a tokenizer and weights. The public copy is at huggingface.co/LiquidAI/LFM3-1.7B and needs no account."),
+    ("Model", "The LFM3-1.7B folder: config.json, a tokenizer and weights. The public source is the model_source setting in configs/paths.json; no account is needed."),
     ("Memory", "A local memory store at store/memory.sqlite3."),
     ("Port", "The local site port, normally 8765."),
 )
+
+# The quant files we plan to offer. The bytes always come from a file on disk;
+# there is no size table here. Q3_K_M is planned and has no file yet.
+QUANT_ORDER = ("F16", "Q8_0", "Q6_K", "Q5_K_M", "Q4_K_M", "Q3_K_M")
+PLANNED_QUANTS = {"Q3_K_M"}
+CONTEXT_CHOICES = (4096, 8192, 16384, 32768, 65536, 131_072, 262_144)
+DEFAULT_CONTEXT = 8192
+DEFAULT_QUANT = "Q4_K_M"
+# Measured on the RTX 3060: llama.cpp's KV buffer is 1,636 MiB at a 262,144-token
+# window with q8_0 K and V. Smaller windows are scaled from that measured point
+# and labelled an estimate. The quant file size is always read from the file.
+KV_MEASURED_MIB = 1_636
+KV_MEASURED_CONTEXT = 262_144
 
 TorchProbe = Callable[[Path], dict[str, Any]]
 FreeBytes = Callable[[Path], int]
@@ -145,6 +158,34 @@ def _port_state(port: int) -> dict[str, Any]:
     }
 
 
+def _no_cuda_detail() -> tuple[str, str]:
+    """Say why no CUDA card is usable, without turning it into a size failure."""
+
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return (
+            "No NVIDIA card or driver is visible: nvidia-smi was not found.",
+            "Use an NVIDIA card and install its current driver, then run the check again. A non-NVIDIA card cannot use this path.",
+        )
+    try:
+        result = subprocess.run(
+            [exe, "--query-gpu=name", "--format=csv,noheader"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        names = [line.strip() for line in (result.stdout or "").splitlines() if line.strip()]
+    except (OSError, subprocess.SubprocessError):
+        names = []
+    if names:
+        return (
+            f"NVIDIA card found ({', '.join(names)}), but PyTorch cannot use it. The driver or the CUDA PyTorch build is wrong.",
+            "Update the NVIDIA driver and install the CUDA build of PyTorch, then run the check again.",
+        )
+    return (
+        "nvidia-smi reports no NVIDIA card. This machine has no NVIDIA GPU, or its driver is missing.",
+        "Use an NVIDIA card and install its current driver, then run the check again. A non-NVIDIA card cannot use this path.",
+    )
+
+
 def _probe_torch(python: Path) -> dict[str, Any]:
     """Read CUDA from the interpreter that runs torch, in a child process."""
 
@@ -162,6 +203,7 @@ def _probe_torch(python: Path) -> dict[str, Any]:
         "'cuda_version': torch.version.cuda, 'cuda': bool(torch.cuda.is_available()), "
         "'name': torch.cuda.get_device_name(0) if torch.cuda.is_available() else None, "
         "'total_mib': int(torch.cuda.get_device_properties(0).total_memory / 1048576) if torch.cuda.is_available() else 0, "
+        "'free_mib': int(torch.cuda.mem_get_info(0)[0] / 1048576) if torch.cuda.is_available() else 0, "
         "'devices': int(torch.cuda.device_count()) if torch.cuda.is_available() else 0}\n"
         "    print(json.dumps(info))\n"
         "except Exception as exc:\n"
@@ -198,25 +240,32 @@ def _probe_torch(python: Path) -> dict[str, Any]:
             "action": f"Install PyTorch with CUDA in {python}. Use the command in the README, then run the check again.",
         }
     if not payload.get("cuda"):
-        return {
-            "ok": False,
-            "detail": "PyTorch is installed, but it cannot see a CUDA card.",
-            "action": "Install the CUDA build of PyTorch and update the NVIDIA driver, then run the check again.",
-        }
+        if not payload.get("cuda_version"):
+            return {
+                "ok": False,
+                "detail": "This is a CPU-only build of PyTorch; it cannot use an NVIDIA card.",
+                "action": "Install the CUDA build of PyTorch, then run the check again.",
+            }
+        detail, action = _no_cuda_detail()
+        return {"ok": False, "detail": detail, "action": action}
     total_mib = int(payload.get("total_mib") or 0)
-    if total_mib and total_mib < MIN_VRAM_MIB:
-        return {
-            "ok": False,
-            "detail": f"{payload.get('name') or 'The NVIDIA card'} has {total_mib / 1024:.1f} GB; training needs about 12 GB.",
-            "action": "Use a 12 GB NVIDIA card for training, or change the trainer to a smaller model, then run the check again.",
-        }
+    free_mib = int(payload.get("free_mib") or 0)
     detail = (
         f"{payload.get('name') or 'NVIDIA card'}; torch {payload.get('torch')}, "
         f"CUDA {payload.get('cuda_version') or 'not reported'}"
     )
     if total_mib:
-        detail += f", {total_mib:,} MiB"
-    return {"ok": True, "detail": detail + ".", "action": ""}
+        detail += f", {total_mib:,} MiB total"
+    if free_mib:
+        detail += f", {free_mib:,} MiB free"
+    return {
+        "ok": True,
+        "detail": detail + ".",
+        "action": "",
+        "name": payload.get("name"),
+        "total_mib": total_mib,
+        "free_mib": free_mib,
+    }
 
 
 def _store_problem(store: Path) -> str | None:
@@ -273,6 +322,285 @@ def _model_files(base: Path | None) -> tuple[bool, str]:
     return True, f"{base} has config.json, a tokenizer and weights."
 
 
+def _serving_gguf(project: Path) -> Path | None:
+    """The GGUF the serving config names, if the file still exists."""
+
+    path = project / "configs" / "serving-llamacpp.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    raw = str(payload.get("gguf") or "").strip() if isinstance(payload, dict) else ""
+    if not raw:
+        return None
+    value = Path(raw).expanduser()
+    return value if value.is_absolute() else project / value
+
+
+def _quant_label(path: Path) -> str:
+    """Q4_K_M from LFM3-1.7B-Q4_K_M.gguf, with no fixed file name."""
+
+    return path.stem.rsplit("-", 1)[-1].upper()
+
+
+def quant_options(
+    base: Path | None = None,
+    project: Path | None = None,
+    files: list[Path | str] | None = None,
+) -> list[dict[str, Any]]:
+    """Every quant file on disk, plus the planned labels with no file.
+
+    The bytes come from ``stat``.  No size is carried in this module's source.
+    """
+
+    project = Path(project or config.PROJECT)
+    candidates: list[Path] = []
+    if files is None:
+        roots: list[Path] = []
+        if base is not None and base.is_dir():
+            roots.append(base)
+        # The default scan is only for the real project. A test that uses a
+        # temporary root must not see this machine's GGUF files.
+        if project.resolve() == Path(config.PROJECT).resolve():
+            roots.append(Path(config.GGUF))
+            serving = _serving_gguf(project)
+            if serving is not None:
+                roots.append(serving.parent)
+        for root in roots:
+            try:
+                candidates.extend(sorted(root.glob("*.gguf")) if root.is_dir() else [])
+            except OSError:
+                continue
+    else:
+        candidates = [Path(item) for item in files]
+    found: dict[str, dict[str, Any]] = {}
+    for path in candidates:
+        if not path.is_file():
+            continue
+        if files is None and "lfm3" not in path.name.lower():
+            continue
+        label = _quant_label(path)
+        if not label or label in found:
+            continue
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        found[label] = {
+            "label": label,
+            "path": str(path),
+            "bytes": int(size),
+            "built": True,
+        }
+    options: list[dict[str, Any]] = []
+    for label in QUANT_ORDER:
+        if label in found:
+            options.append(found.pop(label))
+        elif label in PLANNED_QUANTS:
+            options.append({"label": label, "path": None, "bytes": None, "built": False})
+    for label in sorted(found):
+        options.append(found[label])
+    return options
+
+
+def _option(options: list[dict[str, Any]], label: str | None) -> dict[str, Any] | None:
+    return next((item for item in options if item["label"] == label), None)
+
+
+def selection(
+    *,
+    base: Path | None = None,
+    project: Path | None = None,
+    options: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """The saved quant and context, or the honest default."""
+
+    options = options if options is not None else quant_options(base, project)
+    saved = site_store.settings().get("setup")
+    saved = saved if isinstance(saved, dict) else {}
+    built = [item for item in options if item["built"]]
+    labels = {item["label"] for item in built}
+    quant = str(saved.get("quant") or "")
+    if quant not in labels:
+        quant = DEFAULT_QUANT if DEFAULT_QUANT in labels else (built[0]["label"] if built else "")
+    try:
+        context = int(saved.get("context") or DEFAULT_CONTEXT)
+    except (TypeError, ValueError):
+        context = DEFAULT_CONTEXT
+    if context not in CONTEXT_CHOICES:
+        context = DEFAULT_CONTEXT
+    chosen = _option(options, quant)
+    return {
+        "quant": quant or None,
+        "context": context,
+        "gguf": chosen.get("path") if chosen else None,
+        "bytes": chosen.get("bytes") if chosen else None,
+        "built": bool(chosen and chosen.get("built")),
+    }
+
+
+def select(
+    quant: str,
+    context: int,
+    *,
+    base: Path | None = None,
+    project: Path | None = None,
+    options: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Save one runnable choice.  A planned or missing quant is refused."""
+
+    options = options if options is not None else quant_options(base, project)
+    chosen = _option(options, str(quant or "").strip())
+    if not chosen or not chosen.get("built"):
+        raise site_store.SiteError(
+            400, "quant_not_built",
+            f"{quant or 'That quant'} has no file yet. Choose a built quant.",
+            field="quant", action="Build the quant first, or choose a quant that exists.",
+        )
+    try:
+        value = int(context)
+    except (TypeError, ValueError):
+        raise site_store.SiteError(400, "invalid_context", "Context must be a whole number.", field="context") from None
+    if value not in CONTEXT_CHOICES:
+        raise site_store.SiteError(
+            400, "invalid_context",
+            f"Context must be one of {', '.join(str(item) for item in CONTEXT_CHOICES)}.",
+            field="context",
+        )
+    site_store.update_settings({"setup": {"quant": chosen["label"], "context": value, "chosen": True}})
+    return selection(base=base, project=project, options=options)
+
+
+def _kv_bytes(context: int) -> int:
+    """The measured q8_0 KV anchor, scaled for another context (estimate)."""
+
+    return int(round(KV_MEASURED_MIB * 1_048_576 * int(context) / KV_MEASURED_CONTEXT))
+
+
+def _fit_rows(
+    options: list[dict[str, Any]],
+    choice: dict[str, Any],
+    free_mib: int,
+) -> list[dict[str, Any]]:
+    """Every quant at the chosen context, with its measured file and fit."""
+
+    context = int(choice["context"])
+    free = int(free_mib or 0) * 1_048_576
+    rows: list[dict[str, Any]] = []
+    for option in options:
+        row = dict(option)
+        if not option.get("built"):
+            row.update({
+                "needs_bytes": None,
+                "verdict": "not_built",
+                "fits_context": None,
+                "detail": "Not built yet. There is no file to measure.",
+            })
+            rows.append(row)
+            continue
+        need = int(option["bytes"]) + _kv_bytes(context)
+        fits = bool(free) and need <= free
+        smaller = [
+            item for item in CONTEXT_CHOICES
+            if item < context and int(option["bytes"]) + _kv_bytes(item) <= free
+        ] if free else []
+        if fits:
+            verdict = "fits"
+            detail = f"Fits at {context:,} tokens."
+        elif smaller:
+            verdict = "fits_smaller"
+            detail = f"Fits at {max(smaller):,} tokens, not at {context:,}."
+        else:
+            verdict = "no_fit"
+            detail = f"Does not fit at any offered context."
+        row.update({
+            "needs_bytes": need,
+            "verdict": verdict,
+            "fits_context": max(smaller) if (not fits and smaller) else None,
+            "detail": detail,
+        })
+        rows.append(row)
+    return rows
+
+
+def _fit_check(
+    choice: dict[str, Any],
+    rows: list[dict[str, Any]],
+    free_mib: int,
+    name: str | None,
+) -> dict[str, Any]:
+    """Pass or fail the chosen quant/context, with the real shortfall."""
+
+    chosen = _option(rows, choice.get("quant")) or {}
+    context = int(choice["context"])
+    free = int(free_mib or 0) * 1_048_576
+    label = str(chosen.get("label") or choice.get("quant") or "the chosen quant")
+    if not chosen.get("built") or not chosen.get("needs_bytes"):
+        return {
+            "ok": False,
+            "detail": f"{label} has no file yet, so its memory cannot be measured.",
+            "action": "Build that quant, or choose a quant that exists.",
+            "status": "not_built",
+        }
+    need = int(chosen["needs_bytes"])
+    if free and need <= free:
+        return {
+            "ok": True,
+            "detail": (
+                f"{label} at {context:,} tokens needs {_bytes(need)} "
+                f"({_bytes(chosen['bytes'])} file + {_bytes(_kv_bytes(context))} KV estimate). "
+                f"{name or 'The card'} has {_bytes(free)} free. Fits."
+            ),
+            "action": "",
+            "status": "fits",
+        }
+    if not free:
+        return {
+            "ok": False,
+            "detail": f"{label} at {context:,} tokens needs {_bytes(need)}; the card's free memory was not read.",
+            "action": "Fix PyTorch with CUDA first, then run the check again.",
+            "status": "unknown",
+        }
+    short = need - free
+    alternatives = sorted(
+        (
+            item for item in rows
+            if item.get("built")
+            and item.get("label") != label
+            and item.get("verdict") in {"fits", "fits_smaller"}
+        ),
+        key=lambda item: int(item.get("bytes") or 0),
+    )
+    smaller_contexts = [
+        item for item in CONTEXT_CHOICES if int(chosen["bytes"]) + _kv_bytes(item) <= free
+    ]
+    parts: list[str] = []
+    if smaller_contexts:
+        parts.append(f"Choose {max(smaller_contexts):,} tokens with {label}; it fits.")
+    if alternatives:
+        alternative = alternatives[0]
+        alternative_context = int(alternative.get("fits_context") or context)
+        parts.append(f"Or choose {alternative['label']} at {alternative_context:,} tokens; it fits.")
+    if not parts:
+        parts.append(
+            "No built quant fits this card at any offered context. "
+            "Use a card with more free memory, or add a smaller quant file."
+        )
+    planned = next((item for item in rows if not item.get("built")), None)
+    if planned and parts[0].startswith("Choose"):
+        parts.append(f"{planned['label']} is planned but has no file yet.")
+    return {
+        "ok": False,
+        "detail": (
+            f"{label} at {context:,} tokens needs {_bytes(need)} "
+            f"({_bytes(chosen['bytes'])} file + {_bytes(_kv_bytes(context))} KV estimate). "
+            f"{name or 'The card'} has {_bytes(free)} free; short by {_bytes(short)}."
+        ),
+        "action": " ".join(parts),
+        "status": "does_not_fit",
+    }
+
+
 def _row(
     key: str,
     label: str,
@@ -306,11 +634,16 @@ def diagnose(
     torch_probe: TorchProbe | None = None,
     free_bytes: FreeBytes | None = None,
     port_probe: PortProbe | None = None,
+    quant: str | None = None,
+    context: int | None = None,
+    quant_files: list[Path | str] | None = None,
 ) -> dict[str, Any]:
     """Inspect one machine.  Every missing check carries a next action."""
 
     project = Path(root or config.PROJECT)
     path_map = dict(paths or {"base_model": str(config.base_model_path() or "")})
+    source = str(path_map.get("model_source") or config.MODEL_SOURCE or "").strip()
+    source_text = source or "the model_source setting in configs/paths.json"
     base = _base_path(path_map, project)
     # The site must run inside a local virtual environment with the web app.
     # The check reads the active environment, not merely a .venv file: the
@@ -384,8 +717,8 @@ def diagnose(
             ),
             action=(
                 f"Put the LFM3-1.7B folder at {base or 'a local folder'} and set base_model in configs/paths.json. "
-                "The public files are at huggingface.co/LiquidAI/LFM3-1.7B and need no account or token. "
-                "This page does not download them."
+                f"The public source is {source_text} "
+                "and needs no account or token. This page does not download them."
             ),
         )
     )
@@ -398,9 +731,38 @@ def diagnose(
             files_detail,
             action=(
                 "Add config.json, a tokenizer file and at least one weight file to the base folder. "
-                "Download the public folder from huggingface.co/LiquidAI/LFM3-1.7B (no account or token). "
-                "The LFM Open License v1.0 applies; the text is in MODEL_CARD.md."
+                f"Download the public folder from {source_text} "
+                "(no account or token). The LFM Open License v1.0 applies; the text is in MODEL_CARD.md."
             ),
+        )
+    )
+    options = quant_options(base, project, quant_files)
+    saved = selection(base=base, project=project, options=options) if (quant is None or context is None) else {}
+    selected_quant = str(quant or saved.get("quant") or "")
+    try:
+        selected_context = int(context if context is not None else saved.get("context") or DEFAULT_CONTEXT)
+    except (TypeError, ValueError):
+        selected_context = DEFAULT_CONTEXT
+    if selected_context not in CONTEXT_CHOICES:
+        selected_context = DEFAULT_CONTEXT
+    chosen = _option(options, selected_quant) or {}
+    choice = {
+        "quant": selected_quant or None,
+        "context": selected_context,
+        "gguf": chosen.get("path"),
+        "bytes": chosen.get("bytes"),
+        "built": bool(chosen.get("built")),
+    }
+    free_mib = int(torch_state.get("free_mib") or 0)
+    fit_rows = _fit_rows(options, choice, free_mib)
+    fit_state = _fit_check(choice, fit_rows, free_mib, torch_state.get("name"))
+    checks.append(
+        _row(
+            "fit",
+            "Quant fit",
+            bool(fit_state["ok"]),
+            str(fit_state["detail"]),
+            action=str(fit_state["action"]),
         )
     )
     project_free = int(free(project))
@@ -461,11 +823,16 @@ def diagnose(
         "project": str(project),
         "port": site_port,
         "base_model": str(base) if base else None,
+        "model_source": source or None,
         "store": str(store),
         "ready": first is None,
         "first_failure": first,
         "checks": ordered,
         "needs": [{"label": label, "detail": detail} for label, detail in NEEDS],
+        "selection": choice,
+        "context_choices": list(CONTEXT_CHOICES),
+        "quant_options": fit_rows,
+        "fit": fit_state,
         "summary": (
             "This PC is ready."
             if first is None
@@ -612,12 +979,18 @@ def complete(**kwargs: Any) -> dict[str, Any]:
             f"Setup is not ready: {first.get('detail') or 'a check is missing.'}",
             action=str(first.get("action") or "Fix the first missing item, then run the check again."),
         )
+    choice = payload.get("selection") or {}
+    fit = payload.get("fit") or {}
     site_store.write_json(
         site_store.site_root() / MARKER_NAME,
         {
             "completed_at": site_store.now_iso(),
             "project": payload["project"],
             "checks": [item["key"] for item in payload["checks"] if item["ok"]],
+            "quant": choice.get("quant"),
+            "context": choice.get("context"),
+            "gguf": choice.get("gguf"),
+            "fit": fit.get("status"),
         },
     )
     return status(**kwargs)

@@ -3,6 +3,7 @@ title: The Adapter Path
 tags: [trainer, adapter, cache, result]
 status: done
 updated: 2026-12-12
+summary: The adapter targets, geometry, cache defect and result file.
 path: TrainWebsite/trainer/model_profile.py
 ---
 

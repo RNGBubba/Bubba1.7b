@@ -440,3 +440,137 @@ def test_a_server_error_keeps_the_round_state(tmp_path: Path) -> None:
     assert partial["rounds"] == 1
     assert partial["cap_reached"] is False
     assert partial["cap_before_tool"] is False
+
+
+def test_a_truncated_tool_call_keeps_the_current_round(tmp_path: Path) -> None:
+    """A cut SSE chunk keeps the prior step and the round's call and usage."""
+
+    root, record_id = _tiny_store(tmp_path)
+    reader = MemoryReader(root, limit=5, max_chars=3000)
+    question = _question(record_id)
+    posts = 0
+
+    class CutStream(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802 - http.server's method name
+            nonlocal posts
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            posts += 1
+            if posts == 1:
+                chunks = [
+                    "data: "
+                    + json.dumps(
+                        {
+                            "choices": [
+                                {
+                                    "delta": {
+                                        "tool_calls": [
+                                            {
+                                                "index": 0,
+                                                "id": "call_1",
+                                                "type": "function",
+                                                "function": {
+                                                    "name": "search_memory",
+                                                    "arguments": json.dumps(
+                                                        {"query": QUESTION}
+                                                    ),
+                                                },
+                                            }
+                                        ]
+                                    }
+                                }
+                            ],
+                            "usage": {"prompt_tokens": 10, "completion_tokens": 4},
+                        }
+                    ),
+                    "data: "
+                    + json.dumps(
+                        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}
+                    ),
+                    "data: [DONE]",
+                ]
+            else:
+                chunks = [
+                    "data: "
+                    + json.dumps(
+                        {
+                            "choices": [
+                                {
+                                    "delta": {
+                                        "tool_calls": [
+                                            {
+                                                "index": 0,
+                                                "id": "call_2",
+                                                "type": "function",
+                                                "function": {
+                                                    "name": "search_memory",
+                                                    "arguments": '{"query": "light',
+                                                },
+                                            }
+                                        ]
+                                    }
+                                }
+                            ],
+                            "usage": {"prompt_tokens": 20, "completion_tokens": 6},
+                        }
+                    ),
+                    # A cut chunk: the JSON never closes.
+                    'data: {"choices": [{"delta": {"tool_calls": [{"index": 0,'
+                    ' "function": {"arguments": "house"}}]}}',
+                ]
+            body = ("\n\n".join(chunks) + "\n\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args) -> None:  # noqa: ANN002 - keep the test quiet
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), CutStream)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        toolbox = harness.MemoryToolBox(
+            tmp_path / "tools",
+            memory=reader,
+            extra={
+                "read_record": (
+                    harness.READ_RECORD_SPEC,
+                    harness.ReadOneRecord(reader.db_path),
+                )
+            },
+        )
+        loop = ToolLoop(
+            f"http://127.0.0.1:{server.server_address[1]}",
+            toolbox,
+            max_rounds=3,
+            max_tokens=64,
+        )
+        with pytest.raises(ToolLoopError) as info:
+            loop.run(QUESTION, stream=True, system=harness.TOOL_SYSTEM)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+        reader.close()
+
+    partial = info.value.partial
+    assert [step.name for step in partial["steps"]] == ["search_memory", "search_memory"]
+    assert "ZX-41" in partial["steps"][0].output
+    assert partial["steps"][1].output.startswith("refused: the stream was cut")
+    assert partial["finish_reasons"] == ("tool_calls", "truncated")
+    assert partial["usage"][0]["completion_tokens"] == 4
+    assert partial["usage"][1]["completion_tokens"] == 6
+    assert partial["rounds"] == 2
+    assert partial["cap_reached"] is False
+    assert partial["cap_before_tool"] is False
+
+    row = harness._base_row(question)
+    harness._apply_tool_partial(row, question, info.value, thinking=False)
+    assert [call["name"] for call in row["tool_calls"]] == [
+        "search_memory",
+        "search_memory",
+    ]
+    assert row["completion_tokens"] == 10
+    assert row["used_gold"] is True

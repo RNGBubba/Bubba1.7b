@@ -3,6 +3,7 @@ title: Memory Tiers
 tags: [memory, tiers]
 status: in progress
 updated: 2026-12-12
+summary: The four memory tiers and their retention rules.
 path: bubba/cognition/memory/api.py
 ---
 

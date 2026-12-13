@@ -2,7 +2,7 @@
   "note": "The token goal for the percent shown on the Server, Runs, Snapshots and Chat pages. 0 means not set. Set to 22T: the LFM3 1.7B amount the owner named.",
   "target_tokens": 22000000000000,
   "sources": [
-    "https://huggingface.co/LiquidAI/LFM3-1.7B",
+    "model_source in configs/paths.json",
     "https://www.liquid.ai/blog/lfm3"
   ],
   "version": 1

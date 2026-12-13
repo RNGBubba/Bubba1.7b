@@ -1,0 +1,262 @@
+{
+  "baseline": "embedder_baseline.json",
+  "arms": {
+    "minilm": {
+      "changed_top20": 100,
+      "same_top20_changed": 50,
+      "same_r5_lost": [
+        "real-same-02",
+        "real-same-03",
+        "real-same-13",
+        "real-same-26",
+        "real-same-35",
+        "real-same-38",
+        "real-same-44",
+        "real-same-48",
+        "real-same-49"
+      ],
+      "same_r20_lost": [
+        "real-same-02",
+        "real-same-13",
+        "real-same-38",
+        "real-same-49"
+      ],
+      "different_r5_gained": [
+        "real-diff-25",
+        "real-diff-51",
+        "real-diff-59",
+        "real-diff-68"
+      ],
+      "different_r20_gained": [
+        "real-diff-36",
+        "real-diff-42",
+        "real-diff-46",
+        "real-diff-49"
+      ],
+      "quality": {
+        "same_words": {
+          "questions": 50,
+          "r5": 0.78,
+          "r20": 0.88
+        },
+        "different_words": {
+          "questions": 50,
+          "r5": 0.48,
+          "r20": 0.68
+        }
+      }
+    },
+    "bge-base": {
+      "changed_top20": 100,
+      "same_top20_changed": 50,
+      "same_r5_lost": [
+        "real-same-02",
+        "real-same-10",
+        "real-same-13",
+        "real-same-26"
+      ],
+      "same_r20_lost": [
+        "real-same-10"
+      ],
+      "different_r5_gained": [
+        "real-diff-25",
+        "real-diff-44",
+        "real-diff-58",
+        "real-diff-59",
+        "real-diff-63"
+      ],
+      "different_r20_gained": [
+        "real-diff-27",
+        "real-diff-49",
+        "real-diff-58",
+        "real-diff-63"
+      ],
+      "quality": {
+        "same_words": {
+          "questions": 50,
+          "r5": 0.88,
+          "r20": 0.94
+        },
+        "different_words": {
+          "questions": 50,
+          "r5": 0.52,
+          "r20": 0.64
+        }
+      }
+    },
+    "nomic": {
+      "changed_top20": 100,
+      "same_top20_changed": 50,
+      "same_r5_lost": [
+        "real-same-02",
+        "real-same-03",
+        "real-same-13",
+        "real-same-44"
+      ],
+      "same_r20_lost": [
+        "real-same-02"
+      ],
+      "different_r5_gained": [
+        "real-diff-36",
+        "real-diff-42",
+        "real-diff-44",
+        "real-diff-51",
+        "real-diff-58",
+        "real-diff-59",
+        "real-diff-61",
+        "real-diff-63",
+        "real-diff-69"
+      ],
+      "different_r20_gained": [
+        "real-diff-36",
+        "real-diff-42",
+        "real-diff-49",
+        "real-diff-58",
+        "real-diff-61",
+        "real-diff-63",
+        "real-diff-69"
+      ],
+      "quality": {
+        "same_words": {
+          "questions": 50,
+          "r5": 0.88,
+          "r20": 0.94
+        },
+        "different_words": {
+          "questions": 50,
+          "r5": 0.54,
+          "r20": 0.72
+        }
+      }
+    },
+    "arctic": {
+      "changed_top20": 100,
+      "same_top20_changed": 50,
+      "same_r5_lost": [
+        "real-same-01",
+        "real-same-02",
+        "real-same-03",
+        "real-same-04",
+        "real-same-05",
+        "real-same-08",
+        "real-same-09",
+        "real-same-10",
+        "real-same-12",
+        "real-same-13",
+        "real-same-16",
+        "real-same-17",
+        "real-same-18",
+        "real-same-19",
+        "real-same-22",
+        "real-same-26",
+        "real-same-28",
+        "real-same-32",
+        "real-same-33",
+        "real-same-38",
+        "real-same-39",
+        "real-same-41",
+        "real-same-43",
+        "real-same-44",
+        "real-same-45",
+        "real-same-47",
+        "real-same-48",
+        "real-same-49",
+        "real-same-50"
+      ],
+      "same_r20_lost": [
+        "real-same-02",
+        "real-same-03",
+        "real-same-04",
+        "real-same-05",
+        "real-same-08",
+        "real-same-09",
+        "real-same-10",
+        "real-same-12",
+        "real-same-13",
+        "real-same-16",
+        "real-same-17",
+        "real-same-18",
+        "real-same-19",
+        "real-same-28",
+        "real-same-32",
+        "real-same-33",
+        "real-same-38",
+        "real-same-39",
+        "real-same-41",
+        "real-same-43",
+        "real-same-44",
+        "real-same-48",
+        "real-same-49",
+        "real-same-50"
+      ],
+      "different_r5_gained": [
+        "real-diff-59"
+      ],
+      "different_r20_gained": [],
+      "quality": {
+        "same_words": {
+          "questions": 50,
+          "r5": 0.38,
+          "r20": 0.48
+        },
+        "different_words": {
+          "questions": 50,
+          "r5": 0.16,
+          "r20": 0.22
+        }
+      }
+    },
+    "arctic_prefixed": {
+      "changed_top20": 100,
+      "same_top20_changed": 50,
+      "same_r5_lost": [
+        "real-same-02",
+        "real-same-03",
+        "real-same-04",
+        "real-same-08",
+        "real-same-10",
+        "real-same-13",
+        "real-same-17",
+        "real-same-26",
+        "real-same-33",
+        "real-same-38",
+        "real-same-41",
+        "real-same-44",
+        "real-same-45",
+        "real-same-48",
+        "real-same-49",
+        "real-same-50"
+      ],
+      "same_r20_lost": [
+        "real-same-02",
+        "real-same-04",
+        "real-same-08",
+        "real-same-10",
+        "real-same-13",
+        "real-same-17",
+        "real-same-33",
+        "real-same-38",
+        "real-same-41",
+        "real-same-44",
+        "real-same-49",
+        "real-same-50"
+      ],
+      "different_r5_gained": [
+        "real-diff-59"
+      ],
+      "different_r20_gained": [],
+      "quality": {
+        "same_words": {
+          "questions": 50,
+          "r5": 0.64,
+          "r20": 0.72
+        },
+        "different_words": {
+          "questions": 50,
+          "r5": 0.22,
+          "r20": 0.34
+        }
+      }
+    }
+  }
+}

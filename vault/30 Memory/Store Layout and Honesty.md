@@ -3,6 +3,7 @@ title: Store Layout and Honesty
 tags: [memory, store, safety, retention]
 status: in progress
 updated: 2026-12-12
+summary: The store files, write rules and source honesty rules.
 path: bubba/cognition/memory/db.py
 ---
 

@@ -146,10 +146,24 @@ def validate_arguments(arguments: Mapping[str, Any], schema: Mapping[str, Any]) 
 
 
 class ToolLoopError(RuntimeError):
-    """The loop could not finish; ``partial`` keeps the calls and usage it made."""
+    """The loop could not finish; ``partial`` keeps the calls and usage it made.
 
-    def __init__(self, message: str, *, partial: dict[str, Any] | None = None) -> None:
+    ``round_state`` is the round that failed inside ``_stream``: the calls and
+    usage it had already read. ``run`` folds that state into ``partial`` so a
+    cut stream keeps the current round as well as the rounds before it.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        partial: dict[str, Any] | None = None,
+        round_state: dict[str, Any] | None = None,
+    ) -> None:
         self.partial: dict[str, Any] = dict(partial or {})
+        self.round_state: dict[str, Any] | None = (
+            dict(round_state) if round_state else None
+        )
         super().__init__(message)
 
 
@@ -382,6 +396,33 @@ class ToolLoop:
             try:
                 result = self._ask(messages, stream=stream, tool_choice=choice)
             except ToolLoopError as exc:
+                if exc.round_state:
+                    # The stream was cut mid-round: keep what it had already
+                    # read, and record the call it was still emitting as a
+                    # refused step so the report does not lose the call.
+                    finish_reasons.append(
+                        str(exc.round_state.get("finish_reason") or "truncated")
+                    )
+                    if exc.round_state.get("timings"):
+                        timings.append(dict(exc.round_state["timings"]))
+                    if exc.round_state.get("usage"):
+                        usages.append(dict(exc.round_state["usage"]))
+                    if exc.round_state.get("memory"):
+                        memory = dict(exc.round_state["memory"])
+                    for call in exc.round_state.get("tool_calls") or ():
+                        function = call.get("function") or {}
+                        steps.append(
+                            ToolStep(
+                                round=round_index,
+                                call_id=str(call.get("id") or ""),
+                                name=str(function.get("name") or ""),
+                                arguments=self._arguments(function.get("arguments")) or {},
+                                output=(
+                                    "refused: the stream was cut before the tool "
+                                    "call completed"
+                                ),
+                            )
+                        )
                 if not exc.partial:
                     exc.partial = self._partial(
                         steps=steps,
@@ -603,7 +644,15 @@ class ToolLoop:
                     # A cut tool-call chunk must be a loop error, not a bare
                     # JSON error: the caller needs the partial state.
                     raise ToolLoopError(
-                        f"the server sent a truncated stream chunk: {exc}"
+                        f"the server sent a truncated stream chunk: {exc}",
+                        round_state={
+                            "content": "".join(content),
+                            "tool_calls": [calls[key] for key in sorted(calls)],
+                            "finish_reason": finish,
+                            "timings": dict(timings),
+                            "usage": dict(usage),
+                            "memory": dict(memory),
+                        },
                     ) from exc
                 if chunk.get("timings"):
                     timings = dict(chunk["timings"])

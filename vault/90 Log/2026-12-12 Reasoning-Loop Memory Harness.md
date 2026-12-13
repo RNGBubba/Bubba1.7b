@@ -17,7 +17,7 @@ The brief: compare memory packed into the prompt with memory as a tool inside th
 - The subset is **20** frozen questions: **10 same-words**, **10 different-words**, chosen as the first 10 in each split whose gold id is in the top 20. The frozen store is the 6,103-record `real-store`, sha256 `b887be6d…`; the source and the store hash did not change.
 - The packed control uses the shipped relevance gate (5 records, 3,000 characters). The tool arms use only `search_memory` and `read_record`; the answer is scored on a **used gold id**, not only on a matching hint.
 - An explicit `memory:false` now has `memory_off_meta()` in `bubba/serving/memory.py` and `_annotate_unsourced` in `bubba/serving/llamacpp.py`: the result is `used: []`, `sourced: false`, `unsourced: true`, and it is in `bubba_memory` and `X-Bubba-Memory`. The route cannot read as memory-grounded.
-- `tests/test_reasoning_memory_harness.py` + the two memory-off route tests: **12 passed**. They cover the source gate, the report shape, the frozen pin, the read tool, the search→read→citation loop, the packed gate, the embedder config on the working copy, a cap after a tool call, a cap before a tool call, a server-error partial, and the unsourced marker.
+- `tests/test_reasoning_memory_harness.py` + the two memory-off route tests: **13 passed**. They cover the source gate, the report shape, the frozen pin, the read tool, the search→read→citation loop, the packed gate, the embedder config on the working copy, a cap after a tool call, a cap before a tool call, a server-error partial, a truncated-stream partial, and the unsourced marker.
 - The report shape is `data/eval/memory/reasoning_memory_report_shape.json`. It has a `row_shape` for every answer field, a `summary_shape` for every arm summary field, and names every number and unit.
 
 ## The first real run
@@ -31,7 +31,7 @@ The committed harness ran unchanged from `5df0ba1` (sha256 `bdef7139b1c84c06…`
 | `tool_thinking_on` | on | **0/20** | 0/20 | 20 | 0 recorded (3 exhausted called tools) | 0 | 0 (20 missing) | 0 (20 missing) | 4.335 s | 1,765 MiB |
 
 - **Packed is the better answer arm on the hard gate:** 3 correct against 1 and 0, with no errors. The 3 correct are all **quotes** of the gold record (`real-same-04`, `real-diff-22`, `real-diff-30`).
-- **Tool-off has the better single answer:** `real-diff-34` is **composed in its own words**, cites four record ids including the gold `rec_real_0dfdf351cd6a3648`, and passes. It is the only composed, sourced answer. The arm still failed 10 of 20 runs.
+- **Tool-off has the better single answer:** `real-diff-34` is **composed in its own words**, cites five record ids including the gold `rec_real_0dfdf351cd6a3648`, and passes. It is the only composed, correct answer. The arm still failed 10 of 20 runs.
 - **Tool-on did not run as a usable tool path at 256:** 20/20 errors. The report's 0 calls and 0 tokens were the error path, not the cost: the 3 exhausted rows did call tools, and all 20 token counts are missing.
 
 ## The second pass: loop fix, caps and packed blocks
@@ -42,7 +42,7 @@ The 256 cap reran with the fixed harness. It records the calls the old report lo
 
 - **20/20 called a tool**, **30 calls**, **16/20** gold records in a tool output, **0 visible answers**, **20 errors**, **17 cap finishes**, **3 exhausted**, and **0 caps before a tool**.
 - **39,146 prompt tokens**, **7,607 completion tokens**, wall mean **2.925 s**, peak **1,748 MiB**.
-- The old 256 said **0 calls and 0 tokens**; the corrected row is the 256 row in the cap table. The tool-off error rows are fixed in the harness but that arm was not rerun; its calls and tokens remain floors.
+- A stream cut inside a chunk now keeps the calls and usage it had read and records the call it was still emitting as a refused step. The old 256 said **0 calls and 0 tokens**; the corrected row is the 256 row in the cap table. The tool-off error rows are fixed in the harness but that arm was not rerun; its calls and tokens remain floors.
 
 ### The thinking-on cap table
 
@@ -55,6 +55,8 @@ Same 20 questions, Q4 file, tool system and hard gate. The packed control is the
 | **768** | **6** | **20** | **17** | 5 | 3 | **2** | 2 | **0** | 68 | 92,414 | 22,618 | 10.585 s | 1,839 MiB |
 | 1024 | not run | — | — | — | — | — | — | — | — | — | — | — | — |
 | **packed 5/3,000** | **20** | 0 | 6 (answers) | 6 | 12 | **3** | 14 | 0 | 0 | 15,965 | 4,763 | 2.683 s | 1,752 MiB |
+
+The packed control is a **prior-shape arm**: its rows predate `rounds`, `cap_reached`, `cap_before_tool` and `used_gold`, so its cap counts are read from `finish_reasons`.
 
 - **The cap never lands before a tool call.** The model always calls a tool first; the cap lands on the next round, after the tool result. The 256 arm put the gold in 16 tool outputs and still had no visible answer.
 - **The loop needs 768 to answer enough to score:** 256 0 visible; 512 3 visible, 2 source, 1 content, 0 correct; 768 6 visible, 5 source, 3 content, 2 correct.
@@ -90,7 +92,7 @@ The proposed rule — **thinking on uses the tool path, thinking off uses the pa
 
 ## The card
 
-The first run's last card block: `released: true`, `health_after_http: 0`, `gpu_after_mb: 476`, `llama_server_running: false`; peak **1,765 MiB**. The next pass's peaks: 256 **1,748**, 512 **1,806**, 768 **1,839**, 3/1,500 **1,762**, 2/1,000 **2,041**; overall **2,041 MiB**. The last app released at **473 MiB**, health **0**, no server, `card_busy: false`, `released: true`. The final independent check: `/health` **0** (connection refused), GPU **488 MiB**, `LlamaServer.current()` **null**, no `llama-server` process, `card_busy: false`. The card is free for Chat 4 on the CPU. The source store hash is `b887be6d…` before and after; the working copy hash is unchanged; the copy is removed.
+The first run's last card block: `released: true`, `health_after_http: 0`, `gpu_after_mb: 476`, `llama_server_running: false`; peak **1,765 MiB**. The next pass's peaks: 256 **1,748**, 512 **1,806**, 768 **1,839**, 3/1,500 **1,762**, 2/1,000 **2,041**; overall **2,041 MiB**. The last app (the 2/1,000 block) released at **488 MiB**, health **0**, no server, `card_busy: false`, `released: true`; the 768 cap and the 3/1,500 block each released at 473 MiB. The final independent check: `/health` **0** (connection refused), GPU **488 MiB**, `LlamaServer.current()` **null**, no `llama-server` process, `card_busy: false`. The card is free for Chat 4 on the CPU. The source store hash is `b887be6d…` before and after; the working copy hash is unchanged; the copy is removed.
 
 ## What is open
 

@@ -256,10 +256,10 @@ def _can_import(python: Path) -> bool:
     return done.returncode == 0
 
 
-def command(context: int, port: int) -> list[str]:
+def command(context: int, port: int, *, gguf: str | Path | None = None) -> list[str]:
     """The backend's own CLI, with the config and the context it must serve."""
 
-    return [
+    command = [
         python_exe(),
         "-m",
         "bubba.serving",
@@ -272,6 +272,9 @@ def command(context: int, port: int) -> list[str]:
         "--port",
         str(int(port)),
     ]
+    if gguf:
+        command += ["--gguf", str(gguf)]
+    return command
 
 
 def port_free(port: int) -> bool:

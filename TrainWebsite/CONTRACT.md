@@ -949,6 +949,7 @@ The rebuilt pages use `/api/v2`. Setup is the first-run page; the other eight ar
 | --- | --- |
 | GET | `/api/v2/health` |
 | GET | `/api/v2/setup` |
+| POST | `/api/v2/setup/select` |
 | POST | `/api/v2/setup/run` |
 | POST | `/api/v2/setup/complete` |
 | GET | `/api/v2/doctor` |

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from pathlib import Path
@@ -20,6 +21,7 @@ def _machine(tmp_path: Path) -> tuple[Path, Path, Path]:
     (base / "config.json").write_text("{}", encoding="utf-8")
     (base / "tokenizer.json").write_text("{}", encoding="utf-8")
     (base / "model.safetensors").write_text("weights", encoding="utf-8")
+    (base / "LFM3-1.7B-Q4_K_M.gguf").write_bytes(b"q" * 2_000_000)
     store = tmp_path / "store" / "memory.sqlite3"
     store.parent.mkdir(exist_ok=True)
     connection = sqlite3.connect(store)
@@ -34,6 +36,10 @@ def _run(
     cuda: bool = True,
     free: int | None = 100_000_000_000,
     paths: dict[str, str] | None = None,
+    free_mib: int = 4096,
+    total_mib: int = 8192,
+    quant: str = "Q4_K_M",
+    context: int = 8192,
     **overrides: object,
 ) -> dict[str, object]:
     venv, base, store = _machine(tmp_path)
@@ -48,7 +54,14 @@ def _run(
         "store_path": store,
         "port": 8765,
         "torch_probe": lambda _python: (
-            {"ok": True, "detail": "NVIDIA test card; CUDA ready.", "action": ""}
+            {
+                "ok": True,
+                "detail": "NVIDIA test card; CUDA ready.",
+                "action": "",
+                "name": "Test card",
+                "total_mib": total_mib,
+                "free_mib": free_mib,
+            }
             if cuda
             else {
                 "ok": False,
@@ -56,6 +69,9 @@ def _run(
                 "action": "Install the CUDA build of PyTorch and update the NVIDIA driver.",
             }
         ),
+        "quant_files": [base / "LFM3-1.7B-Q4_K_M.gguf"],
+        "quant": quant,
+        "context": context,
         "free_bytes": lambda _path: free if free is not None else 100_000_000_000,
         "port_probe": lambda _port: {"free": True, "detail": "Port 8765 is free.", "action": ""},
     }
@@ -124,6 +140,34 @@ def test_no_cuda_is_a_named_failure_not_a_blank_error(tmp_path) -> None:
     assert "CUDA" in torch["action"]
 
 
+def test_the_choice_is_saved_for_the_checks_and_the_next_run(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("BUBBA_SITE_DATA", str(tmp_path / "site"))
+    _venv, base, _store = _machine(tmp_path)
+    files = [base / "LFM3-1.7B-Q4_K_M.gguf"]
+    saved = setup_check.select("Q4_K_M", 4096, base=base, project=tmp_path, options=setup_check.quant_options(base, tmp_path, files))
+    assert saved["quant"] == "Q4_K_M"
+    assert saved["context"] == 4096
+    assert setup_check.site_store.settings()["setup"]["chosen"] is True
+    assert setup_check.selection(base=base, project=tmp_path, options=setup_check.quant_options(base, tmp_path, files))["context"] == 4096
+
+
+def test_a_small_card_passes_at_a_smaller_context(tmp_path) -> None:
+    result = _run(tmp_path, total_mib=64, free_mib=32, context=4096)
+    fit = next(item for item in result["checks"] if item["key"] == "fit")
+    assert fit["ok"] is True
+    assert "2,000,000" not in fit["detail"]
+    assert "Fits" in fit["detail"]
+
+
+def test_a_card_too_small_for_anything_fails_with_the_shortfall(tmp_path) -> None:
+    result = _run(tmp_path, total_mib=1024, free_mib=1, context=4096)
+    fit = next(item for item in result["checks"] if item["key"] == "fit")
+    assert fit["ok"] is False
+    assert "short by" in fit["detail"]
+    assert "No built quant fits" in fit["action"]
+    assert "Use a card with more free memory" in fit["action"]
+
+
 def test_run_stops_at_the_first_missing_step(tmp_path) -> None:
     venv, base, store = _machine(tmp_path)
     result = setup_check.run(
@@ -136,7 +180,10 @@ def test_run_stops_at_the_first_missing_step(tmp_path) -> None:
         site_base_prefix=tmp_path,
         store_path=store,
         port=8765,
-        torch_probe=lambda _python: {"ok": True, "detail": "CUDA ready.", "action": ""},
+        torch_probe=lambda _python: {"ok": True, "detail": "CUDA ready.", "action": "", "name": "Test card", "total_mib": 8192, "free_mib": 4096},
+        quant_files=[base / "LFM3-1.7B-Q4_K_M.gguf"],
+        quant="Q4_K_M",
+        context=8192,
         free_bytes=lambda _path: 100_000_000_000,
         port_probe=lambda _port: {"free": True, "detail": "free", "action": ""},
     )
@@ -161,7 +208,10 @@ def test_complete_writes_the_first_run_flag_only_when_ready(tmp_path, monkeypatc
             "site_base_prefix": tmp_path,
             "store_path": tmp_path / "store" / "memory.sqlite3",
             "port": 8765,
-            "torch_probe": lambda _python: {"ok": True, "detail": "CUDA ready.", "action": ""},
+            "torch_probe": lambda _python: {"ok": True, "detail": "CUDA ready.", "action": "", "name": "Test card", "total_mib": 8192, "free_mib": 4096},
+            "quant_files": [tmp_path / "base" / "LFM3-1.7B-Q4_K_M.gguf"],
+            "quant": "Q4_K_M",
+            "context": 8192,
             "free_bytes": lambda _path: 100_000_000_000,
             "port_probe": lambda _port: {"free": True, "detail": "free", "action": ""},
         }.items()
@@ -177,7 +227,10 @@ def test_complete_writes_the_first_run_flag_only_when_ready(tmp_path, monkeypatc
         site_base_prefix=tmp_path,
         store_path=tmp_path / "store" / "memory.sqlite3",
         port=8765,
-        torch_probe=lambda _python: {"ok": True, "detail": "CUDA ready.", "action": ""},
+        torch_probe=lambda _python: {"ok": True, "detail": "CUDA ready.", "action": "", "name": "Test card", "total_mib": 8192, "free_mib": 4096},
+        quant_files=[tmp_path / "base" / "LFM3-1.7B-Q4_K_M.gguf"],
+        quant="Q4_K_M",
+        context=8192,
         free_bytes=lambda _path: 100_000_000_000,
         port_probe=lambda _port: {"free": True, "detail": "free", "action": ""},
     )
@@ -185,6 +238,9 @@ def test_complete_writes_the_first_run_flag_only_when_ready(tmp_path, monkeypatc
     assert done["first_run"] is False
     marker = Path(os.environ["BUBBA_SITE_DATA"]) / "setup.json"
     assert marker.is_file()
+    marker_payload = json.loads(marker.read_text(encoding="utf-8"))
+    assert marker_payload["quant"] == "Q4_K_M"
+    assert marker_payload["context"] == 8192
 
 
 def test_a_failed_complete_is_refused_with_the_first_action(tmp_path, monkeypatch) -> None:
@@ -202,7 +258,10 @@ def test_a_failed_complete_is_refused_with_the_first_action(tmp_path, monkeypatc
             site_base_prefix=tmp_path,
             store_path=store,
             port=8765,
-            torch_probe=lambda _python: {"ok": True, "detail": "CUDA ready.", "action": ""},
+            torch_probe=lambda _python: {"ok": True, "detail": "CUDA ready.", "action": "", "name": "Test card", "total_mib": 8192, "free_mib": 4096},
+            quant_files=[tmp_path / "base" / "LFM3-1.7B-Q4_K_M.gguf"],
+            quant="Q4_K_M",
+            context=8192,
             free_bytes=lambda _path: 100_000_000_000,
             port_probe=lambda _port: {"free": True, "detail": "free", "action": ""},
         )

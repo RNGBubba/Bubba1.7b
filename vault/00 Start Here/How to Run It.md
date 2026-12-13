@@ -3,6 +3,7 @@ title: How to Run It
 tags: [start, run, commands]
 status: done
 updated: 2026-12-12
+summary: Install, start, test and serve Bubba on this machine.
 path: TrainWebsite/start.ps1
 ---
 
