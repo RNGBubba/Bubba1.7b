@@ -4,13 +4,11 @@
 
 Bubba is a 1.7B base model with a LoRA adapter path, a memory and graph wrapper, and a local website. Our base is Bubba1.7b, an unmodified copy of LFM3-1.7B by Liquid AI; it stays frozen, and the adapter sits beside it.
 
-Our base is published on Hugging Face as `MrBubbaJ/Bubba1.7b`. It is an untrained starting point until our training finishes. Our own training has not started. Nothing here is trained by us; what we add is the code, the setup, the memory and the site. [What This Is](vault/00%20Start%20Here/What%20This%20Is.md) (the parts and their state).
+Nothing here is trained by us; what we add is the code, the setup, the memory and the site. [What This Is](vault/00%20Start%20Here/What%20This%20Is.md) (the parts and their state).
 
-Liquid AI trained the base on 22T tokens in total (2026-12-13) — [Base Model](vault/10%20Architecture/Base%20Model%202026-12-13.md).
+Liquid AI pre-trained the base on 22 trillion tokens in total ([source](https://huggingface.co/LiquidAI/LFM3-1.7B), 2026-12-13); our own training has not started. [Base Model](vault/10%20Architecture/Base%20Model%202026-12-13.md).
 
-Post-training adds 1.75T tokens of SFT and RL (2026-12-13) — [Base Model](vault/10%20Architecture/Base%20Model%202026-12-13.md).
-
-No adapter is trained for release yet. [What This Is](vault/00%20Start%20Here/What%20This%20Is.md) (the parts and their state).
+Post-training adds 1.75T tokens of SFT and RL ([source](https://huggingface.co/LiquidAI/LFM3-1.7B), 2026-12-13) — [Base Model](vault/10%20Architecture/Base%20Model%202026-12-13.md).
 
 The wrapper adds memory and a graph.
 
@@ -25,15 +23,11 @@ The wrapper adds memory and a graph.
 
 Run `Start-TrainWebsite.cmd` from the project folder. It makes the local environment and starts the site on loopback only. There is no login, account or cloud key.
 
-It creates the local virtual environment only when it is missing or incomplete. The site starts training jobs under the interpreter named by `trainer_python`; a missing value falls back to the site's Python.
+Run Setup.cmd on Windows or ./Setup.sh on Linux for the one-stop check, model table and start.
 
-Our base is already on Hugging Face. If the model is already on this machine, skip the download. If it is not, run:
+Our base is `MrBubbaJ/Bubba1.7b`, public on Hugging Face and untrained until our training finishes. Download it with `.\.venv\Scripts\python.exe scripts/download_model.py`; put a different folder in `base_model` in `configs/paths.json`.
 
-```powershell
-.\.venv\Scripts\python.exe scripts/download_model.py
-```
-
-The helper reads `model_source` and `base_model` from `configs/paths.json`. Put a different folder in `base_model`. Open the site and follow the first-run page.
+Open the site and follow the first-run page.
 
 Serve the base:
 
@@ -43,13 +37,13 @@ Serve the base:
 
 It starts `llama-server` from the serving config and proxies the loopback API. The exact commands, pages and failure steps are in [How to Run It](vault/00%20Start%20Here/How%20to%20Run%20It.md). The serving path and its evidence are in [The llama.cpp Serving Path](vault/10%20Architecture/The%20llama.cpp%20Serving%20Path.md).
 
+The five GGUFs are on the [Hub](https://huggingface.co/MrBubbaJ/Bubba1.7b); Q4_K_M is one file: load it in LM Studio or llama.cpp. It is the untrained base.
+
 ## How to train your own
 
 The Train page reads a base folder and a dataset, takes the run settings, and starts a LoRA adapter on the frozen base. A finished run can merge; a merged checkpoint can start the next run. A stopped or failed run is never merged on its own.
 
-The page writes the run config and starts the trainer.
-
-The gate, the long-run plan, the checkpoint policy and the card limits are in [Training Detail](vault/20%20Trainer/Training%20Detail%202026-12-12.md) with their dates and numbers. The run lifecycle and every config key are in [Trainer Overview](vault/20%20Trainer/Trainer%20Overview.md). The adapter modules are in [The Adapter Path](vault/20%20Trainer/The%20Adapter%20Path.md). The recovery states are in [Recovery States](vault/20%20Trainer/Recovery%20States.md).
+The gate, the long-run plan and the card limits are in [Training Detail](vault/20%20Trainer/Training%20Detail%202026-12-12.md) with their dates and numbers. The run lifecycle, adapter and recovery are in [Trainer Overview](vault/20%20Trainer/Trainer%20Overview.md), [The Adapter Path](vault/20%20Trainer/The%20Adapter%20Path.md) and [Recovery States](vault/20%20Trainer/Recovery%20States.md).
 
 ## How memory works
 
@@ -57,17 +51,13 @@ Memory keeps the recent turns, one record per turn and tool result, the facts an
 
 The store is local; the wrapper does not send memory to a cloud service.
 
-It never deletes a fact on its own: a correction closes the old one with a date and shows both. A fact with no source is not a fact. Decay lowers a ranking; it does not delete.
-
 The store, the tests and the notes are in [Memory Detail](vault/30%20Memory/Memory%20Detail%202026-12-12.md) with their dates and paths. [Memory Tiers](vault/30%20Memory/Memory%20Tiers.md) (working to procedural). [Retrieval](vault/30%20Memory/Retrieval.md) (the steps). [Store Layout and Honesty](vault/30%20Memory/Store%20Layout%20and%20Honesty.md) (files and write rules).
 
 ## Licence and status
 
-The upstream base model is **LFM3-1.7B**, used under the **LFM Open License v1.0**. Our published base is **Bubba1.7b**, an unmodified copy. The licence grants the right to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form (Section 2). Its revenue cap is **10 million US dollars a year**. The licence does not settle the exact boundary at $10M: Section 5(a) conditions commercial use on not exceeding the Threshold, while Section 5(b) excludes a Legal Entity that exceeds it. The safest reading is to stay below $10 million and seek a separate licence at or above it. It is **not open source**. The base stays as it is: it is frozen and unmodified, and its terms apply to the base and to any model made from it; the code is MIT. A public repository does not change those terms.
+The upstream base model is **LFM3-1.7B**, used under the **LFM Open License v1.0**. Our published base is **Bubba1.7b**, an unmodified copy. Its revenue cap is **10 million US dollars a year**. It is **not open source**. The base stays frozen and unmodified; its terms apply to it and to any model made from it, and the code is MIT.
 
 Bubba 1.7B is a derivative of LFM3-1.7B by Liquid AI, Inc., used under the LFM Open License v1.0. The release notice is [NOTICE.md](NOTICE.md); the derivative statement is [DERIVATIVE_STATEMENT.md](release/DERIVATIVE_STATEMENT.md).
-
-The code is MIT licensed (`LICENSE`); that licence does not cover the weights.
 
 The code and the site are here. Weights and GGUFs publish to Hugging Face when they are ready. This repository never carries them because a Git repository is the wrong place for multi-gigabyte files. No adapter is trained for release yet. Estimate, not measured: F16 weights about 3.5 GB; Q5_K_M about 1.2 GB; Q6_K about 1.4 GB; the LoRA adapter under 0.2 GB.
 

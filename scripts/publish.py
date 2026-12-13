@@ -5,9 +5,9 @@ The command never touches the main worktree.  It backs that worktree up, then
 works in a clean clone.
 
 The content commit is the committed local tree laid on top of the published
-head.  The protected licence, notice and derivative files must be byte-identical
-to the published base before the content commit is made; they are never part of
-a rebase.  The marker commit on top writes both id files to the content id and
+head.  The five protected licence-credit files must be byte-identical to the
+published base before the content commit is made; they are never part of a
+rebase.  The marker commit on top writes both id files to the content id and
 is pushed with it.  The command reads the files back from the remote before it
 continues.
 """
@@ -38,7 +38,9 @@ ID_PATH = "release/PUBLISHED_ID"
 LOCAL_ID_PATH = "release/PUBLISHED_LOCAL"
 PROTECTED = (
     "NOTICE.md",
+    "MODEL_CARD.md",
     "release/DERIVATIVE_STATEMENT.md",
+    "release/HF_MODEL_CARD.md",
     "vault/80 Release/Licence.md",
 )
 LEGACY_A827 = "a827429bf13a6f081f3b5f2dc0fe282760cccedb"
@@ -260,8 +262,8 @@ def build_content(clone: Path, source_head: str, publish_head: str) -> str:
         f"source local: {source_head}\n"
         f"base: {publish_head}\n"
         "Content is one commit copied from the committed local tree. "
-        "The protected licence, notice and derivative files are "
-        "byte-identical to the base and are not changed."
+        "The five protected licence-credit files are byte-identical to the "
+        "base and are not changed."
     )
     return run(
         ["git", "-C", str(clone), "commit-tree", tree, "-p", publish_head, "-m", message]

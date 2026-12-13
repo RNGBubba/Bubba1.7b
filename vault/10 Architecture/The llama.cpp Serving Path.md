@@ -11,7 +11,7 @@ A request with `memory:false` now skips retrieval and returns no `bubba_memory`;
 
 ## How it runs
 
-- The flags and paths come from `configs/serving-llamacpp.json`. The command is built from that file, never from constants in the code.
+- The flags and paths come from `configs/serving-llamacpp.json`. The command is built from that file, never from constants in the code. The code's own fallback is `--alias bubba` with display name `Bubba 1.7B`; the config still supplies both.
 - One server at a time. A file lock at `.cache/llamacpp/server.lock` refuses a second start with the running pid and port. If a parent dies without stopping its child, the next start reads `server.json`, sees the old server still answering `/health`, and refuses with that pid instead of starting a second model on the card.
 - The health gate polls the child's `/health` until it says `ok`, and records the load time.
 - The exact argv goes into the log header, into the state file, into `result` of `/health`, and into the banner the CLI prints before it serves.

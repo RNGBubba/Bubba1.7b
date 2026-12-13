@@ -2,7 +2,7 @@
 title: Eval
 tags: [website, page, eval]
 status: partial
-updated: 2026-12-12
+updated: 2026-12-13
 path: TrainWebsite/web/site/pages.js
 route: /eval
 api: /api/v2
@@ -10,7 +10,7 @@ api: /api/v2
 
 # Eval
 
-Eval plans a run against a served model. It is live at `/eval`.
+Eval plans a run against a served model. It is live at `/eval`. The page uses the config's display name, `Bubba 1.7B`; the older file names below are the actual local files on disk.
 
 ## What the page shows
 

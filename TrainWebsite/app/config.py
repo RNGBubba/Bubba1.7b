@@ -297,7 +297,7 @@ def is_model_path(path: Path | str) -> bool:
     return any(resolved.is_relative_to(root.resolve()) for root in MODEL_ROOTS)
 
 
-# The token goal the owner sets (his LFM3 1.7B size target). 0 means not set yet.
+# The token goal the owner sets (his Bubba1.7b size target). 0 means not set yet.
 TARGET_FILE = PROJECT / "configs" / "training-target.json"
 WEB = ROOT / "web"
 TRAINER = ROOT / "trainer"

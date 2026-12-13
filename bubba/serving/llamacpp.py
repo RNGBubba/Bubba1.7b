@@ -116,8 +116,8 @@ class LlamaCppConfig:
 
     exe: Path
     gguf: Path
-    alias: str = "lfm3"
-    model_name: str = "LFM3 1.7B"
+    alias: str = "bubba"
+    model_name: str = "Bubba 1.7B"
     context: int = 8192
     min_context: int = 4096
     max_context: int = 262144
@@ -183,8 +183,8 @@ class LlamaCppConfig:
         return cls(
             exe=_expand(data.get("exe") or ""),
             gguf=_expand(data.get("gguf") or ""),
-            alias=str(data.get("alias") or "lfm3"),
-            model_name=str(data.get("model_name") or "LFM3 1.7B"),
+            alias=str(data.get("alias") or "bubba"),
+            model_name=str(data.get("model_name") or "Bubba 1.7B"),
             context=int(data.get("context") or 8192),
             min_context=int(data.get("min_context") or 4096),
             max_context=int(data.get("max_context") or 262144),

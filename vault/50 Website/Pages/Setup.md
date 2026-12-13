@@ -15,6 +15,8 @@ Setup is the first-run page. It shows what the PC needs, what it found, and one 
 
 The model source is the `model_source` setting in `configs/paths.json`. It is public and not gated: no account and no token are needed to download it. The LFM Open License v1.0 applies. It is free for annual revenue under $10 million and is not open source. The page does not download the files.
 
+The token goal in `configs/training-target.json` names the 22T amount as the Bubba1.7b target; the number is unchanged.
+
 ## The page
 
 - **What this needs:** Windows 10 or 11, Python 3.12 or newer running in a local virtual environment, one NVIDIA card, 20 GB free on the project drive and 20 GB on the model drive, the Bubba1.7b base folder, the memory store and the local port. There is no card-size rule; the fit test reads the card.
@@ -70,7 +72,7 @@ The live files and sizes on 2026-12-12:
 | Q4_K_M | `F:/bubba-cache/gguf-speed/LFM3-1.7B-Q4_K_M.gguf` | 1,099,627,808 | 1.2 GB |
 | Q3_K_M | planned | none | not measured |
 
-The table is generated from the files. The module holds the labels and the measured KV point, never a file-size table. Q3_K_M is listed as `not built yet`; its size is not invented.
+The table is generated from the files. The module holds the labels and the measured KV point, never a file-size table. The table below names the actual local files on disk; the Hub copies are `Bubba1.7b-*.gguf`. Q3_K_M is listed as `not built yet`; its size is not invented.
 
 The chooser's saved choice is `settings.json` under `setup` and the setup flag. A default setup value is not a choice: only an explicit save sets `chosen` and lets the pick override the training default. Settings is the live authority; `setup.json` is the completion snapshot, so a later chooser change can make the snapshot older than settings. The choice is the default context for the next Serve start. At 32,768 or less it is also the default context for the next training run. Serve uses the chosen GGUF file. On 2026-12-12 the page saved Q5_K_M at 32,768; `/api/v2/train/defaults` then returned `context: 32768, context_source: setup`. If the current choice does not fit, the button says **Save anyway** and the page says the saved value will not make it fit.
 

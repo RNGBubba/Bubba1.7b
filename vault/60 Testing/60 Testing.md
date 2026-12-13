@@ -2,7 +2,7 @@
 title: 60 Testing
 tags: [index, testing]
 status: done
-updated: 2026-12-12
+updated: 2026-12-13
 path: tests
 ---
 
@@ -11,6 +11,7 @@ Testing is how a claim becomes a fact: the kept suite runs, the gate is checked 
 - [[Test Suite]]: what runs, where it lives and what the markers mean.
 - [[Gates]]: the five gate items and their real state.
 - [[Test Run 2026-12-12]]: the first run, the 37 failures, the fixes and the final counts.
+- The serving fixture uses `bubba` and `Bubba 1.7B`; the night-plan mix assertion expects `Bubba estimate`.
 
 ## The rule
 

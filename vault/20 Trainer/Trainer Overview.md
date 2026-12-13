@@ -33,7 +33,7 @@ The trainer is a folder of small modules: one loads, one wraps, one trains, one 
 
 ## The base name
 
-The base is Bubba1.7b, an unmodified copy of LFM3-1.7B by Liquid AI. `model_profile.py` uses `lfm3` as the architecture key from the base config and refuses a different base with a message that names the Bubba1.7b export. `recordbase.py` records a vendor refresh with the reason `Bubba1.7b vendor refresh`.
+The base is Bubba1.7b, an unmodified copy of LFM3-1.7B by Liquid AI. `model_profile.py` uses `lfm3` as the architecture key from the base config and refuses a different base with a message that names the Bubba1.7b export. `recordbase.py` records a vendor refresh with the reason `Bubba1.7b vendor refresh`. The preflight mix line says `Bubba estimate`; the shard file is still `configs/mix-lfm3.json` because it is tokenizer data.
 
 ## How a run starts
 

@@ -26,7 +26,7 @@ from typing import Any
 from baseguard import weight_files
 from nightplan import DEFAULT_SAVE_STEPS, checkpoint_plan, format_line, plan_for, plan_for_steps
 
-# Measured on this card with LFM3-1.7B 4-bit and rank 16 (the README table):
+# Measured on this card with Bubba1.7b (LFM3-1.7B) 4-bit and rank 16 (the README table):
 # 2048 tokens needed 3,983 MiB, 8192 needed 8,475 MiB. The line between those
 # two measurements is the estimate; rank adds only the adapter weights.
 VRAM_POINTS = ((2048, 3983.0), (8192, 8475.0))
@@ -134,7 +134,7 @@ def _row_count(config: dict[str, Any], folder: Path) -> int:
 
 
 def _mix_count(folder: Path) -> dict[str, Any] | None:
-    """The measured LFM3 count for the locked mix, when this folder is it."""
+    """The measured Bubba count for the locked mix, when this folder is it."""
 
     try:
         manifest = json.loads((Path(folder) / "mix_manifest.json").read_text(encoding="utf-8"))
@@ -159,7 +159,7 @@ def _token_count(
     truth = _mix_count(folder)
     if truth is not None:
         return int(truth["estimate_tokens"]), (
-            f"LFM3 estimate from {truth['sampled_shards']} shards (configs/mix-lfm3.json); "
+            f"Bubba estimate from {truth['sampled_shards']} shards (configs/mix-lfm3.json); "
             f"the manifest's {int(truth['documented_tokens']):,} is the old tokenizer's"
         )
     from data import dataset_manifest, encode_row, iter_rows, split_bounds, token_cache_dir

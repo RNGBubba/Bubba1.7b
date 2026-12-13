@@ -278,13 +278,13 @@ def test_row_count_reads_a_shards_subfolder(tmp_path):
     assert preflight._row_count({}, tmp_path) == 3
 
 
-def test_mix_count_is_the_lfm3_estimate(tmp_path):
+def test_mix_count_is_the_bubba_estimate(tmp_path):
     (tmp_path / "mix_manifest.json").write_text(
         json.dumps({"rows": 1_518_422}), encoding="utf-8"
     )
     tokens, how = preflight._token_count({}, tmp_path, None, 1_518_422)
     assert tokens == 1_097_990_371
-    assert "LFM3 estimate" in how
+    assert "Bubba estimate" in how
 
 
 def _fetch_module():
@@ -297,6 +297,8 @@ def _fetch_module():
 
 
 def test_pin_verifies_the_converter_and_refuses_a_change(tmp_path):
+    if not (PROJECT / "scripts" / "fetch_llama_cpp.py").is_file():
+        pytest.skip("the converter fetch script is not in this clean tree")
     source = PROJECT / "tools" / "llama.cpp"
     pin = json.loads((source / "PIN.json").read_text(encoding="utf-8"))
     if not (source / pin["converter"]).is_file():

@@ -2,7 +2,7 @@
 title: Train
 tags: [website, page, train]
 status: partial
-updated: 2026-12-12
+updated: 2026-12-13
 path: TrainWebsite/web/site/site.js
 route: /train
 api: /api/v2
@@ -36,7 +36,7 @@ Train is the data and run workbench. It is live at `/train`.
 ## Tested and seen
 
 - `/train` returns 200 and renders the form in the browser.
-- With no model and no dataset the selects and Start are disabled, and the page names the missing part. After LFM3 and the datasets were added, both lists are no longer empty.
+- With no model and no dataset the selects and Start are disabled, and the page names the missing part. After the base and the datasets were added, both lists are no longer empty.
 - Typing 8,193 shows the warning; the value is not blocked up to 32,768.
 - The second-run guard is `tests/test_train_guard.py`: **8 passed** on 2026-12-12; fail-first was **5 failed, 2 passed** at `bbd4731`, and the later cross-root test covers a second run root. The browser refused a real fake live run and passed the next run after it died. The full site-rebuild file is **90 passed, 1 skipped** on 2026-12-12 after the merged-chain fixes; the skip is D17 (no dashboard worker). The new break tests cover the stand-in kill with a kept checkpoint and step reason, the trainer failure reason reaching the job, the broken-dataset file and JSON line, the `BUBBA_RUNS` proof root, the run-drive free-space label, the trainer's `stop_if_base_missing` status, and the missing shard path. The break pass note is [[Break Pass 2026-12-12]]. D05 (context trim), D12 (temporary export-file cleanup), D18 (the export route records a job from a finished run; its test mocks the process start) and D29 (missing quantizer falls back to BF16 with a warning) now have passing tests. It covers the form shape, the 256k request boundary, import/copy, guarded delete, resume, recover, preflight plan/refusal and the error shape. The export tests cover every live state plus stopped, interrupted and failed, a checkpoint-only step, a failed-export retry, merged and GGUF paths and the page binding; D18 still covers a finished run that exports.
 - `test_train_preflight_returns_the_trainers_plan_line` mocks the subprocess and asserts the `preflight_report.py` command, the temp config and the returned line. The real script was run by hand for the measured line. The browser showed `About 0.04 h: 40 steps, 0.2M tokens (19.39 passes over the mix); a checkpoint every 50 steps (1 made, 1 kept, 0.20 GB on disk); 1555.1 GB free; mix count used: 8,448 tokens.` Screenshot: `proofs/train-preflight-start-check-20261212c.png`. A refusal is returned unchanged and tested too.
@@ -53,4 +53,4 @@ Back to [[50 Website]].
 - D08's eval consumer and D17's dashboard are other workstreams; they are not built here.
 - A resume is a new run with a new id; the old run's job record is never reopened. The page does not offer resume while the run is live; stop it first.
 - The doctor job and the trainer-workstream seam are not built here.
-- The model list has LFM3 from `F:/bubba-models/lfm3`; `/api/v2/health` reported 5 datasets on 2026-12-12, so the form has data to choose. The no-model/no-dataset state is not the current state.
+- The model list has the base (Bubba1.7b) from `F:/bubba-models/lfm3` (the folder keeps its `lfm3` name); `/api/v2/health` reported 5 datasets on 2026-12-12, so the form has data to choose. The no-model/no-dataset state is not the current state.

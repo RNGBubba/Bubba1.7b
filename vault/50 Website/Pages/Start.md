@@ -2,7 +2,7 @@
 title: Start
 tags: [website, page, start]
 status: live
-updated: 2026-12-12
+updated: 2026-12-13
 path: TrainWebsite/web/site/site.js
 route: /
 api: /api/v2
@@ -16,7 +16,7 @@ Start is the first page. It shows the machine, the local state, and the next use
 
 - The API health banner and the GPU card: name, used memory and total memory.
 - RAM total, RAM available and the trainer's 60% cap.
-- Models and datasets registered in this home. The count is honest; LFM3 is listed from `F:/bubba-models/lfm3`, the junction to the cache.
+- Models and datasets registered in this home. The count is honest; Bubba1.7b is listed from `F:/bubba-models/lfm3` (the folder keeps its `lfm3` name), the junction to the cache.
 - The active job, its step and loss, its heartbeat, and a Stop button. Stop goes to the route for the job's kind, not always to Train.
 - The newest snapshot and the 400 GB backup budget.
 - Recent valid runs. A paragraph says how many legacy run folders are hidden, not deleted.
@@ -38,4 +38,4 @@ Back to [[50 Website]].
 
 - The doctor job is not built: `POST /doctor` returns `503 doctor_not_built`. The card says so.
 - The newest snapshot can be an old-home snapshot because the configured snapshot root is `F:\Snapshots`; it is real, not invented.
-- LFM3 is present at `F:/bubba-models/lfm3` and Serve loads it; the first-run chat can answer, but it has no trained adapter.
+- Bubba1.7b is present at `F:/bubba-models/lfm3` (the folder keeps its `lfm3` name) and Serve loads it; the first-run chat can answer, but it has no trained adapter.

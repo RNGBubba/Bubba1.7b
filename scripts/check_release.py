@@ -10,6 +10,8 @@ The public-file and secret checks reuse the standing guards in ``tests/``.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -124,6 +126,37 @@ MEMORY_CONTEXT = re.compile(
 )
 CARD_WORD = re.compile(r"\b(?:RTX|GPU|NVIDIA|card)\b", re.IGNORECASE)
 DATE = re.compile(r"\b20\d\d-\d\d-\d\d\b")
+
+# The five files that carry the licence credit. Their bytes and this sentence
+# are protected by the rename pass; the release check fails on either change.
+PROTECTED_CREDITS = {
+    "NOTICE.md": "554bebe591938ef5d31e2143d901b9262c9f15d10b36496dbee8ecbd593867ae",
+    "MODEL_CARD.md": "8f9692651fa0cd1156203ec7ca7152a6454f6d38ab671da507e617dd0a64cc8f",
+    "release/DERIVATIVE_STATEMENT.md": "bb8817b6f702ee8788021ca628c7a5b1ffbade6e1ac6c23722b99c066749446e",
+    "release/HF_MODEL_CARD.md": "cd13f87b403feafdbbbec614d39e0536147c5022a635fb878e588be7f512a7be",
+    "vault/80 Release/Licence.md": "8f058891e8fb64381ea3873dc4ffb10ccb0087a7c6a200f67e29581752833e89",
+}
+LICENCE_CREDIT = (
+    "Bubba 1.7B is a derivative of LFM3-1.7B by Liquid AI, Inc., "
+    "used under the LFM Open License v1.0"
+)
+OLD_PRODUCT_STRINGS = (
+    "LFM3 1.7B",
+    "LFM3-1.7B folder",
+    "folder that holds LFM3",
+    "LFM3 estimate",
+)
+# Historical logs and the generated inventory are not product copy. The five
+# protected files are handled by the credit check; current page notes are
+# scanned separately below.
+RENAME_SKIP = (
+    "vault/",
+    "data/",
+    "inventory",
+    "INVENTORY",
+    "TrainWebsite/CONTRACT.md",
+    "scripts/check_release.py",
+)
 
 
 def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -285,6 +318,100 @@ def check_notice() -> tuple[list[str], str]:
             fails.append(f"licence copy does not name the LFM Open License v1.0: {rel(copy)}")
 
     summary = "NOTICE.md; README and card agree" if not fails else "notice drift"
+    return fails, summary
+
+
+def check_protected_credit() -> tuple[list[str], str]:
+    """The five licence-credit files are byte-exact and name the credit."""
+
+    fails = []
+    for name, expected in PROTECTED_CREDITS.items():
+        path = ROOT / name
+        if not path.is_file():
+            fails.append(f"protected credit file missing: {name}")
+            continue
+        data = path.read_bytes()
+        found = hashlib.sha256(data).hexdigest()
+        if found != expected:
+            fails.append(
+                f"protected credit changed: {name} (expected {expected[:12]}..., "
+                f"found {found[:12]}...)"
+            )
+        if LICENCE_CREDIT not in data.decode("utf-8", errors="replace"):
+            fails.append(f"protected credit sentence missing: {name}")
+    summary = f"{len(PROTECTED_CREDITS)} files; SHA-256 and credit exact"
+    return fails, summary
+
+
+def check_rename() -> tuple[list[str], str]:
+    """Our product surfaces say Bubba; upstream and legal LFM3 stay."""
+
+    fails: list[str] = []
+    files = [
+        path
+        for path in tree_guard.public_files()
+        if not path.startswith(RENAME_SKIP)
+        and path not in PROTECTED_CREDITS
+    ]
+    for relative in files:
+        text = read_text(ROOT / relative)
+        for old in OLD_PRODUCT_STRINGS:
+            start = 0
+            while True:
+                index = text.find(old, start)
+                if index < 0:
+                    break
+                line = text.count("\n", 0, index) + 1
+                fails.append(f"line {line}: old product name {old!r} in {relative}")
+                start = index + len(old)
+
+    serving = ROOT / "configs" / "serving-llamacpp.json"
+    try:
+        payload = json.loads(read_text(serving))
+    except (OSError, ValueError):
+        fails.append("serving config is missing or not JSON")
+    else:
+        if payload.get("alias") != "bubba":
+            fails.append(f"serving alias is {payload.get('alias')!r}, not 'bubba'")
+        if payload.get("model_name") != "Bubba 1.7B":
+            fails.append(f"serving model_name is {payload.get('model_name')!r}, not 'Bubba 1.7B'")
+
+    source = ROOT / "bubba" / "serving" / "llamacpp.py"
+    try:
+        source_text = read_text(source)
+    except OSError:
+        fails.append("serving defaults source is missing")
+    else:
+        for old in (
+            'alias: str = "lfm3"',
+            'or "lfm3"',
+            'model_name: str = "LFM3 1.7B"',
+            'or "LFM3 1.7B"',
+        ):
+            if old in source_text:
+                fails.append(f"serving default still uses {old!r}")
+        if 'alias: str = "bubba"' not in source_text:
+            fails.append("serving default alias is not 'bubba'")
+        if 'model_name: str = "Bubba 1.7B"' not in source_text:
+            fails.append("serving default model_name is not 'Bubba 1.7B'")
+
+    page_dir = ROOT / "vault" / "50 Website" / "Pages"
+    page_files = sorted(page_dir.glob("*.md")) if page_dir.is_dir() else []
+    for note in page_files:
+        relative = rel(note)
+        for number, line in enumerate(read_text(note).splitlines(), 1):
+            if "LFM3" not in line:
+                continue
+            # Keep the upstream model id and the actual local folder/file
+            # names; a bare product name is the old display name.
+            if "LFM3-1.7B" in line or "lfm3" in line:
+                continue
+            fails.append(f"line {number}: old product name 'LFM3' in {relative}")
+
+    summary = (
+        f"{len(files)} product files and {len(page_files)} page notes; "
+        "old display name absent; serving uses Bubba"
+    )
     return fails, summary
 
 
@@ -893,6 +1020,10 @@ def main() -> int:
     checks.append(("licence", licence_fails, licence_summary))
     notice_fails, notice_summary = check_notice()
     checks.append(("notice", notice_fails, notice_summary))
+    protected_fails, protected_summary = check_protected_credit()
+    checks.append(("protected", protected_fails, protected_summary))
+    rename_fails, rename_summary = check_rename()
+    checks.append(("rename", rename_fails, rename_summary))
     privacy_fails, privacy_summary = check_privacy(args.history_base, args.full_history)
     checks.append(("privacy", privacy_fails, privacy_summary))
     id_fails, id_summary = check_published_ids()

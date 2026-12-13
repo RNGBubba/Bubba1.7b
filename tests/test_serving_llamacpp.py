@@ -54,8 +54,8 @@ def _fake_config(tmp_path: Path) -> LlamaCppConfig:
             "exe": str(exe),
             "gguf": str(gguf),
             "chat_template_file": str(template),
-            "alias": "lfm3",
-            "model_name": "LFM3 1.7B",
+            "alias": "bubba",
+            "model_name": "Bubba 1.7B",
             "context": 8192,
             "min_context": 4096,
             "max_context": 262144,
@@ -92,7 +92,7 @@ def test_the_command_carries_the_proven_flags(tmp_path: Path) -> None:
     assert '"enable_thinking":false' in text
     assert command[command.index("-c") + 1] == "8192"
     assert command[command.index("--port") + 1] == "8123"
-    assert command[command.index("--alias") + 1] == "lfm3"
+    assert command[command.index("--alias") + 1] == "bubba"
 
 
 def test_context_inside_the_range_is_allowed_and_the_top_is_only_a_warning(
