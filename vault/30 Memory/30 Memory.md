@@ -2,7 +2,7 @@
 title: 30 Memory
 tags: [index, memory]
 status: in progress
-updated: 2026-12-12
+updated: 2026-12-13
 path: bubba/cognition/memory
 ---
 
@@ -28,6 +28,10 @@ Read in this order:
 - [[S10 Paraphrase Retrieval 2026-12-12]]: the frozen 40-question real set, the paraphrase arms, the fixed latency gate and why no arm was adopted.
 - [[S11 100-Question Paraphrase and Index 2026-12-12]]: the 100-question set, the exact cached candidate stage, the index-recall proof and why TinyBERT was still rejected.
 - [[S13 Write Path and Search Levers 2026-12-12]]: the write-path baseline, the one-transaction batch path that was adopted, and every search lever that changed an answer.
+- [[S14 Embedder Arms 2026-12-13]]: every completed heavier embedder arm lost a same-words answer; BGE-small stays and one prefixed arm is unfinished.
+- [[S15 Write-Time Expansion 2026-12-13]]: write-time expansion is a null result; every cell that changed the ranking lost at least one same-words answer.
+- [[Agentic Memory Trial 2026-12-13]]: the two-session trial, the CPU stub proof and the blocked real card run.
+- [[Project Derivation Rule 2026-12-13]]: a turn's project is its tool root, with the refusals, the override and the still-open card run.
 - [[S12 Reasoning-Loop Memory 2026-12-12]]: the measured 20-question run: packed **3/20**, tool-off **1/20**, tool-on **0/20 at 256**; the loop fix records the calls; tool-on **2/20 at 768**; the packed **3/1,500** block **5/20**; the memory-off route is labelled unsourced; the card is free.
 
 ## The state today

@@ -9,19 +9,20 @@ path: scripts/publish.py
 
 # Publish routine
 
-`python scripts/publish.py` is the one command for a public release. It backs up the local worktree, checks the tree it will publish, makes one content commit from the committed local tree, and pushes only `https://github.com/RNGBubba/Bubba1.7b.git`.
+Run the copy in the checked-out source worktree: `python scripts/publish.py` from that tree. The driver refuses when the running file is not that tree's `scripts/publish.py`, or when the worktree HEAD is not the branch being published. Its report prints the driver path and the protected-file count before it backs up anything. It makes one content commit from the committed local tree and pushes only `https://github.com/RNGBubba/Bubba1.7b.git`.
 
 ## What it does
 
-1. It writes a full all-refs bundle, a source and untracked archive, a tracked dirty patch, the status and copies of both stores under `E:/BubbaAIv2-backups/publish-<time>`.
-2. It clones the local committed line into a clean work directory and fetches the published head. The main worktree is never used for the merge.
-3. It compares the current local version of each protected file with the incoming published version. The five protected files are `NOTICE.md`, `MODEL_CARD.md`, `release/DERIVATIVE_STATEMENT.md`, `release/HF_MODEL_CARD.md` and `vault/80 Release/Licence.md`. If a file is not byte-identical, it stops, names the file, shows both blob ids and prints the first lines of the diff. Protected files never enter a rebase.
-4. It makes one content commit on the published head from the committed local tree. There is no rebase and no local history replay. The commit message names the source local id; the content tree uses the current local version of every file.
-5. It makes one marker commit on top. The marker commit writes `release/PUBLISHED_ID` and `release/PUBLISHED_LOCAL` to the content id. A commit cannot contain its own id, so this small follow-up is necessary. Both files describe what was actually pushed.
-6. It runs the name guard and the release check on the marker commit. The check covers the current tree and the new commits from the incoming head. It stops on a failure.
-7. Before any content commit, it reads the incoming id files. It accepts both absent, a valid pair whose id is the direct parent of the incoming head, or the documented one-time legacy pair at `a827429`. Any other pair stops the run.
-8. It pushes the content commit and the marker commit once, with a lease against the incoming head. It then reads both id files from the remote and requires both to equal the content id and the content id to be the direct parent of the remote head. A disagreement stops the run before the fresh proof.
-9. It clones fresh. It requires the same remote head, both id files, a passing release check, a zero name scan, README and LICENSE at 200, and the Actions conclusion. A scratch run skips the GitHub page and Actions proofs.
+1. It checks the driver path and the worktree HEAD against the branch it will publish, then prints both. A mismatch stops with no backup and no publish.
+2. It writes a full all-refs bundle, a source and untracked archive, a tracked dirty patch, the status and copies of both stores under `E:/BubbaAIv2-backups/publish-<time>`.
+3. It clones the local committed line into a clean work directory and fetches the published head. The main worktree is never used for the merge.
+4. It compares the current local version of each protected file with the incoming published version. The five protected files are `NOTICE.md`, `MODEL_CARD.md`, `release/DERIVATIVE_STATEMENT.md`, `release/HF_MODEL_CARD.md` and `vault/80 Release/Licence.md`. If a file is not byte-identical, it stops, names the file, shows both blob ids and prints the first lines of the diff. Protected files never enter a rebase.
+5. It makes one content commit on the published head from the committed local tree. There is no rebase and no local history replay. The commit message names the source local id; the content tree uses the current local version of every file.
+6. It makes one marker commit on top. The marker commit writes `release/PUBLISHED_ID` and `release/PUBLISHED_LOCAL` to the content id. A commit cannot contain its own id, so this small follow-up is necessary. Both files describe what was actually pushed.
+7. It runs the name guard and the release check on the marker commit. The check covers the current tree and the new commits from the incoming head. It stops on a failure.
+8. Before any content commit, it reads the incoming id files. It accepts both absent, a valid pair whose id is the direct parent of the incoming head, or the documented one-time legacy pair at `a827429`. Any other pair stops the run.
+9. It pushes the content commit and the marker commit once, with a lease against the incoming head. It then reads both id files from the remote and requires both to equal the content id and the content id to be the direct parent of the remote head. A disagreement stops the run before the fresh proof.
+10. It clones fresh. It requires the same remote head, both id files, a passing release check, a zero name scan, README and LICENSE at 200, and the Actions conclusion. A scratch run skips the GitHub page and Actions proofs.
 
 ## Markers
 

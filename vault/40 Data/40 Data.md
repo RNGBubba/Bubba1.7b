@@ -2,7 +2,7 @@
 title: 40 Data
 tags: [index, data]
 status: planned
-updated: 2026-12-12
+updated: 2026-12-13
 path: configs/mix-v2.json
 ---
 
@@ -11,6 +11,8 @@ The data folder explains the training mix: what goes in, how many tokens each ar
 - [[The Mix]]: the target total, the measured built total and the seven areas.
 - [[Data Areas and Licences]]: what each area teaches, and the licence rule for every source.
 - [[Build Scripts]]: the scripts, in the order they run, and what each one writes.
+- [[Dataset Checks 2026-12-13]]: the Hub and folder paths, their space and format gates, and the measured live runs.
+- [[Memory Tool Training Set]]: the 24,000-row memory-as-a-tool set, its mix, invented facts and validator.
 
 ## The state today
 

@@ -1,14 +1,14 @@
 ---
 title: 2026-12-12 Reasoning-Loop Memory Harness
 tags: [log, memory, serving, evaluation]
-status: done; real run measured; loop fixed; tool path not viable; packed 3/1,500 measured
-updated: 2026-12-12
+status: done; real run measured; loop fixed; tool path not viable; packed 100-check hint-40 5→11 correct; answer budget adopted 2026-12-13 at max_new_tokens 16,384
+updated: 2026-12-13
 path: scripts/measure_reasoning_memory.py
 ---
 
 # 2026-12-12 Reasoning-Loop Memory Harness
 
-The brief: compare memory packed into the prompt with memory as a tool inside the reasoning loop, on the same model, store and questions. One model on the card at a time, the shipped Q4_K_M file and the shipped serve command. The tool arm runs twice, `enable_thinking` off and on. Every answer must name the record it used; a right hint with no source fails. The next pass fixed the loop error path, retested the thinking-on arm at 256, 512 and 768, and measured two smaller packed blocks against the unchanged 5/3,000 control.
+The brief: compare memory packed into the prompt with memory as a tool inside the reasoning loop, on the same model, store and questions. One model on the card at a time, the shipped Q4_K_M file and the shipped serve command. The tool arm runs twice, `enable_thinking` off and on. Every answer must name the record it used; a right hint with no source fails. The next pass fixed the loop error path, retested the thinking-on arm at 256, 512 and 768, and measured two smaller packed blocks against the unchanged 5/3,000 control. A final pass measured the packed block grid at 256 and 512 tokens, then the best block at 768.
 
 ## What is ready
 
@@ -74,7 +74,69 @@ The shipped block hit `length` on 14/20 answers. The same 20 questions, Q4 file 
 
 - **Yes, the shipped block is too long for the answer budget.** 5/3,000: 14/20 `length`. 3/1,500: **9/20 `length`**, **5/20 correct**, 7 source, 10 content, at **half** the prompt tokens and a shorter wall.
 - **2/1,000 is too small:** 3 source, 4 content, 8 refusals, **0/20** correct. The two records often miss the gold, and the model refuses instead of inventing.
-- **The numbers point to 3 records / 1,500 characters.** The default is unchanged; the 5/3,000 block remains shipped until the next pass adopts the measured block.
+- **At a 256-token cap, the numbers point to 3 records / 1,500 characters.** The default is unchanged; the grid pass adopted nothing, so 5/3,000 at the shipped cap remains.
+
+### The packed answer-budget grid
+
+The 256-token block hit `length` 14 times, so the cap, not the memory, was the limit. The packed path only: 5/3,000, 4/2,000 and 3/1,500 at 256 and 512, then the best block at 768; same 20 questions, Q4 file and hard gate. The 5/3,000 at 256 cell reproduced the control exactly (**3/20**, 6 sourced, 12 content, 14 `length`, 0 refusals).
+
+| Block | Cap | **Correct** | Source | Content | Refusals | `length` | Prompt | Completion | Wall | Peak |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 5 / 3,000 | 256 | **3/20** | 6 | 12 | 0 | 14 | 15,965 | 4,763 | 2.589 s | 2,073 MiB |
+| 4 / 2,000 | 256 | **4/20** | 6 | 12 | 2 | 11 | 10,198 | 4,335 | 2.868 s | 2,302 MiB |
+| 3 / 1,500 | 256 | **5/20** | 7 | 10 | 1 | 9 | 7,559 | 3,952 | 1.902 s | 1,959 MiB |
+| 5 / 3,000 | 512 | **7/20** | 10 | 14 | 1 | 6 | 15,965 | 7,361 | 4.173 s | 2,330 MiB |
+| 4 / 2,000 | 512 | **6/20** | 8 | 12 | 3 | 3 | 10,198 | 5,911 | 3.531 s | 2,243 MiB |
+| 3 / 1,500 | 512 | **5/20** | 7 | 10 | 3 | 2 | 7,559 | 5,063 | 2.633 s | 2,382 MiB |
+| 5 / 3,000 | 768 | **7/20** | 10 | 14 | 2 | 6 | 15,965 | 8,897 | 4.027 s | 2,293 MiB |
+
+- **The cap is the lever.** At 256 the smaller block gains answers but loses content and adds a refusal; at 512 the shipped block reaches **7/20**, 10 sourced and 14 content with 6 `length` instead of 14.
+- **The best cell is 5/3,000 at 512.** It beats 3/20 on correct, sourced and content with the same prompt; the wall rises from 2.589 s to 4.173 s. 768 ties on correct, sourced and content with 2 refusals, so 512 dominates it.
+- **No cell is adopted.** 5/3,000 at 512 raises refusals from 0 to 1, and the rule says a cell that does that is not a clean win. The default stays 5/3,000 at the shipped cap. The ceiling at 1.7B is **7/20**; the 512 cap is the cell to take if one honest refusal is acceptable.
+
+The grid is `data/eval/memory/packed_grid_2026-12-13.json`; the raw report is `E:/BubbaAIv2-tmp/packed_grid_raw.json`.
+
+### The 100-question check
+
+The 256 and 512 rows below are probes. The shipped default is now `max_new_tokens` 16,384, adopted 2026-12-13.
+
+Twenty questions could be luck, so the same two cells ran on the frozen 100: block 5/3,000 at 256 and 512, packed path only, thinking off, control first. The frozen 100 carries an answer hint for **40** questions; the hard gate is scored there, and the full 100 carry source, refusals, `length`, tokens, wall and peak.
+
+| Set | Cap | **Correct** | Source | Content | Refusals | `length` | Prompt | Completion | Wall mean | Wall median | Peak |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| all 100 | 256 | — | 32 | — | 3 | 71 | 77,673 | 23,283 | 1.897 s | 1.801 s | 2,080 MiB |
+| all 100 | 512 | — | 38 | — | 5 | 37 | 77,673 | 36,784 | 2.472 s | 2.628 s | 2,008 MiB |
+| hinted 40 | 256 | **5/40** | 10 | 20 | 1 | 26 | 29,571 | 9,097 | 2.125 s | 2.234 s | 2,080 MiB |
+| hinted 40 | 512 | **11/40** | 15 | 23 | 2 | 13 | 29,571 | 14,081 | 2.379 s | 2.465 s | 2,008 MiB |
+| S12 20 | 256 | **3/20** | 6 | 12 | 0 | 14 | 15,965 | 4,763 | 2.159 s | 2.234 s | 2,080 MiB |
+| S12 20 | 512 | **7/20** | 10 | 14 | 1 | 6 | 15,965 | 7,361 | 2.511 s | 2.444 s | 1,950 MiB |
+
+- **The gain holds on the hinted 40; on the 100 it shows in source.** The 256 rows are the old cap. Hinted 40: correct **5 → 11**, sourced **10 → 15**, content **20 → 23**, refusals **1 → 2**, `length` **26 → 13**. All 100: sourced **32 → 38**, refusals **3 → 5**, `length` **71 → 37**. On the 20 hinted questions outside the S12 set the gain shrinks to **2 → 4**, against **3 → 7** on the S12 20. No correct answer is lost.
+- **Six answers are gained:** `real-same-09`, `real-same-10`, `real-same-17`, `real-diff-24`, `real-diff-33`, `real-diff-40`. All six had the gold in the block at 256; four were cut before naming it, two named it but missed the hint content. The cap completed the answer; it did not add knowledge.
+- **Two new refusals:** `real-same-06` is honest (the best block record covers 0.29 of the hint; the deleted-copy / BGE / bytes fact is not in the block); `real-diff-62` is a failure (the gold record in the block names `dataset_path` and `seq_len`, and the answer refuses). Source gained on 8, lost on 2 (`real-diff-50`, `real-diff-53`).
+- **No adoption.** The gain is not a 20-question fluke, but it shrinks on fresh questions and the cost includes one failure to use evidence; the default stays 5/3,000 at the shipped cap. The 512 choice is his.
+- The wall is a sample: the S12 20 took 2.511 s here against 4.173 s in the grid, with the same 7,361 completion tokens. The result is `data/eval/memory/packed_100_2026-12-13.json`; the raw is `E:/BubbaAIv2-tmp/packed_100_raw.json`.
+
+### The bigger caps (2026-12-13)
+
+The answer budget became `max_new_tokens` **16,384** in `configs/serving-llamacpp.json`, with the context (default **32,768**, up to **262,144**) as the ceiling. The block and path stay 5/3,000, thinking off. The 512 rows are the old probe.
+
+The frozen 100 at 4,096 and 16,384, one cap per run (window 32,768):
+
+| Set | Cap | Correct | Source | Content | Refusals | `length` | Completion | Wall mean | Wall median | Peak |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| hinted 40 | 512 | 11/40 | 15 | 23 | 2 | 13 | 14,081 | 2.379 | 2.465 | 2,008 |
+| hinted 40 | 4,096 | **12/40** | 17 | 24 | 6 | 1 | 29,158 | 4.581 | 2.418 | 2,150 |
+| hinted 40 | 16,384 | **12/40** | 17 | 24 | 6 | 0 | 29,265 | 4.792 | 2.480 | 3,801 |
+| all 100 | 4,096 | — | 42 | — | 15 | 6 | 81,064 | 5.187 | 2.679 | 2,150 |
+| all 100 | 16,384 | — | 42 | — | 16 | 1 | 108,832 | 7.225 | 2.649 | 3,801 |
+
+- **16,384 buys nothing over 4,096 on the gate:** both 12/40, 17 sourced, 24 content, 6 refusals. The only gain over 512 is `real-same-20` (+1 correct). No correct answer is lost; `length` falls 13 → 1 → 0.
+- **The new hinted refusals:** `real-same-07` is a failure (gold in block), `real-diff-23`/`28`/`35` are honest (no gold). The 16k run adds the unhinted `real-same-22`, which spends all 16,384 tokens and hits `length`; it is the 3,801 MiB peak.
+- **`real-diff-62` still refuses:** 553 tokens, same answer at 4,096 and 16,384, with the gold record in the block. The cap is not the cause. This is the one to chase.
+- **Thinking on:** four questions at 16,384 use **89.6%** of the completion tokens on reasoning (10,385 of 11,585); the answer gets 10.4%. The shipped path keeps thinking off.
+
+The results are `data/eval/memory/packed_cap_4096_2026-12-13.json` and `packed_cap_16384_2026-12-13.json`; the run is `scripts/measure_cap_100.py`; the thinking probe is `data/eval/memory/thinking_share_2026-12-13.json`.
 
 ### Thinking on with memory off
 
@@ -92,7 +154,7 @@ The proposed rule — **thinking on uses the tool path, thinking off uses the pa
 
 ## The card
 
-The first run's last card block: `released: true`, `health_after_http: 0`, `gpu_after_mb: 476`, `llama_server_running: false`; peak **1,765 MiB**. The next pass's peaks: 256 **1,748**, 512 **1,806**, 768 **1,839**, 3/1,500 **1,762**, 2/1,000 **2,041**; overall **2,041 MiB**. The last app (the 2/1,000 block) released at **488 MiB**, health **0**, no server, `card_busy: false`, `released: true`; the 768 cap and the 3/1,500 block each released at 473 MiB. The final independent check: `/health` **0** (connection refused), GPU **488 MiB**, `LlamaServer.current()` **null**, no `llama-server` process, `card_busy: false`. The card is free for Chat 4 on the CPU. The source store hash is `b887be6d…` before and after; the working copy hash is unchanged; the copy is removed.
+The first run's last card block: `released: true`, `health_after_http: 0`, `gpu_after_mb: 476`, `llama_server_running: false`; peak **1,765 MiB**. The next pass's peaks: 256 **1,748**, 512 **1,806**, 768 **1,839**, 3/1,500 **1,762**, 2/1,000 **2,041**; overall **2,041 MiB**. The last app (the 2/1,000 block) released at **488 MiB**, health **0**, no server, `card_busy: false`, `released: true`; the 768 cap and the 3/1,500 block each released at 473 MiB. The final independent check: `/health` **0** (connection refused), GPU **488 MiB**, `LlamaServer.current()` **null**, no `llama-server` process, `card_busy: false`. The grid ran on the same free card: its peak was **2,382 MiB** (the 3/1,500 at 512 cell); the last app released with health **0**, `gpu_after_mb` **638**, no server and `card_busy: false`; the final check was health **0**, GPU **638 MiB** and no `llama-server` process. The 100 check used the same free card: peak **2,080 MiB**; the last app released at **585 MiB**, health **0**, no server and `card_busy: false`; the final check was health **0**, GPU **585 MiB** and no `llama-server` process. The card is free for Chat 4 on the CPU. The source store hash is `b887be6d…` before and after; the working copy hash is unchanged; the copy is removed.
 
 ## What is open
 

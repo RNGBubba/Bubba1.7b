@@ -2,7 +2,7 @@
 title: 50 Website
 tags: [index, website, site]
 status: open
-updated: 2026-12-12
+updated: 2026-12-13
 path: TrainWebsite
 ---
 
@@ -13,6 +13,7 @@ The website is the local console for training, serving, chatting, coding and eva
 ## The pages
 
 - [[Pages/Setup|Setup]]: `/setup` - the first-run check: Windows, Python, venv, CUDA torch, base, model files, two drives, store and port; one button for the safe missing steps.
+- [[90 Log/2026-12-13 One-Stop Setup|One-Stop Setup]]: `Setup.cmd` / `Setup.sh`, the shared 14 checks, the model table and the missing-item flow.
 - [[Pages/Start|Start]]: `/` - health, card, RAM, models, active job, snapshot, hidden legacy count.
 - [[Pages/Train|Train]]: `/train` - models, datasets, new run, runs, snapshots.
 - [[Pages/Serve|Serve]]: `/serve` - llama.cpp release path, context 4,096 to 262,144, the server's own health and exact command, the sourced VRAM line, start and stop.
@@ -34,6 +35,9 @@ The website is the local console for training, serving, chatting, coding and eva
 
 ## Notes
 
+- [[Card Fit and Quant Chooser 2026-12-13]]: the measured fit rule, the five file sizes and the rejected small-card choices.
+- [[90 Log/2026-12-13 Serve and Dataset Proof]]: the chosen-quant serve run and the two dataset paths.
+- [[Dataset Checks 2026-12-13]]: the Hub and folder paths, their space and format gates, and the live runs.
 - [[Pages and API]]: every page and the API groups.
 - [[Running the Site]]: start, port, console and state.
 - [[Site Rebuild Plan]]: the build order and what the pass did.

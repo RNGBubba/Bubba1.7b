@@ -5,9 +5,10 @@ The command never touches the main worktree.  It backs that worktree up, then
 works in a clean clone.
 
 The content commit is the committed local tree laid on top of the published
-head.  The five protected licence-credit files must be byte-identical to the
-published base before the content commit is made; they are never part of a
-rebase.  The marker commit on top writes both id files to the content id and
+head.  The driver must be the copy in the checked-out source worktree, and the
+source worktree's HEAD must be the branch being published.  The five protected
+licence-credit files must be byte-identical to the published base before the
+content commit is made; they are never part of a rebase.  The marker commit on top writes both id files to the content id and
 is pushed with it.  The command reads the files back from the remote before it
 continues.
 """
@@ -234,6 +235,26 @@ def diff_preview(repo: Path, incoming_ref: str, current_ref: str, path: str) -> 
         return "\n".join(lines[:24])
 
 
+def driver_check(source: Path, branch: str, source_head: str) -> str:
+    running = Path(__file__).resolve()
+    expected = (source / "scripts" / "publish.py").resolve()
+    if running != expected:
+        raise PublishError(
+            f"driver is {running}, but the source tree's driver is {expected}; "
+            "run the source tree's own scripts/publish.py"
+        )
+    head = git(source, "rev-parse", "HEAD").stdout.strip()
+    if head != source_head:
+        raise PublishError(
+            f"source worktree HEAD {head[:12]} is not {branch} {source_head[:12]}; "
+            f"check out {branch} and run its scripts/publish.py"
+        )
+    return (
+        f"driver: {running} (protected {len(PROTECTED)} files; "
+        f"source HEAD {head[:12]} is {branch})"
+    )
+
+
 def protected_check(clone: Path, source_head: str, publish_head: str) -> str:
     for path in PROTECTED:
         current = blob_at(clone, source_head, path)
@@ -444,6 +465,7 @@ def main() -> int:
 
         source_head = git(source, "rev-parse", args.branch).stdout.strip()
         lines.append(f"source: {args.branch} {source_head}")
+        lines.append(driver_check(source, args.branch, source_head))
         lines.append(f"backup: {backup(source, args.backup_root)}")
 
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")

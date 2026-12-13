@@ -2,15 +2,19 @@
 title: 90 Log
 tags: [index, log]
 status: done
-updated: 2026-12-12
+updated: 2026-12-13
 path: vault/90 Log
 ---
 
 One dated note per change pass, newest first, so a reader can see what changed, why, and what broke.
 
+- [[2026-12-13 One-Stop Setup]]: `Setup.cmd` / `Setup.sh` share one installer; the Windows checks, model table, missing-model and failed-install stops, re-do and start were exercised; Linux is a labelled simulation and not a Linux run; the setup tests are **11 passed**, the focused group **27 passed**.
+
+- [[2026-12-13 Serve and Dataset Proof]]: Q4_K_M at 8,192 served from the RTX 3060 at **80.147 tokens/s**; the public TinyStories 100-row slice needed **209.96 MB** against **1.54 TB** free and downloaded **31,729 bytes**; a 4-row C: folder imported in place; the dataset path tests are **6 passed**.
+
 - [[S13 Write Path and Search Levers 2026-12-12]]: the private name is gone from the public sets and the frozen hashes are re-pinned; the write baseline is **43.1/49.8 ms** search, **144 ms** add, **126 ms** edit and **12.7 ms** delete; one transaction cuts **50 adds 9.455→3.867 s** and **50 edits 3.324→0.710 s**; every approximate search lever changed the top-20 set and was rejected.
 
-- [[2026-12-12 Reasoning-Loop Memory Harness]]: the loop error path is fixed and the 256 rerun records **30 calls / 16 gold / 0 visible**; the thinking-on cap table is **0/20 at 256, 3 visible/0 correct at 512, 6 visible/2 correct at 768**; the packed block table is **5/3,000 3/20 (14 `length`)**, **3/1,500 5/20 (9 `length`)**, **2/1,000 0/20 (4 `length`)**; the **3/1,500** is the measured block and the default is unchanged; thinking-on with memory off now labels the answer **unsourced**; **focused 13 tests**; the card is free at **488 MiB**.
+- [[2026-12-12 Reasoning-Loop Memory Harness]]: the loop error path is fixed; the packed grid peaks at **7/20** with 5/3,000 at 512, but no cell is adopted because the refusal count rises; the frozen 100 holds the gain, smaller on fresh questions; the answer budget becomes **16,384** on 2026-12-13 (4,096/16,384 both **12/40**, 17 sourced, 6 refusals; 16,384 peaks **3,801 MiB** and adds nothing on the gate; `real-diff-62` still refuses); **focused 13 tests**; the card is free at **585 MiB**.
 
 - [[2026-12-12 Trainer Long-Run Audit]]: an 8-hour trainer audit found and fixed the resume replay, the stop checkpoint's token ledger, a prefetch deadlock, a one-shard cache stall, broken-checkpoint litter, resumed result double counting, a resume past `max_steps`, and a disk plan that left out the 3.46 GB merged export; the site handoffs are the missing pre-run snapshot, cross-drive merge staging cleanup, and the target-drive check. Disk maths: 146 checkpoints, 5 kept, 6 peak, 1.19 GB, plus 3.46 GB export, 40 MiB logs.
 

@@ -11,6 +11,7 @@ How the pieces fit: a frozen base, a small adapter, a wrapper that adds memory, 
 The parts, and what is real today:
 
 - [[Base Model 2026-12-13]]: our published Bubba1.7b base, the 22T source and our untrained starting point.
+- [[Answer Budget 2026-12-13]]: the 16,384-token answer budget, the context ceiling and the measured cap result.
 - [[The Base and Its Layers]]: Bubba1.7b (LFM3-1.7B), 24 layers, 256k context. Planned; none of it is measured here yet.
 - [[The Adapter and Sidecars]]: the hand-rolled LoRA path and the sidecar bus. The adapter code exists; the Bubba1.7b targets are not wired.
 - [[The Wrapper]]: `bubba/cognition`, the memory, graph and J-Space code. In progress; the live store is present at `E:/BubbaAIv2/store/memory.sqlite3` (222 memory records on 2026-12-12), J-Space capture is not built.
