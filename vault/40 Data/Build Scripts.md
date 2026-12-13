@@ -2,11 +2,11 @@
 title: Build Scripts
 tags: [data, scripts, build]
 status: planned
-updated: 2026-12-12
+updated: 2026-12-13
 path: scripts
 ---
 
-Five scripts turn the mix contract into shards, and each one writes a manifest so the next step can check what it got instead of guessing.
+Four scripts turn the mix contract into shards, and each one writes a manifest so the next step can check what it got instead of guessing.
 
 ## The order
 
@@ -15,8 +15,7 @@ Five scripts turn the mix contract into shards, and each one writes a manifest s
 | 1 | `scripts/build_mix_v2.py` | Renders every slice into area shards | `E:/Datasets/bubba-mix-v2/shards/area-*.parquet` and a manifest |
 | 2 | `scripts/build_mix_sample.py` | Builds a small sample for a smoke run | A sample folder with the same shape |
 | 3 | `scripts/measure_mix.py` | Counts tokens per area and compares with the contract | A measurement report |
-| 4 | `scripts/prepare_smoke_data.py` | Tokenises a small slice for the trainer | A token cache under `token_cache_root` |
-| 5 | `scripts/run_evaluation.py` | Scores a checkpoint with the eval harness | An eval report |
+| 4 | `scripts/run_evaluation.py` | Scores a checkpoint with the eval harness | An eval report |
 
 ## The extras the builder imports
 
@@ -47,3 +46,4 @@ Not run in this pass. The commands are the script interfaces; a real build needs
 
 - `build_mix_v2.py` imports `tool_rows` by module name, so it must be run from the `scripts/` folder or with `scripts/` on the path. The file now exists in the new home.
 - The mix has not been re-rendered for LFM3's tokenizer. Phase 4 is the gate.
+- The smoke tokenizer step has no script yet; `prepare_smoke_data.py` is still planned.

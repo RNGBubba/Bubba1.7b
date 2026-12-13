@@ -37,7 +37,7 @@ def _server() -> dict:
         "running": True,
         "state": "running",
         "engine": "llamacpp",
-        "model_id": "lfm3",
+        "model_id": "bubba",
         "port": 8090,
         "proxy_url": "http://127.0.0.1:8090",
         "gguf": GGUF,
@@ -51,8 +51,8 @@ def _facts() -> dict:
         "ready": True,
         "gguf": GGUF,
         "gguf_exists": True,
-        "alias": "lfm3",
-        "model_name": "LFM3 1.7B",
+        "alias": "bubba",
+        "model_name": "Bubba 1.7B",
     }
 
 
@@ -65,7 +65,7 @@ def test_the_gguf_transport_is_first_class_on_the_form(data, monkeypatch) -> Non
     assert defaults["transports"][0]["id"] == "llamacpp"
     assert defaults["models"] == site_api._model_list()
     plan = site_api.eval_preview(
-        {"transport": "llamacpp", "model_id": "lfm3", "suite": "fixed", "limit": 1}
+        {"transport": "llamacpp", "model_id": "bubba", "suite": "fixed", "limit": 1}
     )
     assert plan["transport"] == "llamacpp"
     assert plan["transport_label"] == "llama.cpp (GGUF)"
@@ -82,7 +82,7 @@ def test_the_gguf_transport_refuses_a_pytorch_server(data, monkeypatch) -> None:
     monkeypatch.setattr(site_api, "serve_status", lambda: server)
     monkeypatch.setattr(site_api.site_llamacpp, "facts", _facts)
     plan = site_api.eval_preview(
-        {"transport": "llamacpp", "model_id": "lfm3", "suite": "fixed", "limit": 1}
+        {"transport": "llamacpp", "model_id": "bubba", "suite": "fixed", "limit": 1}
     )
     assert plan["can_start"] is False
     assert "not llama.cpp" in " ".join(plan["blocking"])
@@ -135,10 +135,10 @@ def test_the_result_file_has_the_score_and_the_transport(data, monkeypatch) -> N
         json.dumps({"score": 1, "total": 1, "summary": "score 1/1"}),
         encoding="utf-8",
     )
-    site_api._eval_finalize(str(job["id"]), folder, report, "llamacpp", "lfm3", GGUF)
+    site_api._eval_finalize(str(job["id"]), folder, report, "llamacpp", "bubba", GGUF)
     result = json.loads((folder / "result.json").read_text(encoding="utf-8"))
     assert result["transport"] == "llamacpp"
-    assert result["model_id"] == "lfm3"
+    assert result["model_id"] == "bubba"
     assert result["gguf"] == GGUF
     assert result["score"] == 1
     assert result["total"] == 1

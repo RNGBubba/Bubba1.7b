@@ -99,8 +99,9 @@ def read_profile(model_path: Path) -> ModelProfile:
     markers = stale_markers(config)
     if markers:
         raise ModelMismatch(
-            f"this model is not the LFM3 base: config.json carries the old-base key(s) "
-            f"{', '.join(markers)}. Point model_path at the LFM3-1.7B export."
+            f"this model is not the Bubba1.7b base (LFM3-1.7B): config.json carries "
+            f"the old-base key(s) {', '.join(markers)}. Point model_path at the "
+            f"Bubba1.7b export."
         )
     model_type = str(config.get("model_type") or "")
     if model_type not in SUPPORTED_MODEL_TYPES:

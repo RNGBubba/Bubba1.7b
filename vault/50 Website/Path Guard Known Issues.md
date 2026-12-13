@@ -2,7 +2,7 @@
 title: Path Guard Known Issues
 tags: [website, tests, path-guard, known-issue]
 status: open
-updated: 2026-12-12
+updated: 2026-12-13
 path: TrainWebsite/tests/test_paths_guard.py
 ---
 
@@ -18,14 +18,14 @@ The final site run on 2026-12-12 was **733 passed, 11 skipped, 1 failed**. The o
 
 | File | Why it failed then | Current |
 | --- | --- | --- |
-| `scripts/measure_memory_capacity.py` | The interpreter, `ROOT`, `TMP` and the guard string were fixed `E:/BubbaAIv2...` paths. | Fixed by the memory owner before the final run |
+| `scripts/measure_live_capacity.py` | The interpreter, `ROOT`, `TMP` and the guard string were fixed `E:/BubbaAIv2...` paths. | Fixed by the memory owner before the final run |
 | `scripts/verify_memory_write.py` | The interpreter, `ROOT` and the guard string were fixed `E:/BubbaAIv2...` paths. | Fixed by the memory owner before the final run |
 | `scripts/reembed_live_bge.py` line 95 | The `--cache-dir` default was the fixed path `E:/BubbaAIv2-cache/fastembed`. | Fixed by the memory owner |
 | `TrainWebsite/trainer/recordbase.py` line 9 | A fixed `F:/bubba-models/lfm3` in a usage docstring. | Fixed by the trainer owner |
 | `scripts/overnight_proof.py` | A fixed `F:/` in a disk-usage fallback. | Fixed by its owner |
 | `scripts/chain_release.py` | Two fixed drive literals; the chain now reads every path from `configs/paths.json`. | Fixed by its owner |
 | `TrainWebsite/trainer/export.py` | A fixed drive path in a docstring. | Fixed by the trainer owner |
-| `scripts/measure_mix_lfm3.py` line 15 | A fixed `E:/BubbaAI/...` interpreter path. | Fixed by its owner before the final run |
+| The LFM3 mix measurement (`measure_mix_lfm3.py`) line 15 | A fixed `E:/BubbaAI/...` interpreter path. | Fixed by its owner before the final run |
 | `scripts/measure_serving_speed.py` line 48 | A fixed `E:/BubbaAIv2-tmp/...` default output. | Fixed by its owner before the final run |
 | `scripts/measure_memory_arms.py` lines 48, 54-57 | Fixed `E:/BubbaAIv2-tmp` and four `F:/bubba-cache/...` GGUF paths. | **Open**; tracked, owned by the arm measurement |
 | `scripts/rate_arms.py` line 12 | A fixed `F:/bubba-cache/scratch/rate-arms` example in the docstring. | **Open**; untracked |

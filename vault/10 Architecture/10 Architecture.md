@@ -2,7 +2,7 @@
 title: 10 Architecture
 tags: [index, architecture]
 status: in progress
-updated: 2026-12-12
+updated: 2026-12-13
 path: bubba
 ---
 
@@ -10,10 +10,11 @@ How the pieces fit: a frozen base, a small adapter, a wrapper that adds memory, 
 
 The parts, and what is real today:
 
-- [[The Base and Its Layers]]: LFM3-1.7B, 24 layers, 256k context. Planned; none of it is measured here yet.
-- [[The Adapter and Sidecars]]: the hand-rolled LoRA path and the sidecar bus. The adapter code exists; the LFM3 targets are not wired.
+- [[Base Model 2026-12-13]]: our published Bubba1.7b base, the 22T source and our untrained starting point.
+- [[The Base and Its Layers]]: Bubba1.7b (LFM3-1.7B), 24 layers, 256k context. Planned; none of it is measured here yet.
+- [[The Adapter and Sidecars]]: the hand-rolled LoRA path and the sidecar bus. The adapter code exists; the Bubba1.7b targets are not wired.
 - [[The Wrapper]]: `bubba/cognition`, the memory, graph and J-Space code. In progress; the live store is present at `E:/BubbaAIv2/store/memory.sqlite3` (222 memory records on 2026-12-12), J-Space capture is not built.
-- [[Serving]]: the HTTP server and the two engines the site can drive. The server is real; the LFM3 GGUF is built and served (`F:/bubba-cache/lfm3/LFM3-1.7B-F16.gguf`).
+- [[Serving]]: the HTTP server and the two engines the site can drive. The server is real; the Bubba1.7b GGUF is built and served (`F:/bubba-cache/lfm3/LFM3-1.7B-F16.gguf`).
 
 ## The shape
 

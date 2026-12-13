@@ -95,7 +95,7 @@ The trainer logs the same line as `plan: ...`.
 
 ## 7. What else this pass changed
 
-- **Converter pin.** `tools/llama.cpp/PIN.json` now carries the upstream URL, the commit `aa16847d`, the SHA-256 of `convert_hf_to_gguf.py` and the GGUF marker. `scripts/fetch_llama_cpp.py --check` verifies the local copy; `--source <checkout>` copies and verifies; the default clones the pinned commit. Tested: the real copy passes, an offline copy passes, one appended byte fails. The 211 MB copy stays out of git.
+- **Converter pin.** `tools/llama.cpp/PIN.json` now carries the upstream URL, the commit `aa16847d`, the SHA-256 of `convert_hf_to_gguf.py` and the GGUF marker. The converter check helper (`--check`) verifies the local copy; `--source <checkout>` copies and verifies; the default clones the pinned commit. Tested: the real copy passes, an offline copy passes, one appended byte fails. The 211 MB copy stays out of git.
 - **A dead run from its own state.** `recover.py --json` prints `dead`, `verdict`, `resume_command` and the missing-state list. A test builds a `running` status with a dead pid and a complete checkpoint and checks `dead: true`. The state is now **`interrupted`**: the process never reached a verdict, `failed` would report an error that did not happen, and the resume path and the page already accept `interrupted`. Both recovery tests pass.
 - **Tests.** 74 passed: 34 trainer build, 4 chain seams, 19 overnight, 14 night plan, 1 backup, 2 site path guard. The 9 full-suite failures from the earlier pass are outside these files and still the other owners'.
 

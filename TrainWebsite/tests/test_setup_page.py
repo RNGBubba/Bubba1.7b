@@ -40,7 +40,7 @@ def test_the_page_shows_quant_sizes_fit_verdicts_and_contexts() -> None:
         "completed": False,
         "first_run": True,
         "needs": [{"label": "Card", "detail": "One NVIDIA card; the fit test reads its free memory."}],
-        "selection": {"quant": "Q4_K_M", "context": 4096, "built": True, "gguf": "F:/bubba-cache/gguf-speed/LFM3-1.7B-Q4_K_M.gguf"},
+        "selection": {"quant": "Q4_K_M", "context": 4096, "built": True, "gguf": "F:/bubba-cache/gguf-speed/Bubba1.7b-Q4_K_M.gguf"},
         "context_choices": [4096, 8192],
         "quant_options": [
             {"label": "Q4_K_M", "built": True, "bytes": 1099627808, "needs_bytes": 1103000000, "verdict": "fits", "fits_context": None, "detail": "Fits at 4,096 tokens."},

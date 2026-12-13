@@ -50,7 +50,7 @@ NEEDS = (
     ("Python", "Python 3.12 or newer, running in a local virtual environment."),
     ("Card", "One NVIDIA card. The next step tests the chosen quant and context against its free memory; it does not assume a card size."),
     ("Disk", "At least 20 GB free on the project drive and 20 GB on the model drive."),
-    ("Model", "The LFM3-1.7B folder: config.json, a tokenizer and weights. The public source is the model_source setting in configs/paths.json; no account is needed."),
+    ("Model", "The Bubba1.7b base folder: config.json, a tokenizer and weights. The public source is the model_source setting in configs/paths.json; no account is needed."),
     ("Memory", "A local memory store at store/memory.sqlite3."),
     ("Port", "The local site port, normally 8765."),
 )
@@ -338,7 +338,7 @@ def _serving_gguf(project: Path) -> Path | None:
 
 
 def _quant_label(path: Path) -> str:
-    """Q4_K_M from LFM3-1.7B-Q4_K_M.gguf, with no fixed file name."""
+    """Q4_K_M from the base Q4_K_M.gguf file, with no fixed file name."""
 
     return path.stem.rsplit("-", 1)[-1].upper()
 
@@ -377,7 +377,9 @@ def quant_options(
     for path in candidates:
         if not path.is_file():
             continue
-        if files is None and "lfm3" not in path.name.lower():
+        if files is None and not any(
+            token in path.name.lower() for token in ("lfm3", "bubba1.7b")
+        ):
             continue
         label = _quant_label(path)
         if not label or label in found:
@@ -716,7 +718,7 @@ def diagnose(
                 f"The base folder is missing: {base}." if base else "configs/paths.json does not name a base_model folder."
             ),
             action=(
-                f"Put the LFM3-1.7B folder at {base or 'a local folder'} and set base_model in configs/paths.json. "
+                f"Put the Bubba1.7b base folder at {base or 'a local folder'} and set base_model in configs/paths.json. "
                 f"The public source is {source_text} "
                 "and needs no account or token. This page does not download them."
             ),
@@ -792,7 +794,7 @@ def diagnose(
             action=(
                 f"Free at least {_bytes(MIN_FREE_BYTES)} on {model_drive}, then run the check again."
                 if base is not None
-                else "Set base_model in configs/paths.json to the folder that holds LFM3."
+                else "Set base_model in configs/paths.json to the folder that holds Bubba1.7b."
             ),
         )
     )

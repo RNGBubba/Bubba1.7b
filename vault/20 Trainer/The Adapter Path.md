@@ -2,14 +2,14 @@
 title: The Adapter Path
 tags: [trainer, adapter, cache, result]
 status: done
-updated: 2026-12-12
+updated: 2026-12-13
 summary: The adapter targets, geometry, cache defect and result file.
 path: TrainWebsite/trainer/model_profile.py
 ---
 
 The adapter reaches all three block types, the geometry comes from the model folder, and every run leaves a result file. This note gives the counts, the rules and the one defect that still shapes how the trainer generates.
 
-Measured on LFM3-1.7B-Base on 2026-12-12, on the copy at `F:/bubba-cache/scratch/lfm3-gate`. The report is `F:/bubba-cache/reports/lfm3_gate_2026-12-12.md`; the machine-readable counts are `artifacts.json` beside it.
+Measured on the LFM3-1.7B base (now called Bubba1.7b) on 2026-12-12, on the copy at `F:/bubba-cache/scratch/lfm3-gate`. The report is `F:/bubba-cache/reports/lfm3_gate_2026-12-12.md`; the machine-readable counts are `artifacts.json` beside it.
 
 ## What the adapter reaches
 
@@ -28,7 +28,7 @@ So the plan line that said two thirds of the model would stay frozen was wrong, 
 
 `model_profile.py` reads `layer_types` from the model's own `config.json`. No count lives in the code. After wrapping, it counts the adapted modules per layer index, joins that count to the config's type, and refuses to start when a type in the config got no adapter at all. The message names the type and its first layers, so a new base with a block this path cannot reach stops before the first step instead of training a partial adapter in silence.
 
-The same module refuses an old base: a config with `olmoe`, `num_local_experts`, `moe_intermediate_size` or another old-base marker, or a `model_type` that is not `lfm3`, stops with a plain sentence.
+The same module refuses an old base: a config with `olmoe`, `num_local_experts`, `moe_intermediate_size` or another old-base marker, or a `model_type` that is not `lfm3` (the architecture key; the release is Bubba1.7b), stops with a plain sentence. The message names the release: `this model is not the Bubba1.7b base (LFM3-1.7B)` and asks for the Bubba1.7b export.
 
 ## Per-type learning rates
 

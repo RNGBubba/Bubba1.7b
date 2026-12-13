@@ -2,7 +2,7 @@
 title: Release Plan
 tags: [release, gguf, model-card]
 status: planned
-updated: 2026-12-12
+updated: 2026-12-13
 summary: The release artefacts, open work and publish order.
 path: docs
 ---
@@ -13,12 +13,12 @@ The release is one base plus one adapter, published as GGUF at two quantisations
 
 | Artefact | Form | State |
 |---|---|---|
-| Base | LFM3-1.7B, frozen, GGUF | Planned |
+| Base | Bubba1.7b (LFM3-1.7B), frozen, GGUF | Base and GGUF exist |
 | Adapter | A `safetensors` file and `adapter.json`, loaded with a flag | Not trained |
 | Quantisations | Q5_K_M and Q6_K, with imatrix | Planned |
 | Wrapper | The Python memory and serving process | Code here, not packaged |
 | Model card | The licence, the context, the measured speed, the limits | Drafted: `MODEL_CARD.md` |
-| Serve command | One command at 256k | Not wired for LFM3 |
+| Serve command | One command at 256k | Not wired for Bubba1.7b |
 
 ## The gate
 
@@ -45,9 +45,8 @@ The floors are a starting point, not a verdict. Every speed test reports prompt 
 
 ## What is not built
 
-- No GGUF for LFM3.
 - No adapter.
 - No released model card (the draft is in the repo).
-- No Hugging Face repository.
+- The base is public at `MrBubbaJ/Bubba1.7b`; the release weights are not uploaded.
 
 The code is MIT licensed in `LICENSE`. The weights are not covered by that licence and follow the base licence.

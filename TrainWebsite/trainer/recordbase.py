@@ -7,7 +7,7 @@ writes the old and new hash, who did it, when, and why into the record and a
 log beside it.
 
     python trainer/recordbase.py --model-path <the base folder> \
-        --confirm-updated --reason "LFM3 vendor refresh"
+        --confirm-updated --reason "Bubba1.7b vendor refresh"
 
 Without ``--confirm-updated`` nothing is written. If the record already
 matches the weights, nothing is written either.

@@ -2,12 +2,12 @@
 title: Trainer Overview
 tags: [trainer, overview]
 status: in progress
-updated: 2026-12-12
+updated: 2026-12-13
 summary: The trainer modules, the run lifecycle and the config keys.
 path: TrainWebsite/trainer
 ---
 
-The trainer is a folder of small modules: one loads, one wraps, one trains, one records, and one exports, and each has a single job.
+The trainer is a folder of small modules: one loads, one wraps, one trains, one records, and one exports, and each has a single job. The base is Bubba1.7b, an unmodified copy of LFM3-1.7B; the architecture key in the base config stays `lfm3`.
 
 ## The files
 
@@ -30,6 +30,10 @@ The trainer is a folder of small modules: one loads, one wraps, one trains, one 
 | `runresult.py` | Writes `result.json` once, on every way out of a run. |
 | `kvgen.py` | The only generation helper: cache off by default, and a guard that catches an answer that collapses to one token. |
 | `rollback.py` | Restores a previous adapter and proves the base did not move. |
+
+## The base name
+
+The base is Bubba1.7b, an unmodified copy of LFM3-1.7B by Liquid AI. `model_profile.py` uses `lfm3` as the architecture key from the base config and refuses a different base with a message that names the Bubba1.7b export. `recordbase.py` records a vendor refresh with the reason `Bubba1.7b vendor refresh`.
 
 ## How a run starts
 

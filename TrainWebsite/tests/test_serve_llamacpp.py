@@ -135,7 +135,7 @@ def test_the_page_starts_and_stops_the_real_backend(serve_env):
             # The state the page shows comes from the backend, not the config.
             assert status["running"] is True
             assert status["engine"] == "llamacpp"
-            assert status["alias"] == "lfm3"
+            assert status["alias"] == "bubba"
             assert str(status["gguf"]).endswith(".gguf")
             assert status["context"] == 4096
             assert status["cache"] == {"k": "q8_0", "v": "q8_0"}
@@ -256,7 +256,7 @@ def test_health_is_the_servers_body_unchanged(serve_env, monkeypatch):
         {
             "job_id": job["id"],
             "engine": "llamacpp",
-            "model_id": "lfm3",
+            "model_id": "bubba",
             "context": 8192,
             "port": 8099,
             "gguf": "F:/bubba-cache/lfm3/model.gguf",
@@ -265,7 +265,7 @@ def test_health_is_the_servers_body_unchanged(serve_env, monkeypatch):
     fake = {
         "status": "ok",
         "engine": "llamacpp",
-        "model": "lfm3",
+        "model": "bubba",
         "result": {
             "cache_type_k": "q8_0",
             "cache_type_v": "q8_0",
@@ -274,7 +274,7 @@ def test_health_is_the_servers_body_unchanged(serve_env, monkeypatch):
             "command_line": "llama-server -c 8192",
             "context": 8192,
             "gguf": "F:/bubba-cache/lfm3/model.gguf",
-            "alias": "lfm3",
+            "alias": "bubba",
             "started_at": "2026-12-12T00:00:00Z",
             "load_seconds": 1.5,
         },

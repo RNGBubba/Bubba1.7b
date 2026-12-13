@@ -17,7 +17,7 @@ The model source is the `model_source` setting in `configs/paths.json`. It is pu
 
 ## The page
 
-- **What this needs:** Windows 10 or 11, Python 3.12 or newer running in a local virtual environment, one NVIDIA card, 20 GB free on the project drive and 20 GB on the model drive, the LFM3-1.7B folder, the memory store and the local port. There is no card-size rule; the fit test reads the card.
+- **What this needs:** Windows 10 or 11, Python 3.12 or newer running in a local virtual environment, one NVIDIA card, 20 GB free on the project drive and 20 GB on the model drive, the Bubba1.7b base folder, the memory store and the local port. There is no card-size rule; the fit test reads the card.
 - **Quant and context:** the page lists every GGUF file on disk and the planned Q3_K_M. Each built quant shows its real file size, the memory it needs at the chosen context, and a verdict: fits, fits at a smaller context, or does not fit.
 - **What this PC has:** one line for each check. A found line gives the measured value. A missing line gives the reason and a next action; no failure is blank.
 - **One button:** `Set up what is missing` runs the safe step it can make (an empty store) in check order and stops at the first failure. `Finish setup` writes the first-run flag and opens Start. `Run the check again` is shown after setup is complete.
@@ -32,8 +32,8 @@ The model source is the `model_source` setting in `configs/paths.json`. It is pu
 | `python` | The running Python version | Install Python 3.12 or newer. |
 | `venv` | The active site Python and its `sys.prefix`; a bare `.venv` file is not enough. | Run `Start-TrainWebsite.cmd`; it creates and uses the local `.venv`. |
 | `torch` | A child process under `trainer_python` reports `torch` and CUDA | Install the CUDA build of PyTorch and update the NVIDIA driver. |
-| `base` | `base_model` in `configs/paths.json` | Put the LFM3-1.7B folder there. Download the public files named by `model_source` with no account or token; this page does not download them. |
-| `model` | `config.json`, a tokenizer file and at least one weight file in the base folder | Add the missing files from the public LFM3-1.7B folder. |
+| `base` | `base_model` in `configs/paths.json` | Put the Bubba1.7b base folder there. Download the public files named by `model_source` with no account or token; this page does not download them. |
+| `model` | `config.json`, a tokenizer file and at least one weight file in the base folder | Add the missing files from the public Bubba1.7b folder. |
 | `fit` | The chosen GGUF file size plus the KV estimate at the chosen context, against the card's current free memory | Choose a smaller context or a smaller quant, or use a card with more free memory. The detail gives the shortfall in GB. |
 | `disk_project` | Free space on the project drive; at least 20 GB | Free space on that drive. |
 | `disk_model` | Free space on the model drive; at least 20 GB | Free space on that drive. |
@@ -95,7 +95,7 @@ Browser: `/setup` showed Q4_K_M, Q5_K_M, Q6_K, Q8_0, F16 and Q3_K_M, their real 
 
 ## Open
 
-- The page does not download the LFM3 weights. The public files are named by the `model_source` setting; run `python scripts/download_model.py` or put a copy in the `base_model` folder. No account or token is needed.
+- The page does not download the Bubba1.7b weights. The public files are named by the `model_source` setting; run `python scripts/download_model.py` or put a copy in the `base_model` folder. No account or token is needed.
 - The page does not install or update the NVIDIA driver. It reads CUDA from torch.
 - The page does not free disk space or stop another program. It names the drive or port and stops.
 - A machine without Windows, Python 3.12+ or a CUDA build of torch cannot finish setup from this page alone.

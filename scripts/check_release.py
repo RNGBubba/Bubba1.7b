@@ -601,7 +601,7 @@ def check_readme_shape() -> tuple[list[str], str, list[tuple[str, str, int]]]:
         if len(body) < 40:
             fails.append(f"line {number}: empty README section: {section}")
 
-    links = relative_links(masked)
+    links = relative_links(readme)
     broken = 0
     for label, target, line in links:
         path = (ROOT / target).resolve()
@@ -632,8 +632,8 @@ def check_readme_shape() -> tuple[list[str], str, list[tuple[str, str, int]]]:
 
     performance_tables: list[int] = []
     index = 0
-    while index < len(masked_lines):
-        table = table_at(masked_lines, index)
+    while index < len(lines):
+        table = table_at(lines, index)
         if table is None:
             index += 1
             continue
@@ -642,7 +642,7 @@ def check_readme_shape() -> tuple[list[str], str, list[tuple[str, str, int]]]:
             fails.append(
                 f"line {index + 1}: table has {rows} data rows; limit {MAX_TABLE_ROWS}"
             )
-        body = "\n".join(masked_lines[index:end + 1])
+        body = "\n".join(lines[index:end + 1])
         if PERFORMANCE.search(body) or (
             MEMORY_UNIT.search(body) and MEMORY_CONTEXT.search(body)
         ):
@@ -837,6 +837,14 @@ def check_vault_freshness(
                 f"code/site change {path} needs a vault note update: "
                 f"{', '.join(matches)}"
             )
+
+    script_path = re.compile(r"\bscripts/[A-Za-z0-9_./-]+\.(?:py|ps1|cmd|sh|bat|js)\b")
+    for note in (ROOT / "vault").rglob("*.md"):
+        relative = note.relative_to(ROOT).as_posix()
+        for match in script_path.finditer(read_text(note)):
+            target = match.group(0).rstrip(".,);`")
+            if not (ROOT / target).is_file():
+                fails.append(f"note names missing script: {relative}: {target}")
 
     base_label = f"{base[:12]}" if base else "no published base"
     summary = (
